@@ -1,7 +1,7 @@
 # Claude Code — provider knowledge map
 
-Pinned version: `providers.claude` in `fixtures/provider-contracts/pins.json` (2.1.271 as of
-2026-09-15). Snapshot: `fixtures/provider-contracts/claude/2.1.271/` (`source.json`, `cli.json`,
+Pinned version: `providers.claude` in `fixtures/provider-contracts/pins.json` (2.1.332 as of
+2026-11-29). Snapshot: `fixtures/provider-contracts/claude/2.1.332/` (`source.json`, `cli.json`,
 `commands.json`, `models.json`, `protocol.json`, `launch-probe.json`, `frames.json`). Update
 playbook: `docs/provider-update-playbook.md` §3. Command-catalog design: `docs/provider-commands-and-updates.md`.
 

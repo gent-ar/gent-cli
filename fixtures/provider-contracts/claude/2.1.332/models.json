@@ -1,0 +1,105 @@
+{
+ "default": {
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "keys": [
+   "description",
+   "displayName",
+   "resolvedModel",
+   "supportedEffortLevels",
+   "supportsAdaptiveThinking",
+   "supportsAutoMode",
+   "supportsEffort",
+   "supportsFastMode",
+   "supportsThinkingOff",
+   "value"
+  ]
+ },
+ "fable": {
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "keys": [
+   "description",
+   "displayName",
+   "resolvedModel",
+   "supportedEffortLevels",
+   "supportsAdaptiveThinking",
+   "supportsAutoMode",
+   "supportsEffort",
+   "supportsFastMode",
+   "supportsThinkingOff",
+   "value"
+  ]
+ },
+ "haiku": {
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "keys": [
+   "description",
+   "displayName",
+   "resolvedModel",
+   "supportedEffortLevels",
+   "supportsAdaptiveThinking",
+   "supportsAutoMode",
+   "supportsEffort",
+   "supportsThinkingOff",
+   "value"
+  ]
+ },
+ "opus": {
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "keys": [
+   "description",
+   "displayName",
+   "resolvedModel",
+   "supportedEffortLevels",
+   "supportsAdaptiveThinking",
+   "supportsAutoMode",
+   "supportsEffort",
+   "supportsFastMode",
+   "supportsThinkingOff",
+   "value"
+  ]
+ },
+ "sonnet": {
+  "efforts": [
+   "high",
+   "low",
+   "max",
+   "medium",
+   "xhigh"
+  ],
+  "keys": [
+   "description",
+   "displayName",
+   "resolvedModel",
+   "supportedEffortLevels",
+   "supportsAdaptiveThinking",
+   "supportsAutoMode",
+   "supportsEffort",
+   "supportsThinkingOff",
+   "value"
+  ]
+ }
+}
