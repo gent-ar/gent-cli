@@ -35,9 +35,12 @@ carry `minimal_client_version`, and its remote `/models` fetch sends `client_ver
 
 - `codex-cli 0.153.4`, the pin before 0.170.0, embeds `gpt-5.2`, `gpt-5.4`,
   `gpt-5.4-mini`, `gpt-5.5`, `gpt-5.6-{sol,terra,luna}` and `gpt-6-astra`.
-- `codex-cli 0.170.0`, pinned since 2026-11-28, `model/list` on the same account returns
+- `codex-cli 0.170.0`, the pin before 0.172.0, `model/list` on the same account returns
   `gpt-6.2-sol` (default), `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`,
   `gpt-6-sol`, `gpt-6-luna` and `gpt-5.6-{sol,terra,luna}`.
+- `codex-cli 0.172.0`, pinned since 2026-11-29, embeds those eleven ids plus `gpt-5.5`,
+  `gpt-daybreak-blue-latest` and `gpt-daybreak-red-latest` (read from the binary; its
+  `model/list` was not observed on a signed-in account).
 
 Newer models therefore appear in Gent only when Gent runs a newer Codex. A remote Gent model
 list would offer ids the pinned client does not list and may refuse, so Gent does not have one.

@@ -1,0 +1,11 @@
+{
+ "captured_at": "2026-11-29T12:29:21+00:00",
+ "evidence": "installedExecutable",
+ "executable_file": "codex",
+ "executable_sha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+ "platform": "linux-x86_64",
+ "provider": "codex",
+ "tool": "provider-contract-snapshot/1",
+ "version": "0.172.0",
+ "version_output": "codex-cli 0.172.0"
+}

@@ -1,7 +1,7 @@
 # Codex — provider knowledge map
 
-Pinned version: `providers.codex` in `fixtures/provider-contracts/pins.json` (0.170.0 as of
-2026-11-28). Snapshot: `fixtures/provider-contracts/codex/0.170.0/` (`source.json`, `cli.json`,
+Pinned version: `providers.codex` in `fixtures/provider-contracts/pins.json` (0.172.0 as of
+2026-11-29). Snapshot: `fixtures/provider-contracts/codex/0.172.0/` (`source.json`, `cli.json`,
 `launch-probe.json`, `protocol.json` — no `commands.json`/`models.json`: Codex has no
 slash-command surface and `models.json` is Claude-only). Update playbook:
 `docs/provider-update-playbook.md` §3. Command-catalog design: `docs/provider-commands-and-updates.md`.

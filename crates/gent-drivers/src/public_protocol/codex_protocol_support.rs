@@ -105,6 +105,7 @@ pub(super) fn housekeeping(method: &str) -> bool {
             | "thread/readState/changed"
             | "thread/section/changed"
             | "account/gatewayOAuth/changed"
+            | "thread/search/partial"
             | "modelProvider/authRecoveryStarted"
             | "modelProvider/authRecoveryCompleted"
             | "autoApprovalReview/strictReviewRequired"
