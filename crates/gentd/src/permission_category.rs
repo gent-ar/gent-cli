@@ -4,6 +4,10 @@ pub(crate) fn requires_user_response(tool_name: &str) -> bool {
     matches!(tool_name, "AskUserQuestion" | "ask_user")
 }
 
+pub(crate) fn requires_human_decision(tool_name: &str) -> bool {
+    tool_name == gent_drivers::codex_control::HUMAN_APPROVAL_TOOL
+}
+
 pub(crate) const SESSION_INTERNAL_TOOLS: [&str; 20] = [
     "Agent",
     "Task",
@@ -73,11 +77,23 @@ pub(crate) fn for_tool(tool_name: &str) -> PermissionCategory {
         | "ToolSearch" => PermissionCategory::Read,
         "Edit" | "Write" | "edit_file" | "write_file" | "WriteFile" | "apply_patch" | "replace"
         | "Replace" | "NotebookEdit" => PermissionCategory::Edit,
-        "Bash" | "bash" | "PowerShell" | "powershell" | "pwsh" | "shell" | "run_in_terminal"
-        | "run_shell_command" | "Shell" | "session.shell.exec" | "read_bash" | "write_bash"
-        | "stop_bash" | "session.shell.kill" | "Command" | "Permission" => {
-            PermissionCategory::Command
-        }
+        "Bash"
+        | "bash"
+        | "PowerShell"
+        | "powershell"
+        | "pwsh"
+        | "shell"
+        | "run_in_terminal"
+        | "run_shell_command"
+        | "Shell"
+        | "session.shell.exec"
+        | "read_bash"
+        | "write_bash"
+        | "stop_bash"
+        | "session.shell.kill"
+        | "Command"
+        | "Permission"
+        | gent_drivers::codex_control::HUMAN_APPROVAL_TOOL => PermissionCategory::Command,
         "WebSearch" | "web_search" | "google_web_search" | "GoogleSearch" | "WebFetch"
         | "web_fetch" => PermissionCategory::Network,
         _ => PermissionCategory::Provider,
@@ -143,6 +159,49 @@ mod tests {
             "Unknown",
         ] {
             assert!(!stays_in_session(tool), "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_human_approval_asks_under_every_policy_grant_and_containment() {
+        use crate::permission_preflight::{PermissionPreflight, evaluate_policy};
+        use gent_types::{Containment, PermissionMode, PermissionRequest, SandboxEnforcement};
+        let tool = gent_drivers::codex_control::HUMAN_APPROVAL_TOOL;
+        assert!(super::requires_human_decision(tool));
+        assert!(!super::requires_human_decision("Command"));
+        assert_eq!(for_tool(tool), PermissionCategory::Command);
+        let request = PermissionRequest::new(tool.into(), PermissionCategory::Command, None, None);
+        for mode in [
+            PermissionMode::AskEveryTime,
+            PermissionMode::AutoAcceptEdits,
+            PermissionMode::Autonomous,
+            PermissionMode::Bypass,
+        ] {
+            for containment in [Containment::Unsandboxed, Containment::Sandboxed] {
+                let policy = gent_types::PolicyRecord {
+                    policy_id: "policy".into(),
+                    workspace_id: "workspace".into(),
+                    scope: gent_types::PolicyScope::ProviderPermissions,
+                    revision: 1,
+                    mode,
+                    containment,
+                    allowed_tools: vec![tool.into()],
+                    allowed_categories: vec![PermissionCategory::Command],
+                    allowed_commands: Vec::new(),
+                };
+                for enforcement in [
+                    SandboxEnforcement::Unavailable,
+                    SandboxEnforcement::Enforced,
+                ] {
+                    for trusted in [false, true] {
+                        assert_eq!(
+                            evaluate_policy(&policy, &request, enforcement, trusted),
+                            PermissionPreflight::Ask,
+                            "{mode:?} {containment:?} {enforcement:?} {trusted}"
+                        );
+                    }
+                }
+            }
         }
     }
 

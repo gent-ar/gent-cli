@@ -96,7 +96,9 @@ pub(crate) fn evaluate_policy(
     enforcement: SandboxEnforcement,
     trusted_internal: bool,
 ) -> PermissionPreflight {
-    if crate::permission_category::requires_user_response(&request.tool_name) {
+    if crate::permission_category::requires_user_response(&request.tool_name)
+        || crate::permission_category::requires_human_decision(&request.tool_name)
+    {
         return PermissionPreflight::Ask;
     }
     if crate::permission_category::stays_in_session(&request.tool_name) {

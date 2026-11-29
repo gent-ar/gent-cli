@@ -59,8 +59,10 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
 - Interrupt is the protocol `turn/interrupt`; no retry or resend exists.
 - Permissions follow the saved policy exactly as for Claude (`docs/providers/claude.md`); the
   native sandbox and approval policy change only when the next prompt relaunches.
-- Gent's `initialize` never declares `requiredHumanApproval`, so Codex (0.170.0 schema) sends it
-  no `humanCommand` approvals, the managed checkpoints that need a fresh human decision.
+- An approval whose `kind` is not an ordinary one (none, `command`, `writeStdin`), such as
+  0.170.0's `humanCommand`, becomes `HumanApproval` (`D:codex_control.rs::parse`): every policy
+  asks a human, and the reply is only `accept` or `decline`. Gent never declares
+  `requiredHumanApproval`.
 - Plan mode is `collaborationMode: plan` in the `readOnly` sandbox with the permission mode's
   ordinary approval policy (ask every time is `untrusted`). Observed on 0.153.4: commands run
   in the sandbox, unknown ones arrive as `commandExecution` approvals that Gent asks or allows

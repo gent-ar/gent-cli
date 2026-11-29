@@ -20,6 +20,8 @@ pub struct CodexControlRequest {
     pub child_id: Option<String>,
 }
 
+pub const HUMAN_APPROVAL_TOOL: &str = "HumanApproval";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CodexControlDecision {
     Allow,
@@ -61,7 +63,9 @@ pub fn parse(frame: &Value) -> Result<Option<CodexControlRequest>, &'static str>
     let mcp_approval = (method == "mcpServer/elicitation/request")
         .then(|| mcp_tool_approval_name(params))
         .flatten();
-    let tool_name = if method == "item/tool/call" {
+    let tool_name = if !ordinary_approval_kind(method, params) {
+        HUMAN_APPROVAL_TOOL.to_owned()
+    } else if method == "item/tool/call" {
         dynamic_tool_name(params)
     } else if let Some(name) = mcp_approval {
         name
@@ -105,6 +109,22 @@ pub fn parse(frame: &Value) -> Result<Option<CodexControlRequest>, &'static str>
     }))
 }
 
+fn ordinary_approval_kind(method: &str, params: &serde_json::Map<String, Value>) -> bool {
+    let approval = matches!(
+        method,
+        "item/commandExecution/requestApproval"
+            | "item/fileChange/requestApproval"
+            | "item/permissions/requestApproval"
+    );
+    match params.get("kind") {
+        None | Some(Value::Null) => true,
+        Some(Value::String(kind)) if method == "item/commandExecution/requestApproval" => {
+            matches!(kind.as_str(), "command" | "writeStdin")
+        }
+        Some(_) => !approval,
+    }
+}
+
 fn bounded(value: Value) -> Option<Value> {
     serde_json::to_vec(&value)
         .ok()
@@ -139,6 +159,7 @@ pub fn encode(
                 .unwrap_or_else(|| answers.clone().unwrap_or_else(|| json!({})));
             let scope = answers
                 .as_ref()
+                .filter(|_| request.tool_name != HUMAN_APPROVAL_TOOL)
                 .and_then(|value| value.get("scope"))
                 .and_then(Value::as_str)
                 .unwrap_or("turn");
@@ -171,6 +192,9 @@ pub fn encode(
         }),
         "applyPatchApproval" | "execCommandApproval" => {
             json!({"decision": if allow { "approved" } else { "denied" }})
+        }
+        _ if request.tool_name == HUMAN_APPROVAL_TOOL => {
+            json!({"decision": if allow { "accept" } else { "decline" }})
         }
         _ => json!({"decision": answers
             .as_ref()
@@ -235,6 +259,79 @@ mod tests {
             if matches!(method, "applyPatchApproval" | "execCommandApproval") {
                 assert_eq!(encoded["result"]["decision"], "approved");
             }
+        }
+    }
+
+    #[test]
+    fn unrecognised_approval_kinds_become_one_time_human_approvals() {
+        for (method, kind) in [
+            (
+                "item/commandExecution/requestApproval",
+                json!("humanCommand"),
+            ),
+            ("item/commandExecution/requestApproval", json!("futureKind")),
+            (
+                "item/commandExecution/requestApproval",
+                json!({"type": "command"}),
+            ),
+            ("item/fileChange/requestApproval", json!("humanCommand")),
+            ("item/permissions/requestApproval", json!("command")),
+        ] {
+            let request = parse(&json!({"id":1,"method":method,"params":{"itemId":"item","kind":kind,"command":"rm -rf build"}}))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.tool_name, HUMAN_APPROVAL_TOOL, "{method} {kind}");
+            for (decision, answer, expected) in [
+                (
+                    CodexControlDecision::Allow,
+                    Some(json!({"codexApprovalDecision": "acceptForSession", "scope": "session"})),
+                    "accept",
+                ),
+                (CodexControlDecision::Allow, None, "accept"),
+                (CodexControlDecision::Deny, None, "decline"),
+            ] {
+                let encoded =
+                    serde_json::from_slice::<Value>(&encode(&request, decision, answer)).unwrap();
+                if method == "item/permissions/requestApproval" {
+                    assert_eq!(encoded["result"]["scope"], "turn", "{method} {kind}");
+                } else {
+                    assert_eq!(encoded["result"]["decision"], expected, "{method} {kind}");
+                }
+            }
+        }
+        for (method, kind, tool_name) in [
+            (
+                "item/commandExecution/requestApproval",
+                Value::Null,
+                "Command",
+            ),
+            (
+                "item/commandExecution/requestApproval",
+                json!("command"),
+                "Command",
+            ),
+            (
+                "item/commandExecution/requestApproval",
+                json!("writeStdin"),
+                "Command",
+            ),
+            ("item/fileChange/requestApproval", Value::Null, "Edit"),
+            (
+                "item/permissions/requestApproval",
+                Value::Null,
+                "Permission",
+            ),
+            (
+                "item/tool/requestUserInput",
+                json!("questions"),
+                "AskUserQuestion",
+            ),
+        ] {
+            let request =
+                parse(&json!({"id":1,"method":method,"params":{"itemId":"item","kind":kind}}))
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(request.tool_name, tool_name, "{method} {kind}");
         }
     }
 
