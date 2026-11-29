@@ -693,3 +693,67 @@ fn autonomous_runs_bundled_mcp_tools_and_monitor_without_asking_inside_its_conta
         ASK
     );
 }
+
+#[test]
+fn autonomous_cancels_a_monitor_without_asking_and_other_modes_keep_their_answer() {
+    use gent_types::{Containment, SandboxEnforcement};
+    let (_root, project) = workspace();
+    let monitor_cancel = request(
+        "monitor",
+        PermissionCategory::Read,
+        json!({ "action": "cancel", "task_id": "task-1" }),
+    );
+    let task_stop = request(
+        "TaskStop",
+        PermissionCategory::Provider,
+        json!({ "task_id": "task-1" }),
+    );
+    for cancel in [&monitor_cancel, &task_stop] {
+        for (mode, containment, enforcement, expected) in [
+            (
+                PermissionMode::Autonomous,
+                Containment::Sandboxed,
+                SandboxEnforcement::Enforced,
+                ALLOW,
+            ),
+            (
+                PermissionMode::Autonomous,
+                Containment::Unsandboxed,
+                SandboxEnforcement::Unavailable,
+                ALLOW,
+            ),
+            (
+                PermissionMode::AskEveryTime,
+                Containment::Unsandboxed,
+                SandboxEnforcement::Unavailable,
+                ALLOW,
+            ),
+            (
+                PermissionMode::AutoAcceptEdits,
+                Containment::Unsandboxed,
+                SandboxEnforcement::Unavailable,
+                ALLOW,
+            ),
+            (
+                PermissionMode::Bypass,
+                Containment::Unsandboxed,
+                SandboxEnforcement::Unavailable,
+                ALLOW,
+            ),
+        ] {
+            assert_eq!(
+                super::decide_with_enforcement(
+                    AgentChatMode::Agent,
+                    &policy(mode).for_conversation(containment),
+                    cancel,
+                    &project,
+                    enforcement,
+                    false,
+                ),
+                expected,
+                "{} {mode:?} {containment:?} {enforcement:?}",
+                cancel.tool_name
+            );
+        }
+    }
+}
