@@ -1,7 +1,7 @@
 # Codex — provider knowledge map
 
-Pinned version: `providers.codex` in `fixtures/provider-contracts/pins.json` (0.153.4 as of
-2026-09-15). Snapshot: `fixtures/provider-contracts/codex/0.153.4/` (`source.json`, `cli.json`,
+Pinned version: `providers.codex` in `fixtures/provider-contracts/pins.json` (0.170.0 as of
+2026-11-28). Snapshot: `fixtures/provider-contracts/codex/0.170.0/` (`source.json`, `cli.json`,
 `launch-probe.json`, `protocol.json` — no `commands.json`/`models.json`: Codex has no
 slash-command surface and `models.json` is Claude-only). Update playbook:
 `docs/provider-update-playbook.md` §3. Command-catalog design: `docs/provider-commands-and-updates.md`.
@@ -59,6 +59,8 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
 - Interrupt is the protocol `turn/interrupt`; no retry or resend exists.
 - Permissions follow the saved policy exactly as for Claude (`docs/providers/claude.md`); the
   native sandbox and approval policy change only when the next prompt relaunches.
+- Gent's `initialize` never declares `requiredHumanApproval`, so Codex (0.170.0 schema) sends it
+  no `humanCommand` approvals, the managed checkpoints that need a fresh human decision.
 - Plan mode is `collaborationMode: plan` in the `readOnly` sandbox with the permission mode's
   ordinary approval policy (ask every time is `untrusted`). Observed on 0.153.4: commands run
   in the sandbox, unknown ones arrive as `commandExecution` approvals that Gent asks or allows

@@ -116,7 +116,7 @@ def test_repository_pins_have_contract_snapshots_of_the_executed_native_binaries
     for provider in ("claude", "codex"):
         pin = pins["providers"][provider]
         source = json.loads((PINS.parent / provider / pin["version"] / "source.json").read_text(encoding="utf-8"))
-        assert source["executable_sha256"] == pin["targets"]["darwin-arm64"]["executable_sha256"], provider
+        assert source["executable_sha256"] in {target["executable_sha256"] for target in pin["targets"].values()}, provider
         assert source["version_output"] == pin["version_output"], provider
     codex = pins["providers"]["codex"]["targets"]["darwin-arm64"]
     assert codex["package"]["version"] == pins["providers"]["codex"]["version"] + "-darwin-arm64"

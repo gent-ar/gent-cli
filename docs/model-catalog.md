@@ -33,11 +33,11 @@ Codex filters its catalog by client version. Each Codex build embeds a model lis
 carry `minimal_client_version`, and its remote `/models` fetch sends `client_version`. Observed
 2026-11-26 on Windows:
 
-- Pinned `codex-cli 0.153.4` (npm integrity matches `pins.json`) embeds `gpt-5.2`, `gpt-5.4`,
+- `codex-cli 0.153.4`, the pin before 0.170.0, embeds `gpt-5.2`, `gpt-5.4`,
   `gpt-5.4-mini`, `gpt-5.5`, `gpt-5.6-{sol,terra,luna}` and `gpt-6-astra`.
-- `codex-cli 0.170.0` `model/list` on the same account returns `gpt-6.2-sol` (default),
-  `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`
-  and `gpt-5.6-{sol,terra,luna}`.
+- `codex-cli 0.170.0`, pinned since 2026-11-28, `model/list` on the same account returns
+  `gpt-6.2-sol` (default), `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`,
+  `gpt-6-sol`, `gpt-6-luna` and `gpt-5.6-{sol,terra,luna}`.
 
 Newer models therefore appear in Gent only when Gent runs a newer Codex. A remote Gent model
 list would offer ids the pinned client does not list and may refuse, so Gent does not have one.
