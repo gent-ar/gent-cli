@@ -10,3 +10,6 @@ WHERE json_extract(payload, '$.type') = 'toolActivity';
 CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_message
 ON conversation_activity_facts (conversation_id, json_extract(payload, '$.messageId'), cursor)
 WHERE json_extract(payload, '$.messageId') IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_output
+ON conversation_activity_facts (conversation_id, json_extract(payload, '$.toolUseId'), cursor)
+WHERE json_extract(payload, '$.type') = 'toolOutput';
