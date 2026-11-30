@@ -201,7 +201,10 @@ the reviewed package and the exact `gent provider provision ... --consent` comma
 `gentd --data-dir "$GENT_DATA_DIR" --standalone-authority --mcp-config /absolute/path/mcp.json` and pass
 `--no-autostart` to clients.
 The MCP file must be a bounded JSON object with a `mcpServers` map of stdio server declarations.
-Gentd projects the same configuration to Claude, Codex, and Claurst at provider launch.
+Gentd projects the same configuration to Claude, Codex, and Claurst at provider launch. It rereads the
+file about once a second and merges a valid change into `<data dir>/standalone-mcp.json`, so a server added
+or changed after Gentd started reaches the next provider launch; an invalid or missing file keeps the last
+valid servers and is reported on stderr.
 
 For local Gent models, select a curated model returned by `gent models list`, then create or switch to
 `--provider gent --model MODEL_ID`. The first prompt automatically downloads a missing model from its

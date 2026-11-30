@@ -26,6 +26,9 @@ pub(super) fn mcp_settings(
         Some(config) => Some(config.with_internal_servers(data_dir)?),
         None => Some(StandaloneMcpConfig::internal_only(data_dir)?),
     };
+    if let Some(config) = &config {
+        config.follow_source(std::time::Duration::from_secs(1));
+    }
     let server_count = config
         .as_ref()
         .map(StandaloneMcpConfig::server_count)

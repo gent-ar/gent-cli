@@ -4,6 +4,10 @@ use gent_types::ToolSourceRecord;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[path = "standalone_mcp_config_source.rs"]
+mod source;
+use source::replace_file;
+
 #[path = "internal_mcp_descriptors.rs"]
 mod descriptors;
 pub(crate) use descriptors::InjectedInternalMcp;
@@ -15,6 +19,7 @@ pub(crate) const CHAT_SERVER_NAME: &str = "gent-chat";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StandaloneMcpConfig {
     path: PathBuf,
+    source: Option<PathBuf>,
     injected: Option<InjectedInternalMcp>,
 }
 
@@ -45,28 +50,11 @@ impl StandaloneMcpConfig {
         data_dir: &Path,
         injected: InjectedInternalMcp,
     ) -> Result<Self, String> {
-        let value = self.value()?;
-        let mut servers = value
-            .get("mcpServers")
-            .and_then(Value::as_object)
-            .cloned()
-            .ok_or("MCP config is invalid")?;
-        for (name, config) in injected
-            .servers()
-            .as_object()
-            .ok_or("MCP config is invalid")?
-        {
-            servers.insert(name.clone(), config.clone());
-        }
         let path = data_dir.join("standalone-mcp.json");
         std::fs::create_dir_all(data_dir).map_err(|_| "MCP config directory is unavailable")?;
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&serde_json::json!({"mcpServers": servers}))
-                .map_err(|_| "MCP config is invalid")?,
-        )
-        .map_err(|_| "MCP config is unavailable")?;
+        replace_file(&path, &self.merged_with(&injected)?)?;
         let mut config = Self::load(&path)?;
+        config.source = (self.path != path).then_some(self.path);
         config.injected = Some(injected);
         Ok(config)
     }
@@ -118,6 +106,7 @@ impl StandaloneMcpConfig {
             })?;
         Ok(Self {
             path: path.into(),
+            source: None,
             injected: None,
         })
     }
