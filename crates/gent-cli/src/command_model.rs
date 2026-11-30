@@ -129,7 +129,7 @@ pub(crate) enum CommandLine {
     #[command(about = "Serve Gent MCP tools over stdio, optionally for one domain")]
     Mcp {
         #[arg(
-            value_parser = ["goal", "automations", "forge", "chat"],
+            value_parser = ["goal", "chat"],
             help = "Tool domain to serve [default: every domain]"
         )]
         domain: Option<String>,

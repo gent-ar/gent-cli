@@ -74,7 +74,7 @@ pub fn validate(
         && args[0] == "--data-dir"
         && Path::new(&args[1]).is_absolute()
         && args[2] == "mcp"
-        && ["automations", "browser", "canvas", "chat", "forge", "goal"].contains(&args[3].as_str())
+        && ["browser", "canvas", "chat", "goal"].contains(&args[3].as_str())
         && (args.len() == 4
             || (args[4] == "--conversation-id" && !args[5].is_empty() && args[5].len() <= 512))
     {

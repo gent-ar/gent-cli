@@ -1,8 +1,7 @@
 //! Single catalog for daemon-injected Gent MCP servers and their exact tools.
 use serde_json::{Value, json};
 
-pub const INTERNAL_SERVER_NAMES: [&str; 4] =
-    ["gent-automations", "gent-chat", "gent-forge", "gent-goal"];
+pub const INTERNAL_SERVER_NAMES: [&str; 2] = ["gent-chat", "gent-goal"];
 
 const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside this one. \
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
@@ -81,20 +80,12 @@ fn chat_tools() -> Vec<Value> {
 
 pub fn tools(domain: Option<&str>) -> Vec<Value> {
     let mut all = vec![
-        json!({"name":"gent_automations_list","description":"List Gent automations for a workspace","inputSchema":{"type":"object","required":["workspaceId"],"properties":{"workspaceId":{"type":"string"}}}}),
-        json!({"name":"gent_automation_run","description":"Run one manual Gent automation","inputSchema":{"type":"object","required":["automationId"],"properties":{"automationId":{"type":"string"}}}}),
-        json!({"name":"gent_forge_list","description":"List Gent Forge connectors for a workspace","inputSchema":{"type":"object","required":["workspaceId"],"properties":{"workspaceId":{"type":"string"}}}}),
         json!({"name":"gent_goal_update","description":"Report that the active Gent goal is complete, or blocked until the user helps","inputSchema":{"type":"object","required":["goalId","status"],"properties":{"goalId":{"type":"string"},"status":{"type":"string","enum":["complete","blocked"]},"note":{"type":"string"}}}}),
     ];
     all.extend(chat_tools());
     all.into_iter()
         .filter(|tool| {
             domain.is_none()
-                || domain == Some("automations")
-                    && tool["name"]
-                        .as_str()
-                        .is_some_and(|name| name.starts_with("gent_automation"))
-                || domain == Some("forge") && tool["name"] == "gent_forge_list"
                 || domain == Some("goal") && tool["name"] == "gent_goal_update"
                 || domain == Some("chat")
                     && tool["name"]

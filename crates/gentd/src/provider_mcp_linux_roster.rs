@@ -73,7 +73,7 @@ mod tests {
         (root, config)
     }
     fn server() -> serde_json::Value {
-        json!({"command":"/opt/gent/gent","args":["--no-autostart","--data-dir","/home/qa/data","mcp","automations"],"env":{"PATH":"/usr/bin:/bin","HOME":"/home/qa"}})
+        json!({"command":"/opt/gent/gent","args":["--no-autostart","--data-dir","/home/qa/data","mcp","goal"],"env":{"PATH":"/usr/bin:/bin","HOME":"/home/qa"}})
     }
     fn lock() -> RunVersionLock {
         RunVersionLock {

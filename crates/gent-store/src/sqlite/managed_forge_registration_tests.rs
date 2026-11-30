@@ -186,7 +186,7 @@ fn private_fields_and_reserved_namespace_cannot_enter_public_draft() {
     );
     no_rows(&ledger);
     let (ledger, command, mut source, connector) = fixture();
-    source.source_name = "gent-forge".into();
+    source.source_name = "gent-goal".into();
     accept(&ledger, &command);
     assert!(
         commit(

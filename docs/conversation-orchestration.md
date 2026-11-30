@@ -92,14 +92,16 @@ surface:
 The model never learns or states its own conversation id. Gentd launches the chat MCP server for a
 provider process with `--conversation-id <that provider launch's conversation>`, and the tools
 resolve the caller from that binding (`crates/gentd/src/conversation_scoped_mcp.rs`). Only the
-`gent-chat` server is scoped; other internal servers are launched unchanged.
+`gent-chat` server is scoped; the other internal server, `gent-goal`, is launched unchanged.
+Gentd injects only `gent-chat` and `gent-goal`: `gent-automations`, `gent-forge` and every other
+server in the app's `--mcp-config` reach the provider exactly as the app wrote them.
 
 Each provider gets that scoping on its own launch path:
 
 - **Claude** — every launch writes `<data dir>/conversation-mcp/<run id>.json`, containing the
   selected servers with `gent-chat` scoped, and passes it as `--mcp-config`. The global
-  `standalone-mcp.json` is never handed to a provider and is never mutated. The per-run file is
-  removed when the run exits or is released.
+  `standalone-mcp.json` is never handed to a provider. The per-run file is removed when the run
+  exits or is released.
 - **Codex** — gentd reads the configured servers, selects and scopes them, and hands the exact
   value to the launch as `CodexPromptStart.mcp_servers`. The driver no longer selects servers.
 - **Claurst** — both the settings roster and the launch roster are scoped as named entries, and the

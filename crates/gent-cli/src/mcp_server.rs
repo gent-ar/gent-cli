@@ -97,38 +97,6 @@ async fn call_tool(
         return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"tool is not available from this Gent MCP server"}});
     }
     let result = match name {
-        "gent_automations_list" => crate::automation_cli::list(
-            data_dir,
-            no_autostart,
-            args.get("workspaceId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .into(),
-        )
-        .await
-        .map(|value| json!(value)),
-        "gent_automation_run" => crate::automation_cli::run(
-            data_dir,
-            no_autostart,
-            gent_types::AutomationId(
-                args.get("automationId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .into(),
-            ),
-        )
-        .await
-        .map(|value| json!(value)),
-        "gent_forge_list" => crate::forge_cli::list(
-            data_dir,
-            no_autostart,
-            args.get("workspaceId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .into(),
-        )
-        .await
-        .map(|value| json!(value)),
         "gent_goal_update" => goal_update(data_dir, no_autostart, &args).await,
         "gent_chat_create" | "gent_chat_send" | "gent_chat_wait" | "gent_chat_list" => {
             crate::chat_mcp_tools::call(data_dir, no_autostart, conversation_id, name, &args).await
@@ -187,16 +155,13 @@ mod tests {
 
     #[test]
     fn internal_servers_expose_only_their_owned_tools() {
-        assert_eq!(tools(Some("automations")).len(), 2);
-        assert!(tool_available(Some("automations"), "gent_automations_list"));
-        assert!(tool_available(Some("automations"), "gent_automation_run"));
-        assert!(!tool_available(Some("automations"), "gent_forge_list"));
-        assert_eq!(tools(Some("forge")).len(), 1);
-        assert!(tool_available(Some("forge"), "gent_forge_list"));
-        assert!(!tool_available(Some("forge"), "gent_automation_run"));
+        assert!(tools(Some("automations")).is_empty());
+        assert!(tools(Some("forge")).is_empty());
+        assert!(!tool_available(Some("automations"), "gent_automation_run"));
+        assert!(!tool_available(None, "gent_forge_list"));
         assert_eq!(tools(Some("goal")).len(), 1);
         assert!(tool_available(Some("goal"), "gent_goal_update"));
-        assert!(!tool_available(Some("goal"), "gent_forge_list"));
+        assert!(!tool_available(Some("goal"), "gent_chat_list"));
     }
 }
 

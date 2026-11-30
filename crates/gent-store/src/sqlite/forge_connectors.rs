@@ -194,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn generic_registration_cannot_persist_reserved_internal_forge_source() {
+    fn generic_registration_cannot_persist_a_reserved_internal_source() {
         let ledger = SqliteLedger::in_memory().unwrap();
         ledger
             .create_workspace(&WorkspaceRecord {
@@ -206,8 +206,8 @@ mod tests {
             tool_source_id: "source-1".into(),
             workspace_id: "workspace-1".into(),
             kind: ToolSourceKind::McpServer,
-            source_name: "gent-forge".into(),
-            declared_tools: vec!["gent_forge_list".into()],
+            source_name: "gent-goal".into(),
+            declared_tools: vec!["gent_goal_update".into()],
         };
         assert!(ledger.create_tool_source(&reserved).is_err());
         assert!(ledger.list_tool_sources("workspace-1").unwrap().is_empty());
