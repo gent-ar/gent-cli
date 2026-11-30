@@ -108,13 +108,19 @@ fn record_kind(kind: &str) -> ProjectionRecordKind {
 }
 
 fn lifecycle(payload: serde_json::Value) -> Result<NormalizedSessionLifecycle, String> {
-    serde_json::from_value(
+    let lifecycle = serde_json::from_value(
         payload
             .get("lifecycle")
             .cloned()
             .ok_or_else(|| "projection lifecycle has no fact".to_owned())?,
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    Ok(match lifecycle {
+        NormalizedSessionLifecycle::Event { event } => NormalizedSessionLifecycle::Event {
+            event: event.bounded(),
+        },
+        signal @ NormalizedSessionLifecycle::Signal { .. } => signal,
+    })
 }
 
 fn summary_run(payload: &serde_json::Value) -> Result<String, String> {

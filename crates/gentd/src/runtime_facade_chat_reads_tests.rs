@@ -140,3 +140,27 @@ fn a_snapshot_window_keeps_its_readable_records_and_lists_the_unreadable_ones() 
         }]
     );
 }
+
+#[test]
+fn a_lifecycle_fact_holding_a_huge_command_output_fits_one_follow_frame() {
+    let projected = delta(
+        AgentChatProjectionEvent {
+            cursor: 12,
+            source_event_id: "lifecycle:output-1".into(),
+            kind: "lifecycle".into(),
+            payload: json!({
+                "conversationId": "conversation-1", "runId": "run-1", "turnId": "turn-1",
+                "lifecycle": {"type": "event", "event": {"type": "toolOutputDelta", "tool_use_id": "tool-1",
+                    "text": "y".repeat(17 * 1024 * 1024), "is_partial": false}},
+            }),
+        },
+        &no_summary,
+    )
+    .unwrap();
+    let frame = serde_json::to_vec(&projected).unwrap();
+    assert!(frame.len() < 128 * 1024, "{}", frame.len());
+    assert!(matches!(
+        projected,
+        AgentChatProjectionDelta::Lifecycle { .. }
+    ));
+}

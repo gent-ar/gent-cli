@@ -127,3 +127,19 @@ pub enum ProviderEvent {
 #[cfg(test)]
 #[path = "provider_lifecycle_values_tests.rs"]
 mod tests;
+
+impl NormalizedProviderEvent {
+    #[must_use]
+    pub fn bounded(mut self) -> Self {
+        if let Self::Output { text, .. }
+        | Self::Thinking { text, .. }
+        | Self::ToolOutputDelta { text, .. }
+        | Self::PlanProposed { text }
+        | Self::ProviderFailure { message: text, .. } = &mut self
+            && text.len() > crate::MAX_TRANSCRIPT_TEXT_BYTES
+        {
+            *text = crate::bounded_text(text, crate::MAX_TRANSCRIPT_TEXT_BYTES).into_owned();
+        }
+        self
+    }
+}

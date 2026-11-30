@@ -25,3 +25,25 @@ fn an_unknown_reset_time_is_absent_and_reads_back_as_none() {
         failure(None)
     );
 }
+
+#[test]
+fn a_huge_provider_text_is_kept_at_the_transcript_bound_with_its_head_and_tail() {
+    let text = format!("head{}tail", "x".repeat(20 * 1024 * 1024));
+    let crate::NormalizedProviderEvent::ToolOutputDelta { text: bounded, .. } =
+        (crate::NormalizedProviderEvent::ToolOutputDelta {
+            tool_use_id: "tool".into(),
+            text,
+            is_partial: false,
+        })
+        .bounded()
+    else {
+        panic!("the event kind changed");
+    };
+    assert!(bounded.len() <= crate::MAX_TRANSCRIPT_TEXT_BYTES);
+    assert!(bounded.starts_with("head") && bounded.ends_with("tail"));
+    let small = crate::NormalizedProviderEvent::Output {
+        text: "small".into(),
+        is_partial: true,
+    };
+    assert_eq!(small.clone().bounded(), small);
+}

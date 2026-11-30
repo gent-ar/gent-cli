@@ -120,7 +120,7 @@ fn batch(
             }
         }
         PublicWireFact::Event(event) => NormalizedSessionLifecycle::Event {
-            event: event.clone(),
+            event: event.clone().bounded(),
         },
         PublicWireFact::Lifecycle(signal) => NormalizedSessionLifecycle::Signal {
             signal: signal.clone(),
