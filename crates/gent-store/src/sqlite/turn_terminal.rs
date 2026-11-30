@@ -7,6 +7,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{conversation_activity_ledger, pending_permission_ledger, queries};
 
+pub(super) const UNFINISHED_TERMINAL: &str = "SELECT cursor FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'terminal' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.phase') <> 'ready' LIMIT 1";
+
 pub(crate) fn settle(
     transaction: &Transaction<'_>,
     turn_id: &str,
@@ -61,7 +63,7 @@ pub(super) fn unfinished_terminal_cursor(
 ) -> Result<Option<u64>, LedgerError> {
     connection
         .query_row(
-            "SELECT cursor FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'terminal' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.phase') <> 'ready' LIMIT 1",
+            UNFINISHED_TERMINAL,
             params![scope.conversation_id, scope.run_id, scope.turn_id],
             |row| row.get::<_, u64>(0),
         )

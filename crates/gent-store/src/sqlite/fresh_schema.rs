@@ -51,7 +51,7 @@ pub(super) fn apply(connection: &mut Connection) -> Result<(), LedgerError> {
         .map_err(storage_error)?;
     if let Some(identity) = schema_identity(&transaction)? {
         if identity == SCHEMA_ID {
-            return Ok(());
+            return containment::ensure_status_indexes(transaction);
         }
         upgrade(&transaction, &identity)?;
         containment::add_conversation_containment(&transaction)?;

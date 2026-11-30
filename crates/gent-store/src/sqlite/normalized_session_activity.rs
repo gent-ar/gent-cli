@@ -7,6 +7,9 @@ use super::{
     queries::{append_event, storage_error},
 };
 
+pub(super) const DETACHED_OWNER: &str = "SELECT run_id, json_extract(payload, '$.turnId'), json_extract(payload, '$.activity.phase') = 'background', json_extract(payload, '$.activity.parentToolUseId') FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.activity.toolUseId') = ?2 ORDER BY cursor DESC LIMIT 1";
+pub(super) const REPEATED_TOOL_PHASE: &str = "SELECT cursor, json_extract(payload, '$.activity') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.activity.toolUseId') = ?4 ORDER BY cursor DESC LIMIT 1";
+
 pub(super) fn append(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
@@ -15,6 +18,7 @@ pub(super) fn append(
         return Ok(None);
     };
     let activity = &super::turn_terminal::with_steer_cause(transaction, activity)?;
+    let activity = &with_recorded_parent(transaction, activity)?;
     let detached_end = detached_end(transaction, activity)?;
     let activity = detached_end.as_ref().unwrap_or(activity);
     if let ConversationActivityFact::ToolActivity { scope, .. } = activity
@@ -102,42 +106,85 @@ fn ended_child(
         .map_err(storage_error)
 }
 
-fn detached_end(
+struct ToolOwner {
+    run_id: String,
+    turn_id: String,
+    background: bool,
+    parent_tool_use_id: Option<String>,
+}
+
+fn tool_owner(
     transaction: &Transaction<'_>,
-    activity: &ConversationActivityFact,
-) -> Result<Option<ConversationActivityFact>, LedgerError> {
-    let ConversationActivityFact::ToolActivity { scope, activity } = activity else {
-        return Ok(None);
-    };
-    if activity.phase == gent_types::ToolPhase::Background {
-        return Ok(None);
-    }
-    let owner = transaction
+    conversation_id: &str,
+    tool_use_id: &str,
+) -> Result<Option<ToolOwner>, LedgerError> {
+    transaction
         .query_row(
-            "SELECT run_id, json_extract(payload, '$.turnId'), json_extract(payload, '$.activity.phase') = 'background' FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.activity.toolUseId') = ?2 ORDER BY cursor DESC LIMIT 1",
-            rusqlite::params![scope.conversation_id, activity.tool_use_id],
+            DETACHED_OWNER,
+            rusqlite::params![conversation_id, tool_use_id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, bool>(2)?,
-                ))
+                Ok(ToolOwner {
+                    run_id: row.get(0)?,
+                    turn_id: row.get(1)?,
+                    background: row.get(2)?,
+                    parent_tool_use_id: row.get(3)?,
+                })
             },
         )
         .optional()
-        .map_err(storage_error)?;
-    Ok(owner
-        .filter(|(_, _, background)| *background)
-        .map(
-            |(run_id, turn_id, _)| ConversationActivityFact::ToolActivity {
-                scope: gent_types::ConversationActivityScope {
-                    run_id,
-                    turn_id,
-                    ..scope.clone()
+        .map_err(storage_error)
+}
+
+fn with_recorded_parent(
+    transaction: &Transaction<'_>,
+    fact: &ConversationActivityFact,
+) -> Result<ConversationActivityFact, LedgerError> {
+    let mut fact = fact.clone();
+    if let ConversationActivityFact::ToolActivity { scope, activity } = &mut fact
+        && activity.parent_tool_use_id.is_none()
+    {
+        activity.parent_tool_use_id =
+            tool_owner(transaction, &scope.conversation_id, &activity.tool_use_id)?
+                .and_then(|owner| owner.parent_tool_use_id);
+    }
+    Ok(fact)
+}
+
+fn detached_end(
+    transaction: &Transaction<'_>,
+    fact: &ConversationActivityFact,
+) -> Result<Option<ConversationActivityFact>, LedgerError> {
+    let background = |tool_use_id: &str, conversation_id: &str| {
+        tool_owner(transaction, conversation_id, tool_use_id)
+            .map(|owner| owner.filter(|owner| owner.background))
+    };
+    let owner = match fact {
+        ConversationActivityFact::ToolActivity { scope, activity }
+            if activity.phase != gent_types::ToolPhase::Background =>
+        {
+            match background(&activity.tool_use_id, &scope.conversation_id)? {
+                Some(owner) => Some(owner),
+                None => match &activity.parent_tool_use_id {
+                    Some(parent) => background(parent, &scope.conversation_id)?,
+                    None => None,
                 },
-                activity: activity.clone(),
-            },
-        ))
+            }
+        }
+        ConversationActivityFact::ToolOutput {
+            scope, tool_use_id, ..
+        } => background(tool_use_id, &scope.conversation_id)?,
+        _ => None,
+    };
+    Ok(owner.map(|owner| {
+        let mut fact = fact.clone();
+        if let ConversationActivityFact::ToolActivity { scope, .. }
+        | ConversationActivityFact::ToolOutput { scope, .. } = &mut fact
+        {
+            scope.run_id = owner.run_id;
+            scope.turn_id = owner.turn_id;
+        }
+        fact
+    }))
 }
 
 fn repeated_tool_phase(
@@ -149,8 +196,13 @@ fn repeated_tool_phase(
     };
     let recorded = transaction
         .query_row(
-            "SELECT cursor, json_extract(payload, '$.activity') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.activity.toolUseId') = ?4 ORDER BY cursor DESC LIMIT 1",
-            rusqlite::params![scope.conversation_id, scope.run_id, scope.turn_id, activity.tool_use_id],
+            REPEATED_TOOL_PHASE,
+            rusqlite::params![
+                scope.conversation_id,
+                scope.run_id,
+                scope.turn_id,
+                activity.tool_use_id
+            ],
             |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()
@@ -171,3 +223,7 @@ fn repeated_tool_phase(
 pub(super) fn scope(fact: &ConversationActivityFact) -> &gent_types::ConversationActivityScope {
     fact.scope()
 }
+
+#[cfg(test)]
+#[path = "activity_lookup_plan_tests.rs"]
+mod plan_tests;

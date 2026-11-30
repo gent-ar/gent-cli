@@ -31,7 +31,9 @@ matches a grant. The ledger schema is `gent-fresh-schema-v36`; opening an older 
 missing pieces (`policies.allowed_commands`, `agent_chat_side_questions.failure_code` with
 `providerFailed` for earlier failures, `agent_chat_transcript_events.recorded_at_unix_ms`,
 the status indexes, the `agent_chat_projection_turns` turn-boundary index and its backfill) in
-the same upgrade transaction.
+the same upgrade transaction. Every open also creates any missing status index, including the
+activity lookups by turn, by tool and by prompt message that recording a tool phase and admitting
+a prompt read, so a long conversation never rescans all of its activity.
 
 The store's single shared connection guard bumps a commit watch whenever a write changed rows,
 and every follower wakes on it instead of polling. Conversation status is read from `turns.phase`

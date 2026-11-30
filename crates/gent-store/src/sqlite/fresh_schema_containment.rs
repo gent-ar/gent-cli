@@ -81,6 +81,25 @@ fn add_transcript_recorded_at(transaction: &rusqlite::Transaction<'_>) -> Result
         .map_err(storage_error)
 }
 
+pub(super) fn ensure_status_indexes(
+    transaction: rusqlite::Transaction<'_>,
+) -> Result<(), LedgerError> {
+    add_status_indexes(&transaction)?;
+    transaction.commit().map_err(storage_error)
+}
+
+fn add_status_indexes(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    if has_tables(
+        transaction,
+        &["run_lifecycle_facts", "conversation_activity_facts"],
+    )? {
+        transaction
+            .execute_batch(include_str!("fresh_schema_lifecycle_status.sql"))
+            .map_err(storage_error)?;
+    }
+    Ok(())
+}
+
 pub(super) fn reapply_idempotent_schema(
     transaction: &rusqlite::Transaction<'_>,
 ) -> Result<(), LedgerError> {
@@ -90,11 +109,7 @@ pub(super) fn reapply_idempotent_schema(
     transaction
         .execute_batch(include_str!("fresh_schema_archive.sql"))
         .map_err(storage_error)?;
-    if has_table(transaction, "run_lifecycle_facts")? {
-        transaction
-            .execute_batch(include_str!("fresh_schema_lifecycle_status.sql"))
-            .map_err(storage_error)?;
-    }
+    add_status_indexes(transaction)?;
     if !has_tables(
         transaction,
         &[
