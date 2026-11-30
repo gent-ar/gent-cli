@@ -136,7 +136,7 @@ pub(super) fn follow(
             .map(|summary| summary_with_mcp(facade, summary))
             .map_err(|error| error.to_string())
     };
-    deltas(events, &summary)
+    deltas(events, &summary).map(coalesce::coalesce_streamed_output)
 }
 
 fn projection_reads(
@@ -153,6 +153,9 @@ mod decode;
 
 #[path = "runtime_facade_projection_window.rs"]
 mod window;
+
+#[path = "runtime_facade_projection_coalesce.rs"]
+mod coalesce;
 
 #[cfg(test)]
 #[path = "runtime_facade_chat_reads_tests.rs"]

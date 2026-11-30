@@ -62,7 +62,8 @@ pub(super) fn read(
                     }
                     error => error.to_string().into(),
                 })?;
-            let carried = deltas(carry.events, &summary)?;
+            let carried =
+                super::coalesce::coalesce_streamed_output(deltas(carry.events, &summary)?);
             Ok(AgentChatProjectionFrame::ConversationWindow {
                 request_id,
                 conversation_id,

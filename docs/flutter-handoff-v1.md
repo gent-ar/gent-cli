@@ -240,66 +240,9 @@ reported one; the field is omitted otherwise. Pages, the snapshot tail and proje
 carry the same fields. Codex `serverOverloaded` maps to `providerOverloaded`; Claude has no
 overload signal Gent has verified, so its server errors are `providerFailed`.
 
-## Side questions and model downloads
+## Side questions, model downloads and long conversations
 
-A side question that settles appends one activity fact to its conversation's projection:
-`{"type":"sideQuestionSettled","conversationId","runId","turnId","hostEpoch","cursor",
-"sideQuestionId","askReceiptId","status":"answered|failed|cancelled","answer","failureCode",
-"failureReason"}`. A `failed` fact carries `failureCode`: `providerBusy` (the provider was
-running a turn), `providerUnavailable` (no runtime or executable could answer) or
-`providerFailed` (the provider ran and failed). Every `failed` side question carries
-`failureCode`, in this fact and in the `asked`, `cancelled` and `sideQuestions` records
-(`{"sideQuestionId","conversationId","question","status","answer","failureCode","failureReason",
-"createdAtUnixMs"}`, `failureCode` null unless `failed`). `failureReason` is diagnostic text only;
-render the code. Claurst answers side questions only between turns:
-its catalog `/btw` reports `availability.blockedWhileTurnActive: true`, and an ask while a turn
-runs is rejected before acceptance as `{"type":"error","body":{"code":
-"sideQuestionBlockedByActiveTurn","message":…}}`. Between turns Claurst answers with the
-conversation's selected local model, loading it first when it is not loaded, so the first answer
-after a restart takes the model's load time. Claude and Codex answer during a turn.
-`askReceiptId` is the `receiptId` the client sent in `askSideQuestion`, so a fact that arrives
-before the `asked` reply is matched by that id; the reply's `sideQuestionId` is not needed. It is
-an immutable projection fact, so a restore from pages sees settled answers and followers need no
-side-question poll.
-
-While a prompt is held for a model download, the held prompt's own waiter appends
-`{"type":"modelDownloadProgress",…scope,"modelId","messageId","receiptId","downloadedBytes",
-"totalBytes","phase":"downloading|verifying|ready|failed"}` to that prompt's conversation. A
-follower never becomes a download holder. It is emitted on every phase change and at most once
-per hundredth of `totalBytes` while downloading; `verifying` means every byte arrived and the
-digest is being checked. `ready` is followed by `promptReleased`, `failed` by `promptCanceled`;
-a prompt the user cancels ends with `promptCanceled` alone.
-
-## Opening a long conversation from a turn boundary
-
-With `agent-chat-projection-window-v1`, a client restores a long conversation from a turn boundary
-instead of folding from cursor zero:
-
-1. `conversationTurnCursorsRequest{requestId, conversationId, beforeCursor?:{value}, limit<=200}`
-   answers `conversationTurnCursors{requestId, conversationId, turns:[{turnId, runId,
-   firstProjectionCursor, firstTranscriptCursor, firstActivityCursor}], nextBeforeCursor}`,
-   newest first. Page older turns with `beforeCursor: nextBeforeCursor`.
-2. Pick a boundary `S = firstProjectionCursor` and send
-   `conversationWindowRequest{requestId, conversationId, fromCursor:{value:S}}`. The answer
-   `conversationWindow{requestId, conversationId, fromCursor, lastTurn, carried}` names the turn
-   before `S` (`lastTurn`: `turnId`, `runId`, `phase`, …) and carries the immutable projection
-   deltas below `S` that a fold starting at `S` still needs: every fact of each turn still open,
-   of each turn holding a pending decision (with its full request), of each turn that recorded
-   subagent or command work the run's live status still counts as running (the same work that
-   sets `subagentWork`, `commandWork` and `backgroundWorkRunning`), even when that turn settled,
-   and of each turn that also has facts at or after `S`; the latest `goalUpdated`, `planUpdated` and `summary`; the latest
-   32 `sideQuestionSettled`; and the conversation's linkage facts. Queued prompts, steer requests and rejections, held admissions
-   and queued questions are facts of those turns, so they arrive here.
-3. Fold `carried`, then `followConversation{afterCursor:{value:S-1}}` to head. Permission policy
-   and grants stay on their own read.
-
-Every read is index-backed. All are independent of history length except the open-work read,
-which folds each run's subagent and command lifecycle facts exactly as the live status does. More than 4096 carried facts is
-rejected as `projectionWindowTooLarge`; restore from cursor zero then.
-
-`lookupReceipt` for an accepted prompt also returns `prompt.delivery`
-(`queued|awaitingReadiness|awaitingProvider`; a stored queue intent reads
-`queued` and a stored send reads `awaitingReadiness`).
+See [flutter-handoff-v1-reads.md](flutter-handoff-v1-reads.md).
 
 ## Standalone capability surface
 
