@@ -163,6 +163,7 @@ async fn follow(
             request_id: "follow".into(),
             conversation_id: conversation_id.0.clone(),
             after_cursor,
+            bounded_through: None,
         },
     )
     .await
@@ -213,6 +214,7 @@ impl super::ProjectionFollowPort for ScriptedFollow {
         &self,
         _: &str,
         _: &ProjectionCursor,
+        _: Option<&mut crate::agent_chat_projection_transport::bounded::BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
         let mut script = self.0.lock().unwrap();
         if script.is_empty() {
@@ -243,6 +245,7 @@ fn scripted_with_catalogs(
         "follow".into(),
         "conversation".into(),
         ProjectionCursor { value: after },
+        None,
     ));
     client
 }

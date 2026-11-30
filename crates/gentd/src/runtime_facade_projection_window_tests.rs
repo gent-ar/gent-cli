@@ -68,6 +68,7 @@ async fn follow(
             request_id: "follow".into(),
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: after },
+            bounded_through: None,
         },
     )
     .await
@@ -85,14 +86,7 @@ async fn follow(
 }
 
 fn cursor(delta: &AgentChatProjectionDelta) -> u64 {
-    match delta {
-        AgentChatProjectionDelta::Transcript { cursor, .. }
-        | AgentChatProjectionDelta::Activity { cursor, .. }
-        | AgentChatProjectionDelta::Lifecycle { cursor, .. }
-        | AgentChatProjectionDelta::Catalog { cursor, .. }
-        | AgentChatProjectionDelta::Summary { cursor, .. }
-        | AgentChatProjectionDelta::UnreadableRecord { cursor, .. } => cursor.value,
-    }
+    crate::agent_chat_projection_transport::bounded::cursor(delta)
 }
 
 fn turn_of(delta: &AgentChatProjectionDelta) -> Option<String> {

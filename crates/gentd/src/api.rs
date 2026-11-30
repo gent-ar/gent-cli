@@ -186,6 +186,7 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
         &self,
         _: &str,
         _: &ProjectionCursor,
+        _: Option<&mut crate::agent_chat_projection_transport::bounded::BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
         Err("agent-chat projection is unavailable while gentd is observer-disabled".into())
     }

@@ -34,7 +34,7 @@ fn ask(runtime: &RuntimeFacade, conversation: &AgentChatConversationId, key: &st
 
 fn settled(runtime: &RuntimeFacade, conversation: &AgentChatConversationId) -> Vec<Value> {
     runtime
-        .agent_chat_projection_follow(&conversation.0, &ProjectionCursor { value: 0 })
+        .agent_chat_projection_follow(&conversation.0, &ProjectionCursor { value: 0 }, None)
         .unwrap()
         .into_iter()
         .filter(|delta| matches!(delta, AgentChatProjectionDelta::Activity { .. }))
@@ -103,6 +103,7 @@ async fn a_follower_matches_the_settled_fact_to_the_receipt_it_asked_with() {
             request_id: "follow".into(),
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: 0 },
+            bounded_through: None,
         },
     )
     .await

@@ -70,3 +70,28 @@ skip the merged ones. A lifecycle event never carries more than 64 KiB of provid
 (`queued|awaitingReadiness|awaitingProvider`; a stored queue intent reads
 `queued` and a stored send reads `awaitingReadiness`).
 
+
+## Bounded restore and the full output of a command
+
+With `agent-chat-bounded-output-v1` a restore can skip the bulk of long command output and read it
+on demand.
+
+- `followConversation{requestId, conversationId, afterCursor:{value}, boundedThrough:{value:T}}`
+  follows as usual, but up to and including `T` (use the snapshot cursor of the restore):
+  - the `toolActivity` transcript copies and `toolOutputDelta` lifecycle copies of streamed partial
+    output are left out (the `toolOutput` activity facts carry the same text);
+  - a command whose partial output in the range exceeds 64 KiB delivers only its last 64 KiB. The
+    first delivered part is `{"type":"toolOutputTail","body":{"cursor":{value},"fact":<the
+    toolOutput activity fact, its text cut to the tail>,"totalBytes":N,"omittedBytes":M}}`; any
+    later parts of that tail are ordinary `toolOutput` activity deltas. Fold the fact as an output
+    delta and remember `totalBytes`/`omittedBytes` for that `toolUseId`;
+  - the delta at `T` is always delivered, so a client waiting for `T` reaches it. After `T` the
+    follow is unchanged, so live output appends normally.
+  Without the capability `boundedThrough` is ignored and the follow is the full one.
+- `toolOutputRequest{requestId, conversationId, toolUseId, offset, limit<=1048576}` answers
+  `toolOutputPage{requestId, conversationId, toolUseId, offset, text, totalBytes, nextOffset}`:
+  UTF-8 bytes `[offset, offset+limit)` of the command's output, cut to whole characters (`offset`
+  in the answer is where the text really starts), `nextOffset` null at the end. The output is the
+  command's streamed partial parts in order, or its final text when it streamed none. Page from
+  `0` with `nextOffset` to rebuild it byte for byte, or read the last `omittedBytes..totalBytes`
+  window first. `toolOutputLimitInvalid` rejects a zero or oversized limit.

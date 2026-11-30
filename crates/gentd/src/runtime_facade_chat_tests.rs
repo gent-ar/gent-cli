@@ -660,6 +660,7 @@ fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
             .agent_chat_projection_follow(
                 &conversation_id.0,
                 &gent_protocol::ProjectionCursor { value: 0 },
+                None,
             )
             .unwrap()
             .last()
@@ -693,7 +694,7 @@ fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
         panic!("an idle switch must be accepted");
     };
     let deltas = runtime
-        .agent_chat_projection_follow(&conversation_id.0, &start)
+        .agent_chat_projection_follow(&conversation_id.0, &start, None)
         .unwrap();
     let [delta] = deltas.as_slice() else {
         panic!("an idle switch must project exactly one delta: {deltas:?}");
@@ -711,7 +712,7 @@ fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
     };
     assert!(
         runtime
-            .agent_chat_projection_follow(&conversation_id.0, &after)
+            .agent_chat_projection_follow(&conversation_id.0, &after, None)
             .unwrap()
             .is_empty()
     );

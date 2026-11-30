@@ -124,6 +124,7 @@ pub(super) fn follow(
     facade: &RuntimeFacade,
     conversation_id: &str,
     after_cursor: &ProjectionCursor,
+    bounded: Option<&mut crate::agent_chat_projection_transport::bounded::BoundedOutput>,
 ) -> Result<Vec<AgentChatProjectionDelta>, String> {
     let reads = projection_reads(facade)?;
     let events = reads
@@ -136,7 +137,16 @@ pub(super) fn follow(
             .map(|summary| summary_with_mcp(facade, summary))
             .map_err(|error| error.to_string())
     };
-    deltas(events, &summary).map(coalesce::coalesce_streamed_output)
+    let deltas = deltas(events, &summary).map(coalesce::coalesce_streamed_output)?;
+    let Some(bounded) = bounded else {
+        return Ok(deltas);
+    };
+    bounded.apply(deltas, |after, through| {
+        facade
+            .transcript_import_ledger
+            .streamed_output_totals(conversation_id, after, through)
+            .map_err(|error| error.to_string())
+    })
 }
 
 fn projection_reads(

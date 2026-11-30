@@ -118,7 +118,7 @@ fn snapshot_and_follow_stream_expose_each_notice_failure_code() {
     assert_eq!(resets(&snapshot_wire), expected_resets);
     assert_eq!(notices(snapshot_wire), expected);
     let follow_wire = runtime
-        .agent_chat_projection_follow(&conversation_id.0, &ProjectionCursor { value: 0 })
+        .agent_chat_projection_follow(&conversation_id.0, &ProjectionCursor { value: 0 }, None)
         .unwrap()
         .into_iter()
         .filter(|delta| matches!(delta, AgentChatProjectionDelta::Transcript { .. }))

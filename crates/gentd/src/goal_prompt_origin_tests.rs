@@ -59,7 +59,7 @@ fn owner_snapshot_and_follow_stream_carry_the_same_typed_prompt_origins() {
         .map(|event| event.origin.clone())
         .collect::<Vec<_>>();
     let live = runtime
-        .agent_chat_projection_follow(&conversation_id.0, &ProjectionCursor { value: 0 })
+        .agent_chat_projection_follow(&conversation_id.0, &ProjectionCursor { value: 0 }, None)
         .unwrap()
         .into_iter()
         .filter_map(|delta| match delta {

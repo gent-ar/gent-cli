@@ -72,6 +72,36 @@ pub(super) fn read(
                 carried,
             })
         }
+        AgentChatProjectionFrame::ToolOutputRequest {
+            request_id,
+            conversation_id,
+            tool_use_id,
+            offset,
+            limit,
+        } => {
+            reads
+                .summary(&conversation_id)
+                .map_err(AgentChatIntentError::from)?;
+            if limit == 0 || limit > gent_protocol::MAX_TOOL_OUTPUT_PAGE_BYTES {
+                return Err(AgentChatIntentError::coded(
+                    "toolOutputLimitInvalid",
+                    "the tool output page limit is out of range",
+                ));
+            }
+            let slice = facade
+                .transcript_import_ledger
+                .tool_output_slice(&conversation_id, &tool_use_id, offset, u64::from(limit))
+                .map_err(|error| error.to_string())?;
+            Ok(AgentChatProjectionFrame::ToolOutputPage {
+                request_id,
+                conversation_id,
+                tool_use_id,
+                offset: slice.offset,
+                text: slice.text,
+                total_bytes: slice.total_bytes,
+                next_offset: slice.next_offset,
+            })
+        }
         _ => Err("agent-chat projection accepts only read requests here".into()),
     }
 }

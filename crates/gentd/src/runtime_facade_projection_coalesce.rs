@@ -1,3 +1,4 @@
+use crate::agent_chat_projection_transport::bounded::cursor;
 use gent_protocol::AgentChatProjectionDelta;
 use gent_types::{
     ConversationActivityFact, NormalizedProviderEvent, NormalizedSessionLifecycle,
@@ -35,17 +36,6 @@ fn flush(out: &mut Vec<AgentChatProjectionDelta>, pending: &mut Pending) {
     let mut settled: Vec<_> = pending.iter_mut().filter_map(Option::take).collect();
     settled.sort_by_key(cursor);
     out.extend(settled);
-}
-
-fn cursor(delta: &AgentChatProjectionDelta) -> u64 {
-    match delta {
-        AgentChatProjectionDelta::Transcript { cursor, .. }
-        | AgentChatProjectionDelta::Activity { cursor, .. }
-        | AgentChatProjectionDelta::Lifecycle { cursor, .. }
-        | AgentChatProjectionDelta::Catalog { cursor, .. }
-        | AgentChatProjectionDelta::Summary { cursor, .. }
-        | AgentChatProjectionDelta::UnreadableRecord { cursor, .. } => cursor.value,
-    }
 }
 
 fn streamed_slot(delta: &AgentChatProjectionDelta) -> Option<usize> {

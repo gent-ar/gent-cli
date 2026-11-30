@@ -64,6 +64,7 @@ async fn settled_fact(runtime: &RuntimeFacade, conversation: &AgentChatConversat
             request_id: "follow".into(),
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: 0 },
+            bounded_through: None,
         },
     )
     .await

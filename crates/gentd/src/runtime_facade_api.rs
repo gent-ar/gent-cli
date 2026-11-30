@@ -98,8 +98,9 @@ impl RuntimeApi for RuntimeFacade {
         &self,
         conversation_id: &str,
         after_cursor: &ProjectionCursor,
+        bounded: Option<&mut crate::agent_chat_projection_transport::bounded::BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
-        chat_reads::follow(self, conversation_id, after_cursor)
+        chat_reads::follow(self, conversation_id, after_cursor, bounded)
     }
     fn automations(&self, frame: AutomationFrame) -> Result<AutomationFrame, String> {
         self.exchange_automation(frame)

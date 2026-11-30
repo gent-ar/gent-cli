@@ -1,13 +1,17 @@
 use std::io;
 
 use gent_protocol::{
-    AGENT_CHAT_PROJECTION_CAPABILITY, AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY,
-    AgentChatProjectionDelta, AgentChatProjectionFrame, ProjectionCursor, read_json_frame,
-    write_json_frame,
+    AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
+    AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AgentChatProjectionDelta, AgentChatProjectionFrame,
+    ProjectionCursor, read_json_frame, write_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
+
+#[path = "agent_chat_projection_bounded.rs"]
+pub(crate) mod bounded;
+use bounded::BoundedOutput;
 
 use crate::{
     api::RuntimeApi,
@@ -20,26 +24,36 @@ pub(crate) async fn serve<S, R>(
     request_id: String,
     conversation_id: String,
     after_cursor: ProjectionCursor,
+    bounded_through: Option<ProjectionCursor>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     R: ProjectionFollowPort,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
+    let mut bounded =
+        bounded_through.map(|through| BoundedOutput::new(after_cursor.value, through.value));
     let mut commits = runtime.commits();
     let mut catalogs = runtime.command_catalogs();
     catalogs.borrow_and_update();
     let mut cursor = after_cursor;
     loop {
         commits.borrow_and_update();
-        let (conversation, after) = (conversation_id.clone(), cursor.clone());
+        let (conversation, after, state) =
+            (conversation_id.clone(), cursor.clone(), bounded.take());
+        let before = cursor.value;
         let deltas = match off_runtime(&runtime, move |runtime| {
-            runtime.projection_deltas(&conversation, &after)
+            let mut state = state;
+            let deltas = runtime.projection_deltas(&conversation, &after, state.as_mut());
+            (deltas, state)
         })
         .await
         {
-            Ok(Ok(deltas)) => deltas,
-            Ok(Err(message)) => {
+            Ok((Ok(deltas), state)) => {
+                bounded = state;
+                deltas
+            }
+            Ok((Err(message), _)) => {
                 return write_error(&mut writer, "projectionFollowFailed", &message).await;
             }
             Err(error) => {
@@ -47,7 +61,8 @@ where
                     .await;
             }
         };
-        let delivered = !deltas.is_empty();
+        let seen = bounded.as_ref().and_then(BoundedOutput::seen);
+        let delivered = !deltas.is_empty() || seen.is_some_and(|seen| seen > before);
         for delta in deltas {
             let next = delta_cursor(&delta);
             write_json_frame(
@@ -59,6 +74,9 @@ where
             )
             .await?;
             cursor = next;
+        }
+        if let Some(seen) = seen.filter(|seen| *seen > cursor.value) {
+            cursor = ProjectionCursor { value: seen };
         }
         if delivered {
             continue;
@@ -95,6 +113,7 @@ pub(crate) trait ProjectionFollowPort: Clone + Send + Sync + 'static {
         &self,
         conversation_id: &str,
         after_cursor: &ProjectionCursor,
+        bounded: Option<&mut BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String>;
 }
 
@@ -107,8 +126,9 @@ impl<R: RuntimeApi> ProjectionFollowPort for R {
         &self,
         conversation_id: &str,
         after_cursor: &ProjectionCursor,
+        bounded: Option<&mut BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
-        self.agent_chat_projection_follow(conversation_id, after_cursor)
+        self.agent_chat_projection_follow(conversation_id, after_cursor, bounded)
     }
 }
 
@@ -137,11 +157,10 @@ where
         AgentChatProjectionFrame::ConversationTurnCursorsRequest { .. }
             | AgentChatProjectionFrame::ConversationWindowRequest { .. }
     );
-    let windows = capabilities
-        .0
-        .iter()
-        .any(|item| item == AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY);
-    if !(window && windows
+    let negotiated = |capability: &str| capabilities.0.iter().any(|item| item == capability);
+    let output = matches!(frame, AgentChatProjectionFrame::ToolOutputRequest { .. });
+    if !(window && negotiated(AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY)
+        || output && negotiated(AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY)
         || matches!(
             frame,
             AgentChatProjectionFrame::ConversationSnapshotRequest { .. }
@@ -153,7 +172,8 @@ where
         Ok(
             reply @ (AgentChatProjectionFrame::ConversationSnapshot { .. }
             | AgentChatProjectionFrame::ConversationTurnCursors { .. }
-            | AgentChatProjectionFrame::ConversationWindow { .. }),
+            | AgentChatProjectionFrame::ConversationWindow { .. }
+            | AgentChatProjectionFrame::ToolOutputPage { .. }),
         ) => {
             write_json_frame(stream, &reply).await?;
         }
@@ -182,13 +202,8 @@ fn commands_listed(cursor: &ProjectionCursor) -> AgentChatProjectionDelta {
 }
 
 fn delta_cursor(delta: &AgentChatProjectionDelta) -> ProjectionCursor {
-    match delta {
-        AgentChatProjectionDelta::Transcript { cursor, .. }
-        | AgentChatProjectionDelta::Activity { cursor, .. }
-        | AgentChatProjectionDelta::Lifecycle { cursor, .. }
-        | AgentChatProjectionDelta::Catalog { cursor, .. }
-        | AgentChatProjectionDelta::Summary { cursor, .. }
-        | AgentChatProjectionDelta::UnreadableRecord { cursor, .. } => cursor.clone(),
+    ProjectionCursor {
+        value: bounded::cursor(delta),
     }
 }
 

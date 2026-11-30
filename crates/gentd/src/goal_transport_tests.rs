@@ -140,6 +140,7 @@ fn goal_updates_reach_the_projection_snapshot_and_follow_stream() {
         .agent_chat_projection_follow(
             &conversation_id.0,
             &gent_protocol::ProjectionCursor { value: 0 },
+            None,
         )
         .unwrap();
     assert!(followed.iter().any(|delta| {

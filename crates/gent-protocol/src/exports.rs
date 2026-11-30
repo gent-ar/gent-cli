@@ -19,9 +19,10 @@ pub use crate::agent_chat_permission::{
     AgentChatPermissionFrame,
 };
 pub use crate::agent_chat_projection::{
-    AGENT_CHAT_PROJECTION_CAPABILITY, AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY,
-    AgentChatProjectionDelta, AgentChatProjectionFrame, AgentChatProjectionSnapshot,
-    COMMAND_CATALOG_ID, DisplayRecord, ProjectionCatalog, ProjectionCursor, ProjectionRecordKind,
+    AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
+    AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AgentChatProjectionDelta, AgentChatProjectionFrame,
+    AgentChatProjectionSnapshot, BOUNDED_OUTPUT_TAIL_BYTES, COMMAND_CATALOG_ID, DisplayRecord,
+    MAX_TOOL_OUTPUT_PAGE_BYTES, ProjectionCatalog, ProjectionCursor, ProjectionRecordKind,
     UnreadableProjectionRecord,
 };
 pub use crate::agent_chat_provider_warm::{
