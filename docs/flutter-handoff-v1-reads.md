@@ -85,9 +85,23 @@ on demand.
     toolOutput activity fact, its text cut to the tail>,"totalBytes":N,"omittedBytes":M}}`; any
     later parts of that tail are ordinary `toolOutput` activity deltas. Fold the fact as an output
     delta and remember `totalBytes`/`omittedBytes` for that `toolUseId`;
-  - the delta at `T` is always delivered, so a client waiting for `T` reaches it. After `T` the
-    follow is unchanged, so live output appends normally.
+  - the delta at `T` is always delivered, so a client waiting for `T` reaches it.
   Without the capability `boundedThrough` is ignored and the follow is the full one.
+- A follow on a connection that negotiated the capability is lean after `T`, or after
+  `afterCursor` when it sends no `boundedThrough`. Durable facts, pages, windows and restores are
+  unchanged; only these live deltas shrink:
+
+  | Streamed partial output after the cursor | Full follow | Lean follow |
+  |---|---|---|
+  | `toolOutputDelta` lifecycle copy | delivered | never delivered |
+  | `toolActivity` partial transcript copy followed in the same read by an activity delta | delivered with text | left out; that activity delta's body carries `"transcriptCursor": <the copy's event.cursor>` |
+  | any other `toolActivity` partial transcript copy | delivered with text | delivered with `"text": ""` |
+  | `toolOutput` activity fact | delivered | delivered with its text |
+
+  A live chunk of command output is one frame instead of three. Fold `transcriptCursor` exactly as
+  a transcript event at that cursor (advance the transcript cursor when greater, then settle a
+  turn terminal waiting for it), after folding the fact. Every transcript cursor of the full
+  follow still reaches the client, and projection cursors stay increasing.
 - `toolOutputRequest{requestId, conversationId, toolUseId, offset, limit<=1048576}` answers
   `toolOutputPage{requestId, conversationId, toolUseId, offset, text, totalBytes, nextOffset}`:
   UTF-8 bytes `[offset, offset+limit)` of the command's output, cut to whole characters (`offset`

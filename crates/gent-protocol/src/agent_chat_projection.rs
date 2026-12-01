@@ -86,6 +86,8 @@ pub enum AgentChatProjectionDelta {
     Activity {
         cursor: ProjectionCursor,
         fact: Box<ConversationActivityFact>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transcript_cursor: Option<u64>,
     },
     Lifecycle {
         cursor: ProjectionCursor,

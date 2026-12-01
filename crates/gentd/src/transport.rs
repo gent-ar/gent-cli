@@ -158,8 +158,9 @@ where
                 bounded_through,
             }) = serde_json::from_value(raw.clone())
             {
-                let bounded =
-                    extensions.supports(gent_protocol::AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY);
+                let bounded = extensions
+                    .supports(gent_protocol::AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY)
+                    .then(|| bounded_through.unwrap_or_else(|| after_cursor.clone()));
                 drop(operation);
                 return crate::agent_chat_projection_transport::serve(
                     stream,
@@ -167,7 +168,7 @@ where
                     request_id,
                     conversation_id,
                     after_cursor,
-                    bounded_through.filter(|_| bounded),
+                    bounded,
                 )
                 .await;
             }

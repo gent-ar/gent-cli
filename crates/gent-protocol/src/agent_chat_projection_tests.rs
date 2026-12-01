@@ -140,3 +140,33 @@ fn a_tool_output_page_and_a_bounded_follow_have_stable_wire_shapes() {
         }
     ));
 }
+
+#[test]
+fn an_activity_delta_names_a_carried_transcript_cursor_only_when_it_carries_one() {
+    let fact = gent_types::ConversationActivityFact::TurnStarted {
+        scope: gent_types::ConversationActivityScope {
+            conversation_id: "c".into(),
+            run_id: "r".into(),
+            turn_id: "t".into(),
+            host_epoch: gent_types::HostEpoch(1),
+            cursor: 3,
+        },
+    };
+    let delta = |transcript_cursor| AgentChatProjectionDelta::Activity {
+        cursor: ProjectionCursor { value: 8 },
+        fact: Box::new(fact.clone()),
+        transcript_cursor,
+    };
+    let carried = serde_json::to_value(delta(Some(7))).unwrap();
+    assert_eq!(carried["body"]["transcriptCursor"], json!(7));
+    assert_eq!(
+        serde_json::from_value::<AgentChatProjectionDelta>(carried).unwrap(),
+        delta(Some(7))
+    );
+    let plain = serde_json::to_value(delta(None)).unwrap();
+    assert!(plain["body"].get("transcriptCursor").is_none());
+    assert_eq!(
+        serde_json::from_value::<AgentChatProjectionDelta>(plain).unwrap(),
+        delta(None)
+    );
+}

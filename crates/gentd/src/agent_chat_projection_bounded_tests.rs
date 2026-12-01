@@ -8,7 +8,7 @@ use gent_types::{
 
 use super::BoundedOutput;
 
-fn output(value: u64, text: &str) -> AgentChatProjectionDelta {
+pub(super) fn output(value: u64, text: &str) -> AgentChatProjectionDelta {
     AgentChatProjectionDelta::Activity {
         cursor: ProjectionCursor { value },
         fact: Box::new(ConversationActivityFact::ToolOutput {
@@ -24,10 +24,11 @@ fn output(value: u64, text: &str) -> AgentChatProjectionDelta {
             is_partial: true,
             source_lifecycle_event_id: None,
         }),
+        transcript_cursor: None,
     }
 }
 
-fn copies(value: u64, text: &str) -> [AgentChatProjectionDelta; 2] {
+pub(super) fn copies(value: u64, text: &str) -> [AgentChatProjectionDelta; 2] {
     [
         AgentChatProjectionDelta::Lifecycle {
             cursor: ProjectionCursor { value },
@@ -59,7 +60,7 @@ fn copies(value: u64, text: &str) -> [AgentChatProjectionDelta; 2] {
     ]
 }
 
-fn stream(chunks: u64, chunk: &str) -> Vec<AgentChatProjectionDelta> {
+pub(super) fn stream(chunks: u64, chunk: &str) -> Vec<AgentChatProjectionDelta> {
     (0..chunks)
         .flat_map(|index| {
             let value = index * 3 + 1;
@@ -124,24 +125,24 @@ fn output_after_the_restore_cursor_and_short_output_stay_whole() {
         })
         .unwrap();
     assert_eq!(small, vec![output(3, "twelve bytes")]);
-    let live = stream(1, "after").into_iter().map(|delta| match delta {
-        AgentChatProjectionDelta::Lifecycle { lifecycle, .. } => {
-            AgentChatProjectionDelta::Lifecycle {
-                cursor: ProjectionCursor { value: 20 },
-                lifecycle,
-            }
-        }
-        AgentChatProjectionDelta::Transcript { event, .. } => {
-            AgentChatProjectionDelta::Transcript {
-                cursor: ProjectionCursor { value: 21 },
-                event,
-            }
-        }
-        _ => output(22, "after"),
-    });
-    let live = live.collect::<Vec<_>>();
+    let [lifecycle, transcript] = copies(20, "after");
+    let live = vec![lifecycle, transcript, output(22, "after")];
     let again = bounded
-        .apply(live.clone(), |_, _| Err("totals load once".into()))
+        .apply(live, |_, _| Err("totals load once".into()))
         .unwrap();
-    assert_eq!(again, live);
+    assert_eq!(again, vec![carrying(20, output(22, "after"))]);
+}
+
+pub(super) fn carrying(
+    transcript_cursor: u64,
+    delta: AgentChatProjectionDelta,
+) -> AgentChatProjectionDelta {
+    let AgentChatProjectionDelta::Activity { cursor, fact, .. } = delta else {
+        panic!("only an activity delta carries a transcript cursor");
+    };
+    AgentChatProjectionDelta::Activity {
+        cursor,
+        fact,
+        transcript_cursor: Some(transcript_cursor),
+    }
 }

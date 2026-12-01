@@ -121,10 +121,11 @@ fn extend(pending: &mut AgentChatProjectionDelta, next: &AgentChatProjectionDelt
             true
         }
         (
-            AgentChatProjectionDelta::Activity { cursor, fact },
+            AgentChatProjectionDelta::Activity { cursor, fact, .. },
             AgentChatProjectionDelta::Activity {
                 cursor: next_cursor,
                 fact: next_fact,
+                ..
             },
         ) => match (fact.as_mut(), next_fact.as_ref()) {
             (

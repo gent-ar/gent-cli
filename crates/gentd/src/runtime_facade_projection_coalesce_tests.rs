@@ -32,6 +32,7 @@ fn output(
             is_partial,
             source_lifecycle_event_id: None,
         }),
+        transcript_cursor: None,
     }
 }
 
@@ -74,6 +75,7 @@ fn started(value: u64) -> AgentChatProjectionDelta {
         fact: Box::new(ConversationActivityFact::TurnStarted {
             scope: scope("turn", value * 10),
         }),
+        transcript_cursor: None,
     }
 }
 

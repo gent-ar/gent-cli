@@ -66,6 +66,7 @@ pub(super) fn delta(
             activity_fact(event.payload).map(|fact| AgentChatProjectionDelta::Activity {
                 cursor: cursor.clone(),
                 fact: Box::new(fact),
+                transcript_cursor: None,
             })
         }
         ProjectionRecordKind::Lifecycle => {
