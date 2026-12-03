@@ -3,7 +3,7 @@ use gent_types::{
     ActivityWorkKind, ConversationActivityFact, Event, HostEpoch, ReceiptId, ToolActivity,
     ToolPhase, WorkPhase,
 };
-use rusqlite::{Transaction, params};
+use rusqlite::{ToSql, Transaction};
 
 use super::{conversation_activity_ledger, queries};
 
@@ -11,13 +11,46 @@ pub(super) const OPEN_TOOLS: &str = "SELECT f.payload FROM conversation_activity
 
 const OPEN_CHILDREN: &str = "SELECT f.payload FROM conversation_activity_facts f JOIN turns t ON t.conversation_id = f.conversation_id AND t.run_id = f.run_id WHERE t.turn_id = ?1 AND json_extract(f.payload, '$.type') = 'subagentStarted' AND json_extract(f.payload, '$.turnId') = ?1 AND f.cursor = (SELECT MIN(s.cursor) FROM conversation_activity_facts s WHERE s.conversation_id = f.conversation_id AND s.run_id = f.run_id AND json_extract(s.payload, '$.type') = 'subagentStarted' AND json_extract(s.payload, '$.childId') = json_extract(f.payload, '$.childId')) AND NOT EXISTS(SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.run_id = f.run_id AND json_extract(g.payload, '$.type') = 'workPhase' AND json_extract(g.payload, '$.kind') = 'subagent' AND json_extract(g.payload, '$.workId') = json_extract(f.payload, '$.childId') AND json_extract(g.payload, '$.phase') IN ('done', 'failed', 'interrupted')) ORDER BY f.cursor";
 
+pub(super) const OPEN_TOOLS_BEFORE_EPOCH: &str = "SELECT f.payload FROM conversation_activity_facts f WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') IN ('started', 'waitingPermission', 'background') AND f.host_epoch < ?1 AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId') AND json_extract(g.payload, '$.turnId') = json_extract(f.payload, '$.turnId')) ORDER BY f.cursor";
+
+pub(super) const OPEN_CHILDREN_BEFORE_EPOCH: &str = "SELECT f.payload FROM conversation_activity_facts f WHERE json_extract(f.payload, '$.type') IN ('subagentStarted', 'workPhase') AND json_extract(f.payload, '$.type') = 'subagentStarted' AND f.host_epoch < ?1 AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE json_extract(g.payload, '$.type') IN ('subagentStarted', 'workPhase') AND g.conversation_id = f.conversation_id AND g.run_id = f.run_id AND coalesce(json_extract(g.payload, '$.childId'), json_extract(g.payload, '$.workId')) = json_extract(f.payload, '$.childId') AND ((json_extract(g.payload, '$.type') = 'subagentStarted' AND g.cursor < f.cursor) OR (json_extract(g.payload, '$.kind') = 'subagent' AND json_extract(g.payload, '$.phase') IN ('done', 'failed', 'interrupted')))) ORDER BY f.cursor";
+
 pub(super) fn settle_unfinished_turn(
     transaction: &Transaction<'_>,
     turn_id: &str,
     host_epoch: HostEpoch,
 ) -> Result<(), LedgerError> {
     super::transcript_settlement::supersede_unfinished_reply(transaction, turn_id)?;
-    for fact in open_facts(transaction, OPEN_TOOLS, turn_id)? {
+    settle(
+        transaction,
+        [OPEN_TOOLS, OPEN_CHILDREN],
+        &turn_id,
+        ToolPhase::Failed,
+        host_epoch,
+    )
+}
+
+pub(super) fn settle_before_epoch(
+    transaction: &Transaction<'_>,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    settle(
+        transaction,
+        [OPEN_TOOLS_BEFORE_EPOCH, OPEN_CHILDREN_BEFORE_EPOCH],
+        &host_epoch.0,
+        ToolPhase::Interrupted,
+        host_epoch,
+    )
+}
+
+fn settle(
+    transaction: &Transaction<'_>,
+    [tools, children]: [&str; 2],
+    parameter: &dyn ToSql,
+    tool_phase: ToolPhase,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    for fact in open_facts(transaction, tools, parameter)? {
         let ConversationActivityFact::ToolActivity {
             mut scope,
             activity,
@@ -29,16 +62,16 @@ pub(super) fn settle_unfinished_turn(
         scope.cursor = 0;
         let settled = ConversationActivityFact::ToolActivity {
             activity: ToolActivity {
-                phase: ToolPhase::Failed,
+                phase: tool_phase.clone(),
                 input: None,
                 output_digest: None,
                 ..activity
             },
             scope,
         };
-        append(transaction, turn_id, "tool", settled)?;
+        append(transaction, "tool", settled)?;
     }
-    for fact in open_facts(transaction, OPEN_CHILDREN, turn_id)? {
+    for fact in open_facts(transaction, children, parameter)? {
         let ConversationActivityFact::SubagentStarted {
             mut scope,
             child_id,
@@ -61,7 +94,7 @@ pub(super) fn settle_unfinished_turn(
             kind: ActivityWorkKind::Subagent,
             phase: WorkPhase::Interrupted,
         };
-        append(transaction, turn_id, "child", ended)?;
+        append(transaction, "child", ended)?;
     }
     Ok(())
 }
@@ -69,13 +102,13 @@ pub(super) fn settle_unfinished_turn(
 fn open_facts(
     transaction: &Transaction<'_>,
     query: &str,
-    turn_id: &str,
+    parameter: &dyn ToSql,
 ) -> Result<Vec<ConversationActivityFact>, LedgerError> {
     let mut statement = transaction
         .prepare_cached(query)
         .map_err(queries::storage_error)?;
     statement
-        .query_map(params![turn_id], |row| row.get::<_, String>(0))
+        .query_map([parameter], |row| row.get::<_, String>(0))
         .map_err(queries::storage_error)?
         .map(|payload| {
             serde_json::from_str(&payload.map_err(queries::storage_error)?)
@@ -86,7 +119,6 @@ fn open_facts(
 
 fn append(
     transaction: &Transaction<'_>,
-    turn_id: &str,
     settled: &str,
     fact: ConversationActivityFact,
 ) -> Result<(), LedgerError> {
@@ -101,8 +133,8 @@ fn append(
         transaction,
         &Event {
             cursor: 0,
-            event_id: format!("agent-chat-{settled}-settled:{turn_id}:{id}"),
-            receipt_id: ReceiptId(format!("agentChatTerminal:{turn_id}")),
+            event_id: format!("agent-chat-{settled}-settled:{}:{id}", scope.turn_id),
+            receipt_id: ReceiptId(format!("agentChatTerminal:{}", scope.turn_id)),
             host_epoch: scope.host_epoch,
             kind: "providerActivity".into(),
             payload: serde_json::json!({

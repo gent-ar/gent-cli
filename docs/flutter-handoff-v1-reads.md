@@ -109,3 +109,21 @@ on demand.
   command's streamed partial parts in order, or its final text when it streamed none. Page from
   `0` with `nextOffset` to rebuild it byte for byte, or read the last `omittedBytes..totalBytes`
   window first. `toolOutputLimitInvalid` rejects a zero or oversized limit.
+
+## Work a previous Gentd left open, and conversation times
+
+Startup recovery closes every piece of work an earlier host epoch left open, once, with ordinary
+immutable facts, so a restore from pages or a window sees it closed and a client needs no
+settle-on-restore rule. A command whose latest phase in the conversation is `background` gets
+`failed` with a `gentdRestarted` notice. Then, per turn, a tool whose latest `toolActivity` in
+that turn is `started`, `waitingPermission` or `background` gets `toolActivity` `interrupted`
+in that turn, and a `subagentStarted` child without an end gets
+`workPhase{kind: subagent, phase: interrupted}`. A turn the provider opened itself (no prompt)
+that is still open gets `terminal{phase: failed}` with the `gentdRestarted` notice. Work recorded
+in the current epoch is never touched, and reads never write.
+
+Recovery never moves `summary.updatedAtUnixMs`. It is the time of the conversation's last
+activity (its last projection fact, within seconds of its last transcript event), so a list can
+use it as the last-activity time of a conversation whose transcript it has not loaded. Every
+transcript event read (pages, windows, tails, follows, turn follows) carries `recordedAtUnixMs`;
+events recorded before Gentd stored that time carry null.

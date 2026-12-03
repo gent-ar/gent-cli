@@ -17,6 +17,9 @@ pub(super) fn recover(ledger: &SqliteLedger, host_epoch: HostEpoch) -> Result<()
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(queries::storage_error)?;
     require_open(&transaction, host_epoch)?;
+    transaction
+        .execute_batch(KEEP_RECENCY)
+        .map_err(queries::storage_error)?;
     install_recovery::restore(&transaction, host_epoch)?;
     crate::sqlite::agent_chat_steer_target::release_stale(&transaction, host_epoch)?;
     transaction.execute(
@@ -25,7 +28,9 @@ pub(super) fn recover(ledger: &SqliteLedger, host_epoch: HostEpoch) -> Result<()
     ).map_err(queries::storage_error)?;
     fail_open_turns(
         &transaction,
-        "d.state IN ('launching', 'started') AND d.host_epoch < ?1",
+        &format!(
+            "{DISPATCHED_TURNS} AND d.state IN ('launching', 'started') AND d.host_epoch < ?1"
+        ),
         Some(host_epoch),
         host_epoch,
     )?;
@@ -33,26 +38,40 @@ pub(super) fn recover(ledger: &SqliteLedger, host_epoch: HostEpoch) -> Result<()
         "UPDATE agent_chat_prompt_dispatches SET state = 'unprovable' WHERE state IN ('launching', 'started') AND host_epoch < ?1",
         [host_epoch.0],
     ).map_err(queries::storage_error)?;
-    fail_open_turns(&transaction, "d.state = 'unprovable'", None, host_epoch)?;
+    fail_open_turns(
+        &transaction,
+        &format!("{DISPATCHED_TURNS} AND d.state = 'unprovable'"),
+        None,
+        host_epoch,
+    )?;
+    fail_open_turns(&transaction, PROVIDER_TURNS, Some(host_epoch), host_epoch)?;
     crate::sqlite::background_tools::end_after_restart(&transaction, host_epoch)?;
+    crate::sqlite::tool_settlement::settle_before_epoch(&transaction, host_epoch)?;
     crate::sqlite::agent_chat_steer_target::expire_unprovable(&transaction, host_epoch)?;
     recover_permissions(&transaction, host_epoch)?;
     super::super::switch_queue::carry_undispatched_prompts(&transaction)?;
+    transaction
+        .execute_batch(RESTORE_RECENCY)
+        .map_err(queries::storage_error)?;
     transaction.commit().map_err(queries::storage_error)
 }
 
+const KEEP_RECENCY: &str = "CREATE TEMP TABLE recovery_recency AS SELECT conversation_id, updated_at_unix_ms FROM agent_chat_conversations";
+
+const RESTORE_RECENCY: &str = "UPDATE agent_chat_conversations SET updated_at_unix_ms = r.updated_at_unix_ms FROM temp.recovery_recency r WHERE r.conversation_id = agent_chat_conversations.conversation_id AND r.updated_at_unix_ms IS NOT agent_chat_conversations.updated_at_unix_ms; DROP TABLE temp.recovery_recency";
+
+const DISPATCHED_TURNS: &str = "SELECT m.turn_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN turns t ON t.turn_id = m.turn_id WHERE t.phase IN ('active', 'waitingPermission', 'waitingQuestion')";
+
+const PROVIDER_TURNS: &str = "SELECT t.turn_id FROM turns t WHERE t.phase IN ('active', 'waitingPermission', 'waitingQuestion') AND NOT EXISTS (SELECT 1 FROM conversation_messages m WHERE m.turn_id = t.turn_id) AND (SELECT MAX(f.host_epoch) FROM conversation_activity_facts f WHERE f.conversation_id = t.conversation_id AND f.run_id = t.run_id AND json_extract(f.payload, '$.turnId') = t.turn_id) < ?1";
+
 fn fail_open_turns(
     transaction: &Transaction<'_>,
-    dispatch_filter: &str,
+    query: &str,
     epoch_parameter: Option<HostEpoch>,
     host_epoch: HostEpoch,
 ) -> Result<(), LedgerError> {
     let turn_ids = {
-        let mut statement = transaction
-            .prepare(&format!(
-                "SELECT m.turn_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN turns t ON t.turn_id = m.turn_id WHERE {dispatch_filter} AND t.phase IN ('active', 'waitingPermission', 'waitingQuestion')"
-            ))
-            .map_err(queries::storage_error)?;
+        let mut statement = transaction.prepare(query).map_err(queries::storage_error)?;
         let parameters: Vec<u64> = epoch_parameter.map(|epoch| epoch.0).into_iter().collect();
         let rows = statement
             .query_map(rusqlite::params_from_iter(parameters), |row| {

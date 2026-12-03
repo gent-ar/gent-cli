@@ -1,0 +1,196 @@
+use gent_ports::{
+    AgentChatPromptLedger, AgentChatReadLedger, AgentChatWorkspaceLedger,
+    ConversationActivityLedger, Ledger, NormalizedSessionBatchLedger,
+};
+use gent_store::SqliteLedger;
+use gent_types::{
+    ActivityWorkKind, AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort,
+    AgentChatMode, AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider,
+    AgentChatRequestId, AgentChatRunId, AgentChatSelection, ConversationActivityFact,
+    ConversationActivityScope, HostEpoch, NormalizedLifecycleSignal, NormalizedSessionBatch,
+    NormalizedSessionLifecycle, ReceiptId, ToolActivity, ToolPhase, WorkPhase, WorkspaceRecord,
+};
+
+pub(super) const OLD: i64 = 1_700_000_000_000;
+
+pub(super) fn conversation(ledger: &SqliteLedger, name: &str, epoch: u64) {
+    ledger
+        .create_agent_chat_conversation_in_workspace(
+            &AgentChatConversationCreate {
+                receipt_id: ReceiptId(format!("create-{name}")),
+                idempotency_key: format!("create-key-{name}"),
+                host_epoch: HostEpoch(epoch),
+                conversation_id: AgentChatConversationId(format!("conversation-{name}")),
+                run_id: AgentChatRunId(format!("run-{name}")),
+                selection: AgentChatSelection {
+                    provider: AgentChatProvider::Codex,
+                    model: "gpt".into(),
+                    effort: AgentChatEffort::Medium,
+                    mode: AgentChatMode::Agent,
+                },
+            },
+            &WorkspaceRecord {
+                workspace_id: "workspace".into(),
+                canonical_path: "/workspace".into(),
+            },
+        )
+        .unwrap();
+    lease(ledger, name, epoch);
+    ledger
+        .save_run_session_binding(&gent_ports::RunSessionBinding {
+            run_id: format!("run-{name}"),
+            provider_session_id: format!("session-{name}"),
+        })
+        .unwrap();
+}
+
+pub(super) fn lease(ledger: &SqliteLedger, name: &str, epoch: u64) {
+    ledger
+        .claim_run_lease(&gent_ports::RunLease {
+            run_id: format!("run-{name}"),
+            coordinator_id: "daemon".into(),
+            host_epoch: HostEpoch(epoch),
+        })
+        .unwrap();
+}
+
+pub(super) fn prompt_turn(ledger: &SqliteLedger, name: &str) -> String {
+    ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId(format!("prompt-{name}")),
+            receipt_id: ReceiptId(format!("prompt-receipt-{name}")),
+            host_epoch: HostEpoch(1),
+            conversation_id: AgentChatConversationId(format!("conversation-{name}")),
+            disposition: AgentChatPromptDisposition::Send,
+            text: "hello".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap()
+        .message
+        .turn_id
+}
+
+pub(super) fn scope(name: &str, turn: &str, epoch: u64) -> ConversationActivityScope {
+    ConversationActivityScope {
+        conversation_id: format!("conversation-{name}"),
+        run_id: format!("run-{name}"),
+        turn_id: turn.into(),
+        host_epoch: HostEpoch(epoch),
+        cursor: 0,
+    }
+}
+
+pub(super) fn tool(
+    name: &str,
+    turn: &str,
+    epoch: u64,
+    id: &str,
+    phase: ToolPhase,
+) -> ConversationActivityFact {
+    ConversationActivityFact::ToolActivity {
+        scope: scope(name, turn, epoch),
+        activity: ToolActivity {
+            tool_use_id: id.into(),
+            tool_name: "Bash".into(),
+            phase,
+            input: None,
+            output_digest: None,
+            parent_tool_use_id: None,
+        },
+    }
+}
+
+pub(super) fn child(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
+    ConversationActivityFact::SubagentStarted {
+        scope: scope(name, turn, 1),
+        child_id: id.into(),
+        parent_tool_use_id: format!("agent-{id}"),
+    }
+}
+
+pub(super) fn child_done(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
+    ConversationActivityFact::WorkPhase {
+        scope: scope(name, turn, 1),
+        work_id: id.into(),
+        kind: ActivityWorkKind::Subagent,
+        phase: WorkPhase::Done,
+    }
+}
+
+pub(super) fn record(
+    ledger: &SqliteLedger,
+    name: &str,
+    turn: &str,
+    epoch: u64,
+    facts: Vec<ConversationActivityFact>,
+) {
+    for (index, fact) in facts.into_iter().enumerate() {
+        let id = format!("{name}-{turn}-{epoch}-{index}");
+        ledger
+            .append_normalized_session_batch(&NormalizedSessionBatch {
+                coordinator_id: "daemon".into(),
+                conversation_id: format!("conversation-{name}"),
+                run_id: format!("run-{name}"),
+                turn_id: turn.into(),
+                host_epoch: HostEpoch(epoch),
+                lifecycle_event_id: format!("lifecycle-{id}"),
+                lifecycle: NormalizedSessionLifecycle::Signal {
+                    signal: NormalizedLifecycleSignal::AttentionCleared,
+                },
+                transcript: None,
+                activity_event_id: Some(format!("activity-{id}")),
+                activity: Some(fact),
+            })
+            .unwrap();
+    }
+}
+
+pub(super) fn latest(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
+    let mut phases: Vec<(String, String)> = Vec::new();
+    for fact in ledger
+        .read_conversation_activity_page(
+            &format!("conversation-{name}"),
+            &format!("run-{name}"),
+            0,
+            gent_ports::MAX_CONVERSATION_ACTIVITY_PAGE_FACTS,
+        )
+        .unwrap()
+        .facts
+    {
+        let (id, phase) = match fact {
+            ConversationActivityFact::ToolActivity { activity, .. } => {
+                (activity.tool_use_id, format!("{:?}", activity.phase))
+            }
+            ConversationActivityFact::SubagentStarted { child_id, .. } => {
+                (child_id, "Started".into())
+            }
+            ConversationActivityFact::WorkPhase { work_id, phase, .. } => {
+                (work_id, format!("{phase:?}"))
+            }
+            _ => continue,
+        };
+        phases.retain(|(seen, _)| *seen != id);
+        phases.push((id, phase));
+    }
+    phases.sort();
+    phases
+}
+
+pub(super) fn recency(ledger: &SqliteLedger, name: &str) -> u64 {
+    ledger
+        .read_agent_chat_summary(&format!("conversation-{name}"))
+        .unwrap()
+        .updated_at_unix_ms
+}
+
+pub(super) fn facts(path: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM conversation_activity_facts",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}

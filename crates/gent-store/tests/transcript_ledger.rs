@@ -1,6 +1,6 @@
 use gent_ports::{
     AgentChatProjectionLedger, AgentChatPromptLedger, AgentChatReadLedger,
-    AgentChatSelectionLedger, AgentChatWorkspaceLedger, TranscriptLedger,
+    AgentChatSelectionLedger, AgentChatWorkspaceLedger, TranscriptLedger, TurnFollowReader,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -292,4 +292,23 @@ fn every_appended_event_carries_the_time_the_ledger_recorded_it() {
         .find(|event| event.payload["eventId"] == "event-1")
         .unwrap();
     assert_eq!(projected.payload["recordedAtUnixMs"], recorded);
+    let restored = ledger
+        .agent_chat_projection_tail(&conversation_id, 100, 100)
+        .unwrap();
+    assert!(
+        restored
+            .transcript
+            .iter()
+            .all(|event| event.payload["recordedAtUnixMs"].is_u64())
+    );
+    let followed = ledger
+        .turn_follow_page(&conversation_id.0, &run_id, &turn_id, 0, 10)
+        .unwrap();
+    assert!(followed.events.contains(&reply));
+    assert!(
+        followed
+            .events
+            .iter()
+            .all(|event| event.recorded_at_unix_ms.is_some())
+    );
 }
