@@ -1,7 +1,15 @@
 //! Single catalog for daemon-injected Gent MCP servers and their exact tools.
 use serde_json::{Value, json};
 
-pub const INTERNAL_SERVER_NAMES: [&str; 2] = ["gent-chat", "gent-goal"];
+pub const CHAT_SERVER_NAME: &str = "gent-chat";
+
+pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, "gent-goal"];
+
+pub const CHAT_INSTRUCTION: &str = "You are running inside Gent. Gent can open a new, separate \
+conversation for you: when the user asks for something to be done or handed off in a separate, \
+new or spawned conversation or chat, open it with the gent_chat_create tool, passing the \
+self-contained hand-off as its prompt, and tell the user its label. Use gent_chat_send, \
+gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again.";
 
 const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside this one. \
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
@@ -23,8 +31,10 @@ const LIST_DESCRIPTION: &str = "List the Gent chats in this conversation's threa
 created this one, if any, and every chat this one created, with each one's label, current phase \
 and last activity time. Use it to recover conversationIds after a restart.";
 
+const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
+
 fn chat_tools() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         json!({
             "name": "gent_chat_create",
             "description": CREATE_DESCRIPTION,
@@ -75,7 +85,11 @@ fn chat_tools() -> Vec<Value> {
                 }
             }
         }),
-    ]
+    ];
+    for tool in &mut tools {
+        tool["_meta"] = json!({ALWAYS_LOAD: true});
+    }
+    tools
 }
 
 pub fn tools(domain: Option<&str>) -> Vec<Value> {
@@ -141,6 +155,18 @@ mod tests {
             "mcp__gent-goal__gent_goal_update__extra",
         ] {
             assert!(callback_tool(forged).is_none());
+        }
+    }
+
+    #[test]
+    fn chat_tools_are_never_deferred_behind_tool_search() {
+        let chat = tools(Some("chat"));
+        assert_eq!(chat.len(), 4);
+        for tool in chat {
+            assert_eq!(tool["_meta"][ALWAYS_LOAD], true, "{}", tool["name"]);
+        }
+        for tool in tools(Some("goal")) {
+            assert!(tool.get("_meta").is_none(), "{}", tool["name"]);
         }
     }
 }

@@ -13,8 +13,7 @@ mod descriptors;
 pub(crate) use descriptors::InjectedInternalMcp;
 
 const MAX_BYTES: u64 = 1024 * 1024;
-pub(crate) use gent_types::internal_tools::INTERNAL_SERVER_NAMES;
-pub(crate) const CHAT_SERVER_NAME: &str = "gent-chat";
+pub(crate) use gent_types::internal_tools::{CHAT_SERVER_NAME, INTERNAL_SERVER_NAMES};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StandaloneMcpConfig {

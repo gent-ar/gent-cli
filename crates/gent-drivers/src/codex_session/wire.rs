@@ -26,6 +26,13 @@ pub(super) fn thread_request(
         .working_directory
         .map_or_else(|| json!({}), |cwd| json!({"cwd": cwd}));
     if let Some(mcp_servers) = config.mcp_servers {
+        if mcp_servers
+            .get(gent_types::internal_tools::CHAT_SERVER_NAME)
+            .is_some()
+        {
+            params["developerInstructions"] =
+                Value::String(gent_types::internal_tools::CHAT_INSTRUCTION.into());
+        }
         params["config"] = json!({"mcp_servers": mcp_servers});
     }
     let turn_options = config.turn_options;
@@ -67,4 +74,36 @@ pub(super) fn encode(frame: &Value) -> Result<Vec<u8>, CodexSessionError> {
 
 fn optional_bounded(value: Option<&str>, maximum: usize) -> bool {
     value.is_none_or(|value| !value.is_empty() && value.len() <= maximum)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CodexSessionConfig, CodexTurnOptions, thread_request};
+    use gent_types::internal_tools::CHAT_INSTRUCTION;
+    use serde_json::{Value, json};
+
+    fn params(resume: bool, mcp_servers: Option<Value>) -> (&'static str, Value) {
+        let (method, params, _, _) = thread_request(CodexSessionConfig {
+            working_directory: Some("/owned".into()),
+            resume_thread_id: resume.then(|| "native-thread".into()),
+            turn_options: CodexTurnOptions::summary("model").unwrap(),
+            mcp_servers,
+        });
+        (method, params)
+    }
+
+    #[test]
+    fn a_thread_with_the_gent_chat_server_is_told_it_can_open_conversations() {
+        let servers = json!({"gent-chat": {"command": "gent"}, "other": {"command": "other"}});
+        for (resume, method) in [(false, "thread/start"), (true, "thread/resume")] {
+            let (actual, params) = params(resume, Some(servers.clone()));
+            assert_eq!(actual, method);
+            assert_eq!(params["developerInstructions"], CHAT_INSTRUCTION);
+            assert_eq!(params["config"]["mcp_servers"], servers);
+        }
+        for servers in [Some(json!({"other": {"command": "other"}})), None] {
+            let (_, unscoped) = params(false, servers);
+            assert!(unscoped.get("developerInstructions").is_none());
+        }
+    }
 }
