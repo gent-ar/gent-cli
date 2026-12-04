@@ -1,7 +1,8 @@
 use rusqlite::{Connection, StatementStatus, params};
 
 use super::{
-    CARRIED_TURNS, CONVERSATION_RUNS, LATEST_ACTIVITY, LATEST_SUMMARY, TURN_CURSOR_PAGE, TURN_FACTS,
+    CARRIED_TURNS, CONVERSATION_RUNS, LATEST_ACTIVITY, LATEST_SUMMARY, TURN_CURSOR_PAGE,
+    TURN_FACTS, WINDOW_BUDGET,
 };
 use crate::SqliteLedger;
 use crate::sqlite::agent_chat_projection_ledger::COLUMNS;
@@ -185,6 +186,11 @@ fn every_window_read_searches_an_index() {
         params!["conversation", 9],
     ));
     plans.extend(plan(&connection, WORK_FACTS, params!["run"]));
+    plans.extend(plan(
+        &connection,
+        WINDOW_BUDGET,
+        params!["conversation", 9, 20],
+    ));
     assert!(
         plans.iter().all(|step| step.starts_with("SEARCH ")),
         "{plans:#?}"

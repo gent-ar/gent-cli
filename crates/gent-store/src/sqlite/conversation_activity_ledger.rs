@@ -99,16 +99,19 @@ fn page(
             |row| Ok((row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)),
         )
         .map_err(storage_error)?;
+    let rows = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
+    let sources = rows
+        .iter()
+        .filter_map(|(_, source)| source.as_deref())
+        .collect::<Vec<_>>();
+    let mut historical = super::historical_tool_output::read_all(connection, &sources)?;
     let mut facts = rows
-        .map(|row| {
-            let (payload, source) = row.map_err(storage_error)?;
-            match source {
-                Some(source) => super::historical_tool_output::read(connection, &source)?
-                    .ok_or_else(|| {
-                        LedgerError::Invariant("historical output source is absent".into())
-                    }),
-                None => decode(&payload).map_err(storage_error),
-            }
+        .iter()
+        .map(|(payload, source)| match source {
+            Some(source) => historical
+                .remove(source)
+                .ok_or_else(|| LedgerError::Invariant("historical output source is absent".into())),
+            None => decode(payload).map_err(storage_error),
         })
         .collect::<Result<Vec<_>, _>>()?;
     let next_after_cursor = (facts.len() > limit)

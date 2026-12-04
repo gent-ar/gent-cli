@@ -212,8 +212,9 @@ pub use policies::{
     PolicyRecord, PolicyScope, SandboxEnforcement,
 };
 pub use projection_window::{
-    ConversationTurnCursor, ConversationTurnCursorPage, MAX_PROJECTION_WINDOW_CARRY,
-    MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry,
+    ConversationTurnCursor, ConversationTurnCursorPage, MAX_PROJECTION_WINDOW_BYTES,
+    MAX_PROJECTION_WINDOW_CARRY, MAX_PROJECTION_WINDOW_EVENTS, MAX_TURN_CURSOR_PAGE,
+    ProjectionWindowCarry,
 };
 pub use prompt_templates::{
     PROMPT_TEMPLATE_SCHEMA_VERSION, PromptTemplateError, PromptTemplateRecord,

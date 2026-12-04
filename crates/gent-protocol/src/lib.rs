@@ -170,11 +170,20 @@ where
     W: AsyncWrite + Unpin,
     T: Serialize,
 {
-    let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
-    let length = u32::try_from(body.len()).map_err(|_| io::Error::other("frame too large"))?;
-    writer.write_u32(length).await?;
-    writer.write_all(&body).await?;
+    let mut bytes = Vec::new();
+    encode_json_frame(&mut bytes, frame)?;
+    writer.write_all(&bytes).await?;
     writer.flush().await
+}
+
+pub fn encode_json_frame<T: Serialize>(bytes: &mut Vec<u8>, frame: &T) -> io::Result<()> {
+    let start = bytes.len();
+    bytes.extend_from_slice(&[0; 4]);
+    serde_json::to_writer(&mut *bytes, frame).map_err(io::Error::other)?;
+    let length =
+        u32::try_from(bytes.len() - start - 4).map_err(|_| io::Error::other("frame too large"))?;
+    bytes[start..start + 4].copy_from_slice(&length.to_be_bytes());
+    Ok(())
 }
 
 pub async fn read_frame<R>(reader: &mut R) -> io::Result<WireFrame>

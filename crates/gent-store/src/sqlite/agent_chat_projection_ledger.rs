@@ -10,8 +10,10 @@ use rusqlite::{Connection, Row, params};
 use super::{SqliteLedger, queries::storage_error};
 
 const MAX_PAGE_LIMIT: u16 = 100;
+const LATEST_CHUNK_ROWS: usize = 256;
 pub(super) const COLUMNS: &str =
     "SELECT cursor, source_event_id, kind, payload FROM agent_chat_projection_events";
+pub(super) const LATEST_CHUNK: &str = "SELECT cursor, source_event_id, kind, payload FROM agent_chat_projection_events WHERE conversation_id = ?1 AND (kind = ?2 OR (?2 = 'activity' AND kind = 'lifecycle' AND json_extract(payload, '$.lifecycle.event.type') = 'toolOutputDelta')) AND cursor < ?3 ORDER BY cursor DESC LIMIT ?4";
 
 pub(super) fn append_summary(
     connection: &Connection,
@@ -50,9 +52,7 @@ impl AgentChatProjectionLedger for SqliteLedger {
         let mut events = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
         let has_next = events.len() > usize::from(limit);
         events.truncate(usize::from(limit));
-        for event in &mut events {
-            super::historical_tool_output::project(&connection, event)?;
-        }
+        super::historical_tool_output::project(&connection, &mut events)?;
         super::transcript_attachments::attach_to_projection(&connection, &mut events)?;
         Ok(AgentChatProjectionPage {
             conversation_id: conversation_id.0.clone(),
@@ -111,28 +111,39 @@ fn latest(
     limit: u16,
 ) -> Result<(Vec<AgentChatProjectionEvent>, bool), LedgerError> {
     let mut statement = connection
-        .prepare(&format!("{COLUMNS} WHERE conversation_id = ?1 AND (kind = ?2 OR (?2 = 'activity' AND kind = 'lifecycle' AND json_extract(payload, '$.lifecycle.event.type') = 'toolOutputDelta')) AND cursor <= ?3 ORDER BY cursor DESC"))
-        .map_err(storage_error)?;
-    let mut rows = statement
-        .query_map(params![conversation_id.0, kind, through_cursor], event)
+        .prepare_cached(LATEST_CHUNK)
         .map_err(storage_error)?;
     let mut settled = HashSet::new();
     let mut window = Vec::new();
-    for row in rows.by_ref() {
-        let mut event = row.map_err(storage_error)?;
-        super::historical_tool_output::project(connection, &mut event)?;
-        if event.kind != kind {
-            continue;
+    let mut before = through_cursor.saturating_add(1);
+    loop {
+        let mut chunk = statement
+            .query_map(
+                params![conversation_id.0, kind, before, LATEST_CHUNK_ROWS],
+                event,
+            )
+            .map_err(storage_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(storage_error)?;
+        let Some(oldest) = chunk.last().map(|event| event.cursor) else {
+            return attached(connection, window, false);
+        };
+        before = oldest;
+        let exhausted = chunk.len() < LATEST_CHUNK_ROWS;
+        super::historical_tool_output::project(connection, &mut chunk)?;
+        for event in chunk {
+            if event.kind != kind || (kind == "transcript" && superseded(&event, &mut settled)) {
+                continue;
+            }
+            if window.len() == usize::from(limit) {
+                return attached(connection, window, true);
+            }
+            window.push(event);
         }
-        if kind == "transcript" && superseded(&event, &mut settled) {
-            continue;
+        if exhausted {
+            return attached(connection, window, false);
         }
-        if window.len() == usize::from(limit) {
-            return attached(connection, window, true);
-        }
-        window.push(event);
     }
-    attached(connection, window, false)
 }
 
 fn attached(

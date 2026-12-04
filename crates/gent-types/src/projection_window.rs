@@ -4,6 +4,8 @@ use crate::{AgentChatProjectionEvent, TurnRecord};
 
 pub const MAX_TURN_CURSOR_PAGE: u16 = 200;
 pub const MAX_PROJECTION_WINDOW_CARRY: usize = 4096;
+pub const MAX_PROJECTION_WINDOW_EVENTS: u32 = 10_000;
+pub const MAX_PROJECTION_WINDOW_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

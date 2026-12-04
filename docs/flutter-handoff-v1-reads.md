@@ -40,7 +40,13 @@ instead of folding from cursor zero:
 1. `conversationTurnCursorsRequest{requestId, conversationId, beforeCursor?:{value}, limit<=200}`
    answers `conversationTurnCursors{requestId, conversationId, turns:[{turnId, runId,
    firstProjectionCursor, firstTranscriptCursor, firstActivityCursor}], nextBeforeCursor}`,
-   newest first. Page older turns with `beforeCursor: nextBeforeCursor`.
+   newest first. Page older turns with `beforeCursor: nextBeforeCursor`. A page holds only the
+   turns whose window, from their `firstProjectionCursor` up to `beforeCursor` (or the head), fits
+   in 10,000 projection facts and 8 MiB of stored payload, and always at least the newest turn
+   (reaching further back only while the window's carry would exceed 4096 facts), so
+   a page can be shorter than `limit` while `nextBeforeCursor` is set. A set `nextBeforeCursor`
+   means older history exists: start the window at the oldest returned turn. A null one means the
+   page reaches the first turn: restore the rest from cursor zero.
 2. Pick a boundary `S = firstProjectionCursor` and send
    `conversationWindowRequest{requestId, conversationId, fromCursor:{value:S}}`. The answer
    `conversationWindow{requestId, conversationId, fromCursor, lastTurn, carried}` names the turn

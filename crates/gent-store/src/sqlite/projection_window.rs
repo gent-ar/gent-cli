@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use gent_ports::LedgerError;
 use gent_types::{
     AgentChatProjectionEvent, ConversationTurnCursor, ConversationTurnCursorPage,
-    MAX_PROJECTION_WINDOW_CARRY, MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry, TurnRecord,
+    MAX_PROJECTION_WINDOW_BYTES, MAX_PROJECTION_WINDOW_CARRY, MAX_PROJECTION_WINDOW_EVENTS,
+    MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry, TurnRecord,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -18,6 +19,8 @@ pub(super) const CARRIED_TURNS: [&str; 3] = [
 pub(super) const CONVERSATION_RUNS: &str =
     "SELECT run_id FROM runs WHERE conversation_id = ?1 AND ?2 > 0";
 pub(super) const TURN_CURSOR_PAGE: &str = "SELECT turn_id, run_id, first_projection_cursor, first_transcript_cursor, first_activity_cursor FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND first_projection_cursor < ?2 ORDER BY first_projection_cursor DESC LIMIT ?3";
+pub(super) const WINDOW_BUDGET: &str = "SELECT cursor, length(CAST(payload AS BLOB)) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND cursor < ?2 ORDER BY cursor DESC LIMIT ?3";
+pub(super) const TURN_FACT_COUNT: &str = "SELECT count(*) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3";
 pub(super) const TURN_FACTS: &str = "WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3 ORDER BY cursor";
 pub(super) const LATEST_ACTIVITY: &str = "WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = ?2 AND cursor < ?3 ORDER BY cursor DESC LIMIT ?4";
 pub(super) const LATEST_SUMMARY: &str =
@@ -48,7 +51,7 @@ impl SqliteLedger {
             .map_err(storage_error)?;
         let before =
             before_cursor.map_or(i64::MAX, |cursor| i64::try_from(cursor).unwrap_or(i64::MAX));
-        let turns = statement
+        let mut turns = statement
             .query_map(params![conversation_id, before, limit], |row| {
                 Ok(ConversationTurnCursor {
                     turn_id: row.get(0)?,
@@ -61,8 +64,28 @@ impl SqliteLedger {
             .map_err(storage_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage_error)?;
+        drop(statement);
+        let full = turns.len() == usize::from(limit);
+        let floor = window_floor(&connection, conversation_id, before)?;
+        let fits = turns
+            .iter()
+            .skip(1)
+            .take_while(|turn| turn.first_projection_cursor >= floor)
+            .count();
+        let mut kept = fits + 1;
+        while kept < turns.len()
+            && !carry_fits(
+                &connection,
+                conversation_id,
+                turns[kept - 1].first_projection_cursor,
+            )?
+        {
+            kept += 1;
+        }
+        let capped = turns.len() > kept;
+        turns.truncate(kept);
         Ok(ConversationTurnCursorPage {
-            next_before_cursor: (turns.len() == usize::from(limit))
+            next_before_cursor: (full || capped)
                 .then(|| turns.last().map(|turn| turn.first_projection_cursor))
                 .flatten(),
             turns,
@@ -75,31 +98,7 @@ impl SqliteLedger {
         from_cursor: u64,
     ) -> Result<ProjectionWindowCarry, LedgerError> {
         let connection = self.lock()?;
-        let mut turns = BTreeSet::new();
-        for query in CARRIED_TURNS {
-            let mut statement = connection.prepare_cached(query).map_err(storage_error)?;
-            let rows = statement
-                .query_map(params![conversation_id, from_cursor], |row| {
-                    row.get::<_, Option<String>>(0)
-                })
-                .map_err(storage_error)?;
-            for row in rows {
-                turns.extend(row.map_err(storage_error)?);
-            }
-        }
-        let mut statement = connection
-            .prepare_cached(CONVERSATION_RUNS)
-            .map_err(storage_error)?;
-        let runs = statement
-            .query_map(params![conversation_id, from_cursor], |row| {
-                row.get::<_, String>(0)
-            })
-            .map_err(storage_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)?;
-        for run in runs {
-            turns.extend(super::run_live_status::open_work_turns(&connection, &run)?);
-        }
+        let turns = carried_turns(&connection, conversation_id, from_cursor)?;
         let mut events = Vec::new();
         for turn in &turns {
             events.extend(read(
@@ -127,15 +126,104 @@ impl SqliteLedger {
                 "the projection window carries more facts than one read may return".into(),
             ));
         }
-        for event in &mut events {
-            super::historical_tool_output::project(&connection, event)?;
-        }
+        super::historical_tool_output::project(&connection, &mut events)?;
         super::transcript_attachments::attach_to_projection(&connection, &mut events)?;
         Ok(ProjectionWindowCarry {
             last_turn: last_turn(&connection, conversation_id, from_cursor)?,
             events,
         })
     }
+}
+
+fn carried_turns(
+    connection: &Connection,
+    conversation_id: &str,
+    from_cursor: u64,
+) -> Result<BTreeSet<String>, LedgerError> {
+    let mut turns = BTreeSet::new();
+    for query in CARRIED_TURNS {
+        let mut statement = connection.prepare_cached(query).map_err(storage_error)?;
+        let rows = statement
+            .query_map(params![conversation_id, from_cursor], |row| {
+                row.get::<_, Option<String>>(0)
+            })
+            .map_err(storage_error)?;
+        for row in rows {
+            turns.extend(row.map_err(storage_error)?);
+        }
+    }
+    let mut statement = connection
+        .prepare_cached(CONVERSATION_RUNS)
+        .map_err(storage_error)?;
+    let runs = statement
+        .query_map(params![conversation_id, from_cursor], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(storage_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(storage_error)?;
+    for run in runs {
+        turns.extend(super::run_live_status::open_work_turns(connection, &run)?);
+    }
+    Ok(turns)
+}
+
+fn carry_fits(
+    connection: &Connection,
+    conversation_id: &str,
+    from_cursor: u64,
+) -> Result<bool, LedgerError> {
+    let mut statement = connection
+        .prepare_cached(TURN_FACT_COUNT)
+        .map_err(storage_error)?;
+    let mut carried = LATEST_TYPES
+        .iter()
+        .map(|(_, limit)| usize::try_from(*limit).unwrap_or(usize::MAX))
+        .sum::<usize>()
+        + 1;
+    for turn in carried_turns(connection, conversation_id, from_cursor)? {
+        carried += statement
+            .query_row(params![conversation_id, turn, from_cursor], |row| {
+                row.get::<_, usize>(0)
+            })
+            .map_err(storage_error)?;
+        if carried > MAX_PROJECTION_WINDOW_CARRY {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn window_floor(
+    connection: &Connection,
+    conversation_id: &str,
+    before: i64,
+) -> Result<u64, LedgerError> {
+    let mut statement = connection
+        .prepare_cached(WINDOW_BUDGET)
+        .map_err(storage_error)?;
+    let mut rows = statement
+        .query(params![
+            conversation_id,
+            before,
+            MAX_PROJECTION_WINDOW_EVENTS
+        ])
+        .map_err(storage_error)?;
+    let mut floor = u64::try_from(before).unwrap_or(u64::MAX);
+    let (mut events, mut bytes) = (0, 0);
+    while let Some(row) = rows.next().map_err(storage_error)? {
+        bytes += row.get::<_, u64>(1).map_err(storage_error)?;
+        if bytes > MAX_PROJECTION_WINDOW_BYTES {
+            return Ok(floor);
+        }
+        floor = row.get(0).map_err(storage_error)?;
+        events += 1;
+    }
+    Ok(if events < MAX_PROJECTION_WINDOW_EVENTS {
+        0
+    } else {
+        floor
+    })
 }
 
 fn read(
@@ -177,3 +265,7 @@ fn last_turn(
 #[cfg(test)]
 #[path = "projection_window_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "projection_window_budget_tests.rs"]
+mod budget_tests;

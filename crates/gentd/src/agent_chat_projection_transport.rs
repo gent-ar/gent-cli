@@ -3,11 +3,11 @@ use std::io;
 use gent_protocol::{
     AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
     AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AgentChatProjectionDelta, AgentChatProjectionFrame,
-    ProjectionCursor, read_json_frame, write_json_frame,
+    ProjectionCursor, encode_json_frame, read_json_frame, write_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 #[path = "agent_chat_projection_bounded.rs"]
 pub(crate) mod bounded;
@@ -63,17 +63,21 @@ where
         };
         let seen = bounded.as_ref().and_then(BoundedOutput::seen);
         let delivered = !deltas.is_empty() || seen.is_some_and(|seen| seen > before);
+        let mut page = Vec::new();
         for delta in deltas {
             let next = delta_cursor(&delta);
-            write_json_frame(
-                &mut writer,
+            encode_json_frame(
+                &mut page,
                 &AgentChatProjectionFrame::Delta {
                     request_id: request_id.clone(),
                     delta,
                 },
-            )
-            .await?;
+            )?;
             cursor = next;
+        }
+        if !page.is_empty() {
+            writer.write_all(&page).await?;
+            writer.flush().await?;
         }
         if let Some(seen) = seen.filter(|seen| *seen > cursor.value) {
             cursor = ProjectionCursor { value: seen };
