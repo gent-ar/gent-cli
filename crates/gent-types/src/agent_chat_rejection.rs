@@ -28,6 +28,10 @@ pub enum AgentChatRejection {
     SelectionModelUnavailable,
     #[error("the selected model does not offer this effort")]
     SelectionEffortUnavailable,
+    #[error("the selected provider is not one Gent can run")]
+    SelectionProviderUnknown,
+    #[error("the selected provider is not installed or not signed in")]
+    SelectionProviderUnavailable,
     #[error("nothing is running in this conversation to interrupt")]
     NothingToInterrupt,
 }
@@ -50,6 +54,8 @@ impl AgentChatRejection {
             Self::ConversationArchived => "conversationArchived",
             Self::SelectionModelUnavailable => "selectionModelUnavailable",
             Self::SelectionEffortUnavailable => "selectionEffortUnavailable",
+            Self::SelectionProviderUnknown => "selectionProviderUnknown",
+            Self::SelectionProviderUnavailable => "selectionProviderUnavailable",
             Self::NothingToInterrupt => "nothingToInterrupt",
         }
     }

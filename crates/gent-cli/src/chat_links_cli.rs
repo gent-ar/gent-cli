@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gent_protocol::{
     AgentChatIntentFrame, conversation_links::CONVERSATION_LINKS_CAPABILITY, write_json_frame,
 };
-use gent_types::{AgentChatConversationId, AgentChatRequestId, ReceiptId};
+use gent_types::{AgentChatConversationId, AgentChatProvider, AgentChatRequestId, ReceiptId};
 use serde_json::Value;
 
 use crate::local_ipc::{LocalStream, connect_and_negotiate};
@@ -11,13 +11,19 @@ use crate::local_ipc::{LocalStream, connect_and_negotiate};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CallerConversation(pub(crate) String);
 
+pub(crate) struct NewChat {
+    pub(crate) label: String,
+    pub(crate) prompt: Option<String>,
+    pub(crate) workspace_path: Option<String>,
+    pub(crate) provider: Option<AgentChatProvider>,
+    pub(crate) model: Option<String>,
+}
+
 pub(crate) async fn create(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
     caller: &CallerConversation,
-    label: String,
-    prompt: Option<String>,
-    workspace_path: Option<String>,
+    chat: NewChat,
 ) -> Result<Value, Box<dyn std::error::Error>> {
     let request_id = request_id();
     exchange(
@@ -27,10 +33,11 @@ pub(crate) async fn create(
             receipt_id: ReceiptId(format!("chat-create-{request_id}")),
             request_id: AgentChatRequestId(request_id),
             parent_conversation_id: AgentChatConversationId(caller.0.clone()),
-            workspace_path,
-            selection: None,
-            label,
-            prompt,
+            workspace_path: chat.workspace_path,
+            provider: chat.provider,
+            model: chat.model,
+            label: chat.label,
+            prompt: chat.prompt,
             origin_tool_use_id: None,
         },
     )

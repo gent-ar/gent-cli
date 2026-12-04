@@ -9,13 +9,18 @@ pub const CHAT_INSTRUCTION: &str = "You are running inside Gent. Gent can open a
 conversation for you: when the user asks for something to be done or handed off in a separate, \
 new or spawned conversation or chat, open it with the gent_chat_create tool, passing the \
 self-contained hand-off as its prompt, and tell the user its label. Use gent_chat_send, \
-gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again.";
+gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again. A new chat runs on \
+this conversation's provider and model unless you pass provider and model to gent_chat_create; \
+gent_chat_list reports which providers are ready and the models each one offers.";
 
 const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside this one. \
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
 and its own agent; it is not a background job and not a sub-agent. Give it a short label the user \
-will recognize, and a prompt describing the work it should begin immediately. Returns its \
-conversationId: keep it, because gent_chat_send and gent_chat_wait take it.";
+will recognize, and a prompt describing the work it should begin immediately. It runs on this \
+conversation's provider and model unless you name a provider, a model, or both; take the choices \
+from gent_chat_list, because a provider that is not ready or a model it does not offer is refused \
+with the valid choices. Returns its conversationId: keep it, because gent_chat_send and \
+gent_chat_wait take it.";
 
 const SEND_DESCRIPTION: &str = "Say something to another Gent chat you created or were created by. \
 This is the only way to talk to it. If that chat is idle the message starts its next turn; if it \
@@ -29,7 +34,9 @@ last thing it said.";
 
 const LIST_DESCRIPTION: &str = "List the Gent chats in this conversation's thread: the chat that \
 created this one, if any, and every chat this one created, with each one's label, current phase \
-and last activity time. Use it to recover conversationIds after a restart.";
+and last activity time. Use it to recover conversationIds after a restart. It also lists every \
+provider a new chat can run on, whether that provider is ready, and the model ids it offers, which \
+are the values gent_chat_create accepts for provider and model.";
 
 const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
@@ -45,6 +52,8 @@ fn chat_tools() -> Vec<Value> {
                     "label": {"type": "string", "description": "Short name the user sees for the new chat"},
                     "prompt": {"type": "string", "description": "What the new chat should start working on"},
                     "workspacePath": {"type": "string", "description": "Workspace for the new chat [default: this conversation's workspace]"},
+                    "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL, "description": "Provider the new chat runs on, from gent_chat_list [default: this conversation's provider]"},
+                    "model": {"type": "string", "description": "Model id the new chat runs on, from gent_chat_list [default: this conversation's model, or the provider's default model when provider differs]"},
                     "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
                 }
             }
@@ -156,6 +165,27 @@ mod tests {
         ] {
             assert!(callback_tool(forged).is_none());
         }
+    }
+
+    #[test]
+    fn chat_create_lets_the_agent_choose_a_provider_and_model_it_can_discover() {
+        let create = tools(Some("chat"))
+            .into_iter()
+            .find(|tool| tool["name"] == "gent_chat_create")
+            .unwrap();
+        let properties = &create["inputSchema"]["properties"];
+        assert_eq!(
+            properties["provider"]["enum"],
+            json!(["claude", "codex", "claurst"])
+        );
+        assert_eq!(properties["model"]["type"], "string");
+        assert_eq!(create["inputSchema"]["required"], json!(["label"]));
+        for text in [CHAT_INSTRUCTION, CREATE_DESCRIPTION, LIST_DESCRIPTION] {
+            assert!(text.contains("provider"), "{text}");
+            assert!(text.contains("model"), "{text}");
+        }
+        assert!(CHAT_INSTRUCTION.contains("gent_chat_list"));
+        assert!(CREATE_DESCRIPTION.contains("gent_chat_list"));
     }
 
     #[test]

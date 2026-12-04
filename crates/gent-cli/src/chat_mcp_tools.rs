@@ -1,8 +1,14 @@
 use std::path::PathBuf;
 
-use serde_json::Value;
+use gent_protocol::model_catalog::ModelCatalog;
+use gent_types::{AgentChatProvider, AgentChatRejection};
+use serde_json::{Value, json};
 
-use crate::chat_links_cli::{self, CallerConversation};
+use crate::{
+    chat_links_cli::{self, CallerConversation, NewChat},
+    cli_error::CliError,
+    model_catalog_cli,
+};
 
 #[cfg(test)]
 pub(crate) fn tools() -> Vec<Value> {
@@ -19,15 +25,14 @@ pub(crate) async fn call(
     let caller = caller(conversation_id, args)?;
     match name {
         "gent_chat_create" => {
-            chat_links_cli::create(
-                data_dir,
-                no_autostart,
-                &caller,
-                text(args, "label")?,
-                optional_text(args, "prompt"),
-                optional_text(args, "workspacePath"),
-            )
-            .await
+            let chat = NewChat {
+                label: text(args, "label")?,
+                prompt: optional_text(args, "prompt"),
+                workspace_path: optional_text(args, "workspacePath"),
+                provider: provider(args)?,
+                model: optional_text(args, "model"),
+            };
+            chat_links_cli::create(data_dir, no_autostart, &caller, chat).await
         }
         "gent_chat_send" => {
             chat_links_cli::send(
@@ -52,9 +57,50 @@ pub(crate) async fn call(
             )
             .await
         }
-        "gent_chat_list" => chat_links_cli::list(data_dir, no_autostart, &caller).await,
+        "gent_chat_list" => {
+            let mut thread = chat_links_cli::list(data_dir.clone(), no_autostart, &caller).await?;
+            let catalog = model_catalog_cli::read_if_exposed(data_dir, no_autostart).await?;
+            thread["providers"] = providers(catalog.as_ref());
+            Ok(thread)
+        }
         _ => Err("unknown Gent chat tool".into()),
     }
+}
+
+fn provider(args: &Value) -> Result<Option<AgentChatProvider>, Box<dyn std::error::Error>> {
+    let Some(name) = optional_text(args, "provider") else {
+        return Ok(None);
+    };
+    serde_json::from_value(Value::String(name.trim().to_ascii_lowercase()))
+        .map(Some)
+        .map_err(|_| {
+            let known =
+                AgentChatProvider::ALL.map(|known| json!(known).as_str().map(str::to_owned));
+            CliError::daemon(
+                AgentChatRejection::SelectionProviderUnknown.code(),
+                format!(
+                    "`{name}` is not a Gent provider; choose one of: {}",
+                    known.into_iter().flatten().collect::<Vec<_>>().join(", ")
+                ),
+            )
+            .into()
+        })
+}
+
+fn providers(catalog: Option<&ModelCatalog>) -> Value {
+    catalog
+        .map(|catalog| &catalog.providers[..])
+        .unwrap_or_default()
+        .iter()
+        .map(|entry| {
+            json!({
+                "provider": entry.provider,
+                "availability": json!(entry.availability)["state"],
+                "defaultModel": entry.models.iter().find(|model| model.is_default).map(|model| &model.id),
+                "models": entry.models.iter().map(|model| &model.id).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
 }
 
 fn caller(

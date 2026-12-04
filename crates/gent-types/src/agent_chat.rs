@@ -16,6 +16,8 @@ pub enum AgentChatProvider {
 }
 
 impl AgentChatProvider {
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Claurst];
+
     #[must_use]
     pub const fn queue_delivery(self) -> AgentChatQueueDelivery {
         match self {

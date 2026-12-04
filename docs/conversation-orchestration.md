@@ -24,8 +24,14 @@ differs from a root conversation, so every existing restore, projection, permiss
 provider path applies to it unchanged.
 
 A child inherits its parent's workspace and its parent's provider/model/effort/mode selection
-unless the caller overrides `workspacePath` or `selection`. A conversation may only address
-conversations in its own workspace.
+unless the caller names `workspacePath`, `provider` or `model`. A named provider without a model
+starts on that provider's default model; a named model without a provider keeps the parent's
+provider. Effort and mode are always the parent's, and the ordinary catalog fit then moves effort to
+the nearest one the chosen model offers. The choice is checked against the same model catalog
+`gent models list` reads (`crates/gentd/src/runtime_facade_conversation_links_create.rs`) before
+anything is created, and it is the child's selection from its first turn, because a selection
+cannot change while a turn runs. A conversation may only address conversations in its own
+workspace.
 
 The label is also the child's title from the moment it exists. At creation Gentd writes it as the
 child's ordinary completed title artifact — the same durable record and the same
@@ -65,7 +71,7 @@ and validated by `validate_conversation_link_request`:
 
 | Request | Reply | Typed refusals |
 | --- | --- | --- |
-| `createLinkedConversation` | `linkedConversationCreated` | `conversationLabelInvalid`, `conversationMessageEmpty`, `conversationNotFound` |
+| `createLinkedConversation` | `linkedConversationCreated` | `conversationLabelInvalid`, `conversationMessageEmpty`, `conversationNotFound`, `selectionProviderUnavailable`, `selectionModelUnavailable` |
 | `sendToConversation` | `conversationMessageDelivered` | `conversationSelfTargeted`, `conversationMessageEmpty`, `conversationNotFound`, `conversationForeignWorkspace` |
 | `waitForConversations` | `conversationWaitSettled` | `conversationSelfTargeted`, `conversationWaitTargetsInvalid`, `conversationNotFound`, `conversationForeignWorkspace` |
 | `listLinkedConversations` | `conversationLinks` | `conversationNotFound` |
@@ -82,12 +88,16 @@ The chat domain of Gent's internal MCP server (`gent mcp chat`) exposes four too
 (`crates/gent-cli/src/chat_mcp_tools.rs`), which are protocol clients like every other Gent CLI
 surface:
 
-- `gent_chat_create` — start a new chat with a label, an optional opening prompt and an optional
-  workspace. Returns its `conversationId`.
+- `gent_chat_create` — start a new chat with a label, an optional opening prompt, an optional
+  workspace and an optional `provider` and `model`. Returns its `conversationId`. A provider name
+  Gent does not know is refused by the tool itself with `selectionProviderUnknown`, naming
+  `claude, codex, claurst`.
 - `gent_chat_send` — say something to a chat this one created or was created by.
 - `gent_chat_wait` — block until named chats finish, or until `timeoutSeconds` elapses.
 - `gent_chat_list` — recover the thread (parent and children with labels and phases) after a
-  restart.
+  restart. It also returns `providers`: each provider's `availability`, its `defaultModel` and the
+  `models` ids it offers, read from the model catalog, which are the values `gent_chat_create`
+  accepts.
 
 The model never learns or states its own conversation id. Gentd launches the chat MCP server for a
 provider process with `--conversation-id <that provider launch's conversation>`, and the tools

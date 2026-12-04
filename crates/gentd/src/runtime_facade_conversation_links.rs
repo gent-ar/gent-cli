@@ -17,8 +17,11 @@ use gent_types::{
 use super::RuntimeFacade;
 use crate::{agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi};
 
+#[path = "runtime_facade_conversation_links_create.rs"]
+mod create;
 #[path = "runtime_facade_conversation_links_delivery.rs"]
 mod delivery;
+use create::CreateLinkedInput;
 
 impl RuntimeFacade {
     pub(super) fn conversation_link_intent(
@@ -35,7 +38,8 @@ impl RuntimeFacade {
                 receipt_id,
                 parent_conversation_id,
                 workspace_path,
-                selection,
+                provider,
+                model,
                 label,
                 prompt,
                 origin_tool_use_id,
@@ -45,7 +49,8 @@ impl RuntimeFacade {
                     receipt_id: receipt_id.clone(),
                     parent_conversation_id: parent_conversation_id.clone(),
                     workspace_path: workspace_path.clone(),
-                    selection: selection.clone(),
+                    provider: *provider,
+                    model: model.clone(),
                     label: label.clone(),
                     prompt: prompt.clone(),
                     origin_tool_use_id: origin_tool_use_id.clone(),
@@ -106,7 +111,8 @@ impl RuntimeFacade {
             .clone()
             .or_else(|| summary.workspace_path.clone())
             .ok_or_else(|| link_error(ConversationLinkRequestError::UnknownConversation))?;
-        let selection = input.selection.clone().unwrap_or(summary.selection);
+        let selection =
+            self.linked_selection(summary.selection, input.provider, input.model.clone())?;
         let created = self.agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("linked-create-{}", input.request_id.0)),
             receipt_id: input.receipt_id.clone(),
@@ -285,15 +291,4 @@ pub(super) fn link_error(error: ConversationLinkRequestError) -> AgentChatIntent
         message: error.to_string(),
         details: None,
     }
-}
-
-struct CreateLinkedInput {
-    request_id: AgentChatRequestId,
-    receipt_id: ReceiptId,
-    parent_conversation_id: AgentChatConversationId,
-    workspace_path: Option<String>,
-    selection: Option<gent_types::AgentChatSelection>,
-    label: String,
-    prompt: Option<String>,
-    origin_tool_use_id: Option<String>,
 }

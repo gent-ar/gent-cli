@@ -1,8 +1,8 @@
 use gent_types::{
     AgentChatConversationId, AgentChatDecisionId, AgentChatDecisionResponse,
-    AgentChatPromptDelivery, AgentChatRequestId, AgentChatRunId, AgentChatSelection, ContextPolicy,
-    ConversationMessageDelivery, ConversationWaitResult, LinkedConversations,
-    NormalizedTranscriptEvent, NormalizedTranscriptKind, Receipt,
+    AgentChatPromptDelivery, AgentChatProvider, AgentChatRequestId, AgentChatRunId,
+    AgentChatSelection, ContextPolicy, ConversationMessageDelivery, ConversationWaitResult,
+    LinkedConversations, NormalizedTranscriptEvent, NormalizedTranscriptKind, Receipt,
 };
 use serde::{Deserialize, Serialize};
 
@@ -229,7 +229,9 @@ pub enum AgentChatIntentFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workspace_path: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        selection: Option<AgentChatSelection>,
+        provider: Option<AgentChatProvider>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,

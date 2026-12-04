@@ -16,7 +16,8 @@ fn create(label: &str, prompt: Option<&str>) -> AgentChatIntentFrame {
         receipt_id: ReceiptId("receipt-1".into()),
         parent_conversation_id: conversation("parent-1"),
         workspace_path: None,
-        selection: None,
+        provider: None,
+        model: None,
         label: label.into(),
         prompt: prompt.map(str::to_owned),
         origin_tool_use_id: None,
@@ -120,4 +121,31 @@ fn creating_a_child_round_trips_its_optional_defaults() {
             }
         })
     );
+}
+
+#[test]
+fn creating_a_child_names_its_provider_and_model_independently() {
+    let mut frame = create("Port it", None);
+    if let AgentChatIntentFrame::CreateLinkedConversation {
+        provider, model, ..
+    } = &mut frame
+    {
+        *provider = Some(gent_types::AgentChatProvider::Codex);
+        *model = Some("gpt-5.6".into());
+    }
+    let wire = serde_json::to_value(&frame).unwrap();
+    assert_eq!(wire["body"]["provider"], "codex");
+    assert_eq!(wire["body"]["model"], "gpt-5.6");
+    assert_eq!(
+        serde_json::from_value::<AgentChatIntentFrame>(wire).unwrap(),
+        frame
+    );
+    let model_only = json!({"type": "createLinkedConversation", "body": {
+        "requestId": "r", "receiptId": "r", "parentConversationId": "p", "label": "l",
+        "model": "haiku"
+    }});
+    assert!(matches!(
+        serde_json::from_value::<AgentChatIntentFrame>(model_only).unwrap(),
+        AgentChatIntentFrame::CreateLinkedConversation { provider: None, model: Some(model), .. } if model == "haiku"
+    ));
 }
