@@ -4,6 +4,9 @@ use gent_types::{ConversationActivityFact, HostEpoch, ToolPhase, TurnPhase};
 
 #[path = "restart_settlement/support.rs"]
 mod support;
+
+#[path = "restart_settlement/lifecycle_work.rs"]
+mod lifecycle_work;
 use support::{
     OLD, child, child_done, conversation, facts, latest, lease, prompt_turn, recency, record,
     scope, tool,

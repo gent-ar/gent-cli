@@ -15,7 +15,7 @@ pub(super) const ROOT_FACTS: &str = "SELECT payload FROM run_lifecycle_facts WHE
 pub(super) const WORK_FACTS: &str = "SELECT f.payload, json_extract(e.payload, '$.turnId') FROM run_lifecycle_facts f JOIN events e ON e.cursor = f.cursor WHERE f.run_id = ?1 AND coalesce(json_extract(f.payload, '$.lifecycle.event.type'), json_extract(f.payload, '$.lifecycle.signal.type')) IN ('childStarted', 'childPhase', 'childTerminal', 'commandPhase', 'commandTerminal') ORDER BY f.cursor ASC";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum WorkKind {
+pub(super) enum WorkKind {
     Child,
     Command,
 }
@@ -24,6 +24,7 @@ enum WorkKind {
 struct Work {
     phase: WorkPhase,
     at: u64,
+    epoch: HostEpoch,
     turns: BTreeSet<String>,
 }
 
@@ -185,6 +186,18 @@ pub(super) fn open_work_turns(
         .collect())
 }
 
+pub(super) fn work_left_open_before(
+    connection: &Connection,
+    run_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<Vec<(WorkKind, String)>, LedgerError> {
+    Ok(work(connection, run_id)?
+        .into_iter()
+        .filter(|(_, work)| work.phase.is_live() && work.epoch < host_epoch)
+        .map(|(key, _)| key)
+        .collect())
+}
+
 fn work(connection: &Connection, run_id: &str) -> Result<OpenWork, LedgerError> {
     let mut statement = connection.prepare(WORK_FACTS).map_err(storage_error)?;
     let mut rows = statement.query(params![run_id]).map_err(storage_error)?;
@@ -220,6 +233,7 @@ fn work(connection: &Connection, run_id: &str) -> Result<OpenWork, LedgerError> 
                 Work {
                     phase,
                     at: fact.cursor,
+                    epoch: fact.host_epoch,
                     turns,
                 },
             );

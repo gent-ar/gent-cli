@@ -40,7 +40,8 @@ pub(super) fn settle_before_epoch(
         &host_epoch.0,
         ToolPhase::Interrupted,
         host_epoch,
-    )
+    )?;
+    super::lifecycle_work_recovery::end_before_epoch(transaction, host_epoch)
 }
 
 fn settle(
