@@ -7,6 +7,9 @@ mod support;
 
 #[path = "restart_settlement/lifecycle_work.rs"]
 mod lifecycle_work;
+
+#[path = "restart_settlement/turn_boundaries.rs"]
+mod turn_boundaries;
 use support::{
     OLD, child, child_done, conversation, facts, latest, lease, prompt_turn, recency, record,
     scope, tool,

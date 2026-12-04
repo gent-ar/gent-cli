@@ -27,6 +27,7 @@ pub(super) fn settle_unfinished_turn(
         &turn_id,
         ToolPhase::Failed,
         host_epoch,
+        Placement::InTurn,
     )
 }
 
@@ -40,8 +41,15 @@ pub(super) fn settle_before_epoch(
         &host_epoch.0,
         ToolPhase::Interrupted,
         host_epoch,
+        Placement::OutsideTurnWindow,
     )?;
     super::lifecycle_work_recovery::end_before_epoch(transaction, host_epoch)
+}
+
+#[derive(Clone, Copy)]
+enum Placement {
+    InTurn,
+    OutsideTurnWindow,
 }
 
 fn settle(
@@ -50,6 +58,7 @@ fn settle(
     parameter: &dyn ToSql,
     tool_phase: ToolPhase,
     host_epoch: HostEpoch,
+    placement: Placement,
 ) -> Result<(), LedgerError> {
     for fact in open_facts(transaction, tools, parameter)? {
         let ConversationActivityFact::ToolActivity {
@@ -70,7 +79,7 @@ fn settle(
             },
             scope,
         };
-        append(transaction, "tool", settled)?;
+        append(transaction, "tool", settled, placement)?;
     }
     for fact in open_facts(transaction, children, parameter)? {
         let ConversationActivityFact::SubagentStarted {
@@ -95,7 +104,7 @@ fn settle(
             kind: ActivityWorkKind::Subagent,
             phase: WorkPhase::Interrupted,
         };
-        append(transaction, "child", ended)?;
+        append(transaction, "child", ended, placement)?;
     }
     Ok(())
 }
@@ -122,6 +131,7 @@ fn append(
     transaction: &Transaction<'_>,
     settled: &str,
     fact: ConversationActivityFact,
+    placement: Placement,
 ) -> Result<(), LedgerError> {
     let (scope, id) = match &fact {
         ConversationActivityFact::ToolActivity { scope, activity } => {
@@ -138,12 +148,19 @@ fn append(
             receipt_id: ReceiptId(format!("agentChatTerminal:{}", scope.turn_id)),
             host_epoch: scope.host_epoch,
             kind: "providerActivity".into(),
-            payload: serde_json::json!({
-                "conversationId": scope.conversation_id,
-                "runId": scope.run_id,
-                "turnId": scope.turn_id,
-                "activity": fact,
-            }),
+            payload: match placement {
+                Placement::InTurn => serde_json::json!({
+                    "conversationId": scope.conversation_id,
+                    "runId": scope.run_id,
+                    "turnId": scope.turn_id,
+                    "activity": fact,
+                }),
+                Placement::OutsideTurnWindow => serde_json::json!({
+                    "conversationId": scope.conversation_id,
+                    "runId": scope.run_id,
+                    "activity": fact,
+                }),
+            },
         },
     )?;
     conversation_activity_ledger::append(
