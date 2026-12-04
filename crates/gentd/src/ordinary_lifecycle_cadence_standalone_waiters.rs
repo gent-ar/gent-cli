@@ -78,5 +78,8 @@ mod install_hold_tests;
 mod tests;
 
 #[cfg(test)]
+#[path = "ordinary_lifecycle_ledger_recovery_tests.rs"]
+mod ledger_recovery_tests;
+#[cfg(test)]
 #[path = "ordinary_lifecycle_held_recovery_tests.rs"]
 mod restart_tests;

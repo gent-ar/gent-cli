@@ -14,6 +14,10 @@ impl StandaloneHeldRecovery for OrdinaryPromptIngress<SqliteLedger> {
         let Some(readiness) = &self.standalone_readiness else {
             return Ok(());
         };
+        let ledger = readiness.clone();
+        tokio::task::spawn_blocking(move || ledger.recover_ledger())
+            .await
+            .map_err(|_| "startup ledger recovery failed")??;
         let mut after = String::new();
         loop {
             let held = readiness.clone();

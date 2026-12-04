@@ -58,6 +58,7 @@ impl std::fmt::Debug for StandaloneReadiness {
 }
 
 pub(super) trait StandalonePromptRelease: Send + Sync + std::fmt::Debug {
+    fn recover_ledger(&self) -> Result<(), String>;
     fn awaiting_prompts(&self, _: &str) -> Result<Vec<gent_types::AgentChatPromptSaved>, String> {
         Ok(Vec::new())
     }
@@ -85,6 +86,11 @@ pub(super) enum StandalonePromptReleaseOutcome {
 }
 
 impl StandalonePromptRelease for StandaloneReadiness {
+    fn recover_ledger(&self) -> Result<(), String> {
+        self.dispatches
+            .recover_agent_chat_prompt_dispatches(self.host_epoch)
+            .map_err(|error| error.to_string())
+    }
     fn awaiting_prompts(
         &self,
         after: &str,
