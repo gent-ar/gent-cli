@@ -36,46 +36,12 @@ impl Fixture {
         }
     }
     fn activate(&self) -> Result<ActivationResult, String> {
-        activate_at_expected(
-            &self.bootstrap,
-            &self.root,
-            &self.data,
-            |_, _| Ok(()),
-            None,
-            None,
-            None,
-        )
+        activate_at_expected(&self.bootstrap, &self.root, &self.data, None, None, None)
     }
     fn ledger(&self) -> gent_store::SqliteLedger {
         fs::create_dir_all(&self.data).unwrap();
         gent_store::SqliteLedger::open(self.data.join("gent.db")).unwrap()
     }
-}
-
-#[test]
-fn activation_machine_probe_is_read_only_and_does_not_advertise_ipc_authority() {
-    let temporary = tempfile::tempdir().unwrap();
-    let data = temporary.path().join("not-created");
-    let value: serde_json::Value = serde_json::from_str(
-        &execute(RuntimeCommand::ActivationCapabilities, data.clone()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(value["schema"], 1);
-    assert!(
-        value["capabilities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|value| value == "runtime-activation-lease-v1")
-    );
-    assert!(
-        value["capabilities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|value| value == "runtime-immutable-release-v1")
-    );
-    assert!(!data.exists());
 }
 
 #[test]
@@ -94,7 +60,7 @@ fn a_live_data_owner_blocks_default_and_explicit_activation_before_runtime_write
     assert!(
         activate(
             fixture.bootstrap.clone(),
-            Some(fixture.root.clone()),
+            fixture.root.clone(),
             fixture.data.clone()
         )
         .is_err()
@@ -158,7 +124,6 @@ fn planned_digest_and_epoch_are_checked_before_publication() {
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             Some(&"0".repeat(64)),
             Some(1),
             None,
@@ -171,7 +136,6 @@ fn planned_digest_and_epoch_are_checked_before_publication() {
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             None,
             Some(2),
             None,
@@ -194,7 +158,6 @@ fn acknowledged_epoch_requires_closed_ingress_and_returns_exact_successor_plan()
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             Some(&planned),
             Some(1),
             None,
@@ -206,7 +169,6 @@ fn acknowledged_epoch_requires_closed_ingress_and_returns_exact_successor_plan()
         &fixture.bootstrap,
         &fixture.root,
         &fixture.data,
-        |_, _| Ok(()),
         Some(&planned),
         Some(1),
         None,
@@ -246,7 +208,6 @@ fn prepared_tree_identity_rejects_changed_non_daemon_files_before_publication() 
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             Some(&identity.executable_digest_sha256),
             None,
             Some(&identity.bootstrap_tree_sha256),

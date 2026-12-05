@@ -22,7 +22,7 @@ fn windows_activation_refreshes_the_selected_release_helper() {
     let data = temporary.path().join("data");
     bootstrap(&source, "v0.2.3", "new helper");
     for _ in 0..2 {
-        let daemon = activate(source.clone(), Some(root.clone()), data.clone()).unwrap();
+        let daemon = activate(source.clone(), root.clone(), data.clone()).unwrap();
         assert_eq!(daemon, active_daemon(&root).canonicalize().unwrap());
         assert!(root.join("bin/gentd.exe").is_file());
         assert!(daemon.is_file());
@@ -41,9 +41,9 @@ fn windows_activation_preserves_a_newer_selected_runtime() {
     let root = temporary.path().join("runtime");
     let data = temporary.path().join("data");
     bootstrap(&source, "v0.2.4", "newer helper");
-    activate(source.clone(), Some(root.clone()), data.clone()).unwrap();
+    activate(source.clone(), root.clone(), data.clone()).unwrap();
     bootstrap(&source, "v0.2.3", "older helper");
-    activate(source, Some(root.clone()), data).unwrap();
+    activate(source, root.clone(), data).unwrap();
     let selected = selected_release(&root).unwrap().unwrap();
     assert_eq!(version_of(&selected), vec![0, 2, 4]);
     assert!(is_generation(&selected, "x86_64-pc-windows-msvc"));

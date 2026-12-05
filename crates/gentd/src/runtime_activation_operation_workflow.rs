@@ -196,10 +196,5 @@ fn publish(
     journal::write(record, false)?;
     *completed_persisted = true;
     checkpoint("completedPersisted")?;
-    if record.command.enable_automatic_updates {
-        if let Err(e) = authority::enable_updates(&held.root, &held.data_dir) {
-            eprintln!("Gent automatic-update scheduling was not refreshed: {e}");
-        }
-    }
     Ok(())
 }

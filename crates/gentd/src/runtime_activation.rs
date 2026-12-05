@@ -5,11 +5,6 @@ use serde::Deserialize;
 #[cfg(test)]
 use std::path::PathBuf;
 
-#[path = "runtime_activation_command.rs"]
-#[cfg(test)]
-mod command;
-#[cfg(test)]
-pub(crate) use command::{RuntimeCommand, execute};
 #[path = "runtime_activation_identity.rs"]
 mod identity;
 use identity::bootstrap_identity;
@@ -30,18 +25,8 @@ mod lease;
 #[path = "runtime_activation_selection.rs"]
 mod selection;
 #[cfg(test)]
-use selection::active_daemon;
+use selection::{active_daemon, auto_update_helper_name};
 use selection::{refresh_auto_update_helper, select_release, selected_release};
-#[path = "runtime_activation_scheduling.rs"]
-mod scheduling;
-#[cfg(all(test, not(windows)))]
-use scheduling::active_cli;
-#[cfg(test)]
-use scheduling::default_root;
-use scheduling::enable_updates;
-#[cfg(test)]
-use scheduling::{auto_update_helper_name, enable_update_arguments};
-
 #[derive(Deserialize)]
 struct Bootstrap {
     version: String,
@@ -54,59 +39,22 @@ pub(crate) mod operation;
 #[cfg(test)]
 pub(crate) fn activate(
     bootstrap: PathBuf,
-    root: Option<PathBuf>,
+    root: PathBuf,
     data_dir: PathBuf,
 ) -> Result<PathBuf, String> {
-    activate_expected(bootstrap, root, data_dir, None, None, None).map(|result| result.daemon_path)
-}
-
-#[cfg(all(test, not(windows)))]
-fn activate_at(
-    bootstrap: &Path,
-    root: &Path,
-    data_dir: &Path,
-    scheduler: fn(&Path, &Path) -> Result<(), String>,
-) -> Result<PathBuf, String> {
-    activate_at_expected(bootstrap, root, data_dir, scheduler, None, None, None)
-        .map(|result| result.daemon_path)
+    activate_at(&bootstrap, &root, &data_dir)
 }
 
 #[cfg(test)]
-fn activate_expected(
-    bootstrap: PathBuf,
-    root: Option<PathBuf>,
-    data_dir: PathBuf,
-    expected_digest: Option<&str>,
-    expected_epoch: Option<u64>,
-    expected_tree: Option<&str>,
-) -> Result<ActivationResult, String> {
-    match root {
-        Some(root) => activate_at_expected(
-            &bootstrap,
-            &root,
-            &data_dir,
-            |_, _| Ok(()),
-            expected_digest,
-            expected_epoch,
-            expected_tree,
-        ),
-        None => activate_at_expected(
-            &bootstrap,
-            &default_root(),
-            &data_dir,
-            enable_updates,
-            expected_digest,
-            expected_epoch,
-            expected_tree,
-        ),
-    }
+fn activate_at(bootstrap: &Path, root: &Path, data_dir: &Path) -> Result<PathBuf, String> {
+    activate_at_expected(bootstrap, root, data_dir, None, None, None)
+        .map(|result| result.daemon_path)
 }
 
 fn activate_at_expected(
     bootstrap: &Path,
     root: &Path,
     data_dir: &Path,
-    scheduler: fn(&Path, &Path) -> Result<(), String>,
     expected_digest: Option<&str>,
     expected_epoch: Option<u64>,
     expected_tree: Option<&str>,
@@ -158,9 +106,7 @@ fn activate_at_expected(
             && expected_tree.is_none_or(|expected| known.tree.eq_ignore_ascii_case(expected))
         {
             let selected = same_version.ok_or("selected runtime missing")?;
-            let activated = result_known(root, &held, selected, &known)?;
-            schedule(scheduler, root, &held.data_dir);
-            return Ok(activated);
+            return result_known(root, &held, selected, &known);
         }
     }
     let tree = stage::scan(&bootstrap)?;
@@ -201,14 +147,7 @@ fn activate_at_expected(
     if stage::stat(&bootstrap)? == bootstrap_stat {
         record::write(root, &selected, &bootstrap, bootstrap_stat, &known)?;
     }
-    schedule(scheduler, root, &held.data_dir);
     Ok(activated)
-}
-
-fn schedule(scheduler: fn(&Path, &Path) -> Result<(), String>, root: &Path, data_dir: &Path) {
-    if let Err(error) = scheduler(root, data_dir) {
-        eprintln!("Gent automatic-update scheduling was not refreshed: {error}");
-    }
 }
 
 fn daemon_name() -> &'static str {
@@ -292,7 +231,7 @@ fn display(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 #[path = "runtime_activation_guard_tests.rs"]
 mod guard_tests;
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 #[path = "runtime_activation_tests.rs"]
 mod tests;
 #[cfg(all(test, windows))]

@@ -2,9 +2,16 @@ use std::{fs, io::Write, path::Path};
 
 use super::{
     display, files,
-    scheduling::auto_update_helper_name,
     version::{is_generation, valid_release},
 };
+
+pub(super) const fn auto_update_helper_name() -> &'static str {
+    if cfg!(windows) {
+        "gent-auto-update.ps1"
+    } else {
+        "gent-auto-update.py"
+    }
+}
 
 pub(super) fn selected_release(root: &Path) -> Result<Option<String>, String> {
     #[cfg(windows)]

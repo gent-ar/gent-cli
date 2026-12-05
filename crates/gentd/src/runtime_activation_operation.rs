@@ -41,28 +41,17 @@ pub(crate) fn dispatch(action: Action) -> Result<Reply, String> {
             let record = workflow::activate(command, |_| Ok(()))?;
             Reply::Operation(Box::new(status::inspect_record(&record)?))
         }
-        Action::Activate(command) => {
-            let scheduler = if command.enable_automatic_updates {
-                super::enable_updates
-            } else {
-                no_schedule
-            };
-            Reply::Activated(super::activate_at_expected(
-                &command.bootstrap_directory,
-                &command.runtime_root,
-                &command.data_directory,
-                scheduler,
-                command.expected_daemon_sha256.as_deref(),
-                command.expected_host_epoch,
-                command.expected_bootstrap_tree_sha256.as_deref(),
-            )?)
-        }
+        Action::Activate(command) => Reply::Activated(super::activate_at_expected(
+            &command.bootstrap_directory,
+            &command.runtime_root,
+            &command.data_directory,
+            command.expected_daemon_sha256.as_deref(),
+            command.expected_host_epoch,
+            command.expected_bootstrap_tree_sha256.as_deref(),
+        )?),
         Action::Status(lookup) => Reply::Operation(Box::new(status::inspect(&lookup)?)),
         Action::Adopt(lookup) => Reply::Operation(Box::new(status::adopt(&lookup)?)),
     })
-}
-fn no_schedule(_: &Path, _: &Path) -> Result<(), String> {
-    Ok(())
 }
 
 #[cfg(test)]

@@ -149,7 +149,6 @@ pub(crate) fn request(
                 }
                 None => None,
             };
-            let automatic = v.runtime_root.is_none();
             let body = ActivationCommand {
                 bootstrap_directory: v.bootstrap_dir,
                 runtime_root: v.runtime_root.unwrap_or_else(default_root),
@@ -160,7 +159,7 @@ pub(crate) fn request(
                 operation,
                 expected_command_sha256: v.expected_command_sha256,
                 maintenance_daemon_sha256: String::new(),
-                enable_automatic_updates: automatic,
+                enable_automatic_updates: false,
             };
             (
                 v.pin,
@@ -193,5 +192,31 @@ fn default_root() -> PathBuf {
     #[cfg(not(windows))]
     {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/lib/gent")
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::{Action, RuntimeCommand, request};
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Harness {
+        #[command(subcommand)]
+        command: RuntimeCommand,
+    }
+
+    #[test]
+    fn activating_a_bundled_runtime_never_enrols_it_in_automatic_updates() {
+        for subcommand in ["activate", "activation-plan"] {
+            for root in [&[][..], &["--runtime-root", "isolated"][..]] {
+                let arguments = ["gent", subcommand, "--bootstrap-dir", "bundle"];
+                let command = Harness::parse_from(arguments.iter().chain(root)).command;
+                let (_, action, _) = request(command, "data".into()).unwrap();
+                let (Action::Activate(body) | Action::Plan(body)) = action else {
+                    panic!("{subcommand} did not build an activation command");
+                };
+                assert!(!body.enable_automatic_updates, "{subcommand} {root:?}");
+            }
+        }
     }
 }

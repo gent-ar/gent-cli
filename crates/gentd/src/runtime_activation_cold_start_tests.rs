@@ -64,7 +64,6 @@ fn explicit_repair_still_rejects_open_or_wrong_epoch_before_store_publication() 
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             None,
             Some(1),
             None
@@ -81,7 +80,6 @@ fn explicit_repair_still_rejects_open_or_wrong_epoch_before_store_publication() 
             &fixture.bootstrap,
             &fixture.root,
             &fixture.data,
-            |_, _| Ok(()),
             None,
             Some(2),
             None

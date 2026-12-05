@@ -139,7 +139,7 @@ pub(super) fn inspect_held(record: Record, held: &ActivationLease) -> Result<Sta
     Ok(status)
 }
 pub(super) fn helper_verified(root: &Path, selected: &str) -> bool {
-    let name = authority::scheduling::auto_update_helper_name();
+    let name = authority::selection::auto_update_helper_name();
     let selected = authority::stage::file_digest(&root.join("releases").join(selected).join(name));
     let active = authority::stage::file_digest(&root.join(name));
     matches!((selected, active), (Ok(left), Ok(right)) if left == right)

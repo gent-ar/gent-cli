@@ -89,7 +89,8 @@ LaunchAgent on macOS, systemd-user timer on Linux, or Scheduled Task on Windows.
 GitHub `latest` is only an untrusted stable-tag hint. Before activation, the
 helper verifies the selected tag's signed bootstrap and delegates to the same
 paired idle-lock and health-check path as `gent update apply`; it never makes
-`gentd` self-updating.
+`gentd` self-updating. Only the signed installers enable it. `gent runtime activate`
+never does: the application that activates its bundled runtime also updates it.
 
 ## Verify a downloaded archive
 
