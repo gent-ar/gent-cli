@@ -21,6 +21,7 @@ pub(super) struct CreateLinkedInput {
     pub(super) label: String,
     pub(super) prompt: Option<String>,
     pub(super) origin_tool_use_id: Option<String>,
+    pub(super) wait_seconds: Option<u32>,
 }
 
 impl RuntimeFacade {

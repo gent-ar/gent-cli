@@ -162,10 +162,11 @@ pub use conversation_context_compaction::{
     ContextSourceRole, MAX_CONTEXT_SUMMARY_BYTES,
 };
 pub use conversation_links::{
-    ConversationLink, ConversationMessageDelivery, ConversationThreadState, ConversationWaitResult,
-    ConversationWaitTarget, LinkedConversationSummary, LinkedConversations,
-    MAX_CONVERSATION_LABEL_BYTES, MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES,
-    MAX_CONVERSATION_WAIT_REPLY_BYTES, MAX_CONVERSATION_WAIT_SECONDS,
+    AwaitedConversation, ConversationLink, ConversationMessageDelivery, ConversationThreadState,
+    ConversationWaitResult, ConversationWaitTarget, LinkedConversationSummary, LinkedConversations,
+    MAX_CONVERSATION_LABEL_BYTES, MAX_CONVERSATION_LINK_DEPTH,
+    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, MAX_CONVERSATION_RUN_REPLY_BYTES,
+    MAX_CONVERSATION_RUN_TASKS, MAX_CONVERSATION_WAIT_REPLY_BYTES, MAX_CONVERSATION_WAIT_SECONDS,
     MAX_CONVERSATION_WAIT_TARGETS, bounded_excerpt, valid_conversation_label,
 };
 pub use conversation_prompts::{ConversationMessage, ConversationPrompt};

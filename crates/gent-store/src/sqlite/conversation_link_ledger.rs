@@ -3,9 +3,10 @@ use gent_ports::{ConversationLinkLedger, LedgerError};
 use gent_types::{
     ConversationActivityFact, ConversationLink, ConversationThreadState, Event, ReceiptId,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::queries::{append_event, find_event, storage_error};
+use super::tool_settlement::Placement;
 use super::{SqliteLedger, conversation_activity_ledger};
 
 const COLUMNS: &str = "SELECT parent_conversation_id, child_conversation_id, label, created_run_id, created_turn_id, created_at_unix_seconds FROM agent_chat_conversation_links";
@@ -45,7 +46,12 @@ impl ConversationLinkLedger for SqliteLedger {
             inherit_containment(&transaction, link)?;
         }
         for (ordinal, fact) in facts.iter().enumerate() {
-            publish(&transaction, fact, &format!("{request_identity}:{ordinal}"))?;
+            publish(
+                &transaction,
+                fact,
+                &format!("{request_identity}:{ordinal}"),
+                Placement::InTurn,
+            )?;
         }
         transaction.commit().map_err(storage_error)
     }
@@ -59,7 +65,7 @@ impl ConversationLinkLedger for SqliteLedger {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
-        publish(&transaction, fact, request_identity)?;
+        publish(&transaction, fact, request_identity, Placement::InTurn)?;
         transaction.commit().map_err(storage_error)
     }
 
@@ -75,6 +81,30 @@ impl ConversationLinkLedger for SqliteLedger {
         child_conversation_id: &str,
     ) -> Result<Option<ConversationLink>, LedgerError> {
         read_parent(&*self.lock()?, child_conversation_id)
+    }
+
+    fn conversation_projection_head(&self) -> Result<u64, LedgerError> {
+        self.lock()?
+            .query_row(
+                "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)
+    }
+
+    fn conversation_halted_since(
+        &self,
+        conversation_id: &str,
+        cursor: u64,
+    ) -> Result<bool, LedgerError> {
+        self.lock()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') IN ('interruptRequested', 'terminal') AND coalesce(json_extract(payload, '$.activity.phase'), '') <> 'ready' AND cursor > ?2)",
+                params![conversation_id, cursor],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)
     }
 
     fn read_conversation_children(
@@ -115,15 +145,32 @@ fn validate(link: &ConversationLink) -> Result<(), LedgerError> {
 }
 
 pub(super) fn publish(
-    transaction: &Transaction<'_>,
+    transaction: &Connection,
     fact: &ConversationActivityFact,
     request_identity: &str,
+    placement: Placement,
 ) -> Result<(), LedgerError> {
     let scope = activity_scope(fact);
     let identity = format!("conversation-link:{request_identity}");
     if find_event(transaction, &identity)?.is_some() {
         return Ok(());
     }
+    let payload = |fact: &ConversationActivityFact| {
+        let scope = activity_scope(fact);
+        match placement {
+            Placement::InTurn => serde_json::json!({
+                "conversationId": scope.conversation_id,
+                "runId": scope.run_id,
+                "turnId": scope.turn_id,
+                "activity": fact,
+            }),
+            Placement::OutsideTurnWindow => serde_json::json!({
+                "conversationId": scope.conversation_id,
+                "runId": scope.run_id,
+                "activity": fact,
+            }),
+        }
+    };
     let event = append_event(
         transaction,
         &Event {
@@ -132,30 +179,18 @@ pub(super) fn publish(
             receipt_id: ReceiptId(identity),
             host_epoch: scope.host_epoch,
             kind: "agentChatConversationLinkActivity".into(),
-            payload: serde_json::json!({
-                "conversationId": scope.conversation_id,
-                "runId": scope.run_id,
-                "turnId": scope.turn_id,
-                "activity": fact,
-            }),
+            payload: payload(fact),
         },
     )?;
     let assigned = gent_core::with_activity_cursor(fact.clone(), event.cursor);
     conversation_activity_ledger::append(transaction, &assigned)?;
-    let scope = activity_scope(&assigned);
     transaction
         .execute(
             "INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload) VALUES (?1, ?2, 'activity', ?3)",
             params![
                 scope.conversation_id,
                 format!("activity:{}", event.event_id),
-                serde_json::json!({
-                    "conversationId": scope.conversation_id,
-                    "runId": scope.run_id,
-                    "turnId": scope.turn_id,
-                    "activity": assigned,
-                })
-                .to_string(),
+                payload(&assigned).to_string(),
             ],
         )
         .map_err(storage_error)?;
@@ -197,14 +232,7 @@ pub(super) fn thread_state(
         )
         .optional()
         .map_err(storage_error)?;
-    let last_assistant_text = connection
-        .query_row(
-            "SELECT text FROM agent_chat_transcript_events WHERE conversation_id = ?1 AND kind = 'assistantMessage' AND is_partial = 0 ORDER BY cursor DESC LIMIT 1",
-            [conversation_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let last_assistant_text = last_assistant_text(connection, conversation_id)?;
     Ok(Some(ConversationThreadState {
         conversation_id: conversation_id.to_owned(),
         run_id: latest
@@ -216,6 +244,20 @@ pub(super) fn thread_state(
         last_assistant_text,
         last_activity_unix_seconds: updated_at_unix_ms / 1000,
     }))
+}
+
+pub(super) fn last_assistant_text(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<String>, LedgerError> {
+    connection
+        .query_row(
+            "SELECT text FROM agent_chat_transcript_events WHERE conversation_id = ?1 AND kind = 'assistantMessage' AND is_partial = 0 ORDER BY cursor DESC LIMIT 1",
+            [conversation_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)
 }
 
 fn read_parent(

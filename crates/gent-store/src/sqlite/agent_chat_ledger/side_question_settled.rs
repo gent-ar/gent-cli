@@ -41,6 +41,7 @@ pub(super) fn publish_settled(
         transaction,
         &fact,
         &format!("side-question-settled:{}", record.side_question_id),
+        crate::sqlite::tool_settlement::Placement::InTurn,
     )
 }
 

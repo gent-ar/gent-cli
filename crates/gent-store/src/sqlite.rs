@@ -88,6 +88,7 @@ mod runtime_owner;
 mod runtime_update_journal;
 mod tool_output_reads;
 pub use tool_output_reads::ToolOutputSlice;
+mod linked_conversation_state;
 mod tool_settlement;
 mod tool_source_ledger;
 mod tool_sources;

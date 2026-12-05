@@ -59,6 +59,18 @@ pub(super) fn append(
     if let ConversationActivityFact::Terminal { phase, .. } = fact {
         super::turn_terminal::record_published(connection, &scope.turn_id, phase)?;
     }
+    if matches!(
+        fact,
+        ConversationActivityFact::Terminal { .. }
+            | ConversationActivityFact::PromptCanceled { .. }
+            | ConversationActivityFact::PromptWithdrawn { .. }
+    ) {
+        super::linked_conversation_state::report(
+            connection,
+            &scope.conversation_id,
+            scope.host_epoch,
+        )?;
+    }
     Ok(())
 }
 

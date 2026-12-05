@@ -47,7 +47,7 @@ pub(super) fn settle_before_epoch(
 }
 
 #[derive(Clone, Copy)]
-enum Placement {
+pub(super) enum Placement {
     InTurn,
     OutsideTurnWindow,
 }

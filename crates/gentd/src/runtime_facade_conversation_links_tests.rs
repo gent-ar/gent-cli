@@ -280,3 +280,118 @@ async fn creating_a_child_leaves_the_parents_title_untouched() {
     assert_eq!(title(&runtime, &top).as_deref(), Some("Map NLE"));
     assert_eq!(title(&runtime, &audit).as_deref(), Some("Bounds audit"));
 }
+
+fn spawn_and_wait(
+    runtime: &crate::runtime_facade::RuntimeFacade,
+    key: &str,
+    parent: &gent_types::AgentChatConversationId,
+    wait_seconds: u32,
+) -> Result<Vec<AgentChatIntentFrame>, crate::agent_chat_intent_error::AgentChatIntentError> {
+    runtime.agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
+        request_id: AgentChatRequestId(format!("spawn-{key}")),
+        receipt_id: ReceiptId(format!("spawn-receipt-{key}")),
+        parent_conversation_id: parent.clone(),
+        workspace_path: None,
+        provider: None,
+        model: None,
+        label: key.into(),
+        prompt: Some("do the work".into()),
+        origin_tool_use_id: None,
+        wait_seconds: Some(wait_seconds),
+    })
+}
+
+#[tokio::test]
+async fn a_spawn_that_outlasts_its_timeout_says_so_and_adds_no_wait_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let top = root(&runtime, "top", ".");
+
+    let replies = spawn_and_wait(&runtime, "slow", &top, 0).unwrap();
+
+    let [
+        AgentChatIntentFrame::LinkedConversationCreated {
+            awaited: Some(awaited),
+            ..
+        },
+    ] = replies.as_slice()
+    else {
+        panic!("one awaited creation is returned")
+    };
+    assert!(awaited.timed_out);
+    assert!(
+        facts(&runtime, &top)
+            .iter()
+            .all(|fact| fact["type"] != "conversationWaitSettled")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_the_parent_interrupts_every_sub_agent_it_is_waiting_for() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let top = root(&runtime, "top", ".");
+    running(&runtime, &top, "top");
+    let run_id = runtime.thread_state(&top).unwrap().run_id;
+
+    let started = std::time::Instant::now();
+    let children = std::thread::scope(|scope| {
+        let waits = ["first", "second"].map(|key| {
+            let (runtime, top) = (&runtime, &top);
+            scope.spawn(move || spawn_and_wait(runtime, key, top, 120))
+        });
+        while facts(&runtime, &top)
+            .iter()
+            .filter(|fact| fact["type"] == "linkedConversationState")
+            .count()
+            < 2
+        {
+            assert!(started.elapsed() < std::time::Duration::from_secs(60));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        runtime
+            .agent_chat_intent(AgentChatIntentFrame::Interrupt {
+                request_id: AgentChatRequestId("stop-top".into()),
+                receipt_id: ReceiptId("stop-top-receipt".into()),
+                conversation_id: top.clone(),
+                run_id: gent_types::AgentChatRunId(run_id.clone()),
+                expected_turn_id: None,
+            })
+            .unwrap();
+        waits.map(|wait| wait.join().unwrap().unwrap())
+    });
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(90));
+    for replies in children {
+        let [
+            AgentChatIntentFrame::LinkedConversationCreated {
+                conversation_id,
+                awaited: Some(awaited),
+                ..
+            },
+        ] = replies.as_slice()
+        else {
+            panic!("one awaited creation is returned")
+        };
+        assert!(!awaited.timed_out);
+        assert_ne!(
+            awaited.result.target.phase,
+            Some(DurableTurnPhase::Completed)
+        );
+        assert!(!runtime.thread_state(conversation_id).unwrap().is_running());
+    }
+}
+
+#[tokio::test]
+async fn chats_stop_nesting_at_three_levels() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let top = root(&runtime, "top", ".");
+    let one = child(&runtime, "one", &top, "one");
+    let two = child(&runtime, "two", &one, "two");
+    let three = child(&runtime, "three", &two, "three");
+
+    let refused = spawn_and_wait(&runtime, "four", &three, 0).unwrap_err();
+
+    assert_eq!(refused.code, "conversationDepthExceeded");
+}

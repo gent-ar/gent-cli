@@ -1,8 +1,9 @@
 use gent_types::{
     AgentChatConversationId, AgentChatDecisionId, AgentChatDecisionResponse,
     AgentChatPromptDelivery, AgentChatProvider, AgentChatRequestId, AgentChatRunId,
-    AgentChatSelection, ContextPolicy, ConversationMessageDelivery, ConversationWaitResult,
-    LinkedConversations, NormalizedTranscriptEvent, NormalizedTranscriptKind, Receipt,
+    AgentChatSelection, AwaitedConversation, ContextPolicy, ConversationMessageDelivery,
+    ConversationWaitResult, LinkedConversations, NormalizedTranscriptEvent,
+    NormalizedTranscriptKind, Receipt,
 };
 use serde::{Deserialize, Serialize};
 
@@ -237,6 +238,8 @@ pub enum AgentChatIntentFrame {
         prompt: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin_tool_use_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_seconds: Option<u32>,
     },
     LinkedConversationCreated {
         request_id: AgentChatRequestId,
@@ -245,6 +248,8 @@ pub enum AgentChatIntentFrame {
         conversation_id: AgentChatConversationId,
         run_id: AgentChatRunId,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awaited: Option<Box<AwaitedConversation>>,
     },
     SendToConversation {
         request_id: AgentChatRequestId,

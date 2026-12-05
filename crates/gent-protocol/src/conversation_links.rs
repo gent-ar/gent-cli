@@ -29,6 +29,7 @@ pub fn validate_conversation_link_request(
             parent_conversation_id,
             label,
             prompt,
+            wait_seconds,
             ..
         } => {
             if parent_conversation_id.0.trim().is_empty() {
@@ -37,7 +38,9 @@ pub fn validate_conversation_link_request(
             if !valid_conversation_label(label) {
                 return Err(ConversationLinkRequestError::InvalidLabel);
             }
-            if prompt.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            if prompt.as_deref().is_some_and(|text| text.trim().is_empty())
+                || wait_seconds.is_some() && prompt.is_none()
+            {
                 return Err(ConversationLinkRequestError::EmptyMessage);
             }
             Ok(())
@@ -98,6 +101,8 @@ pub enum ConversationLinkRequestError {
     InvalidTargetCount,
     #[error("the named conversation is unknown")]
     UnknownConversation,
+    #[error("a chat three levels below its root cannot create more chats")]
+    DepthExceeded,
 }
 
 impl ConversationLinkRequestError {
@@ -109,6 +114,7 @@ impl ConversationLinkRequestError {
             Self::EmptyMessage => "conversationMessageEmpty",
             Self::InvalidTargetCount => "conversationWaitTargetsInvalid",
             Self::UnknownConversation => "conversationNotFound",
+            Self::DepthExceeded => "conversationDepthExceeded",
         }
     }
 }

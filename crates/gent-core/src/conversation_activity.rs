@@ -65,6 +65,7 @@ pub fn with_activity_cursor(
         | ConversationActivityFact::CreatedByConversation { scope, .. }
         | ConversationActivityFact::ConversationMessageSent { scope, .. }
         | ConversationActivityFact::ConversationWaitSettled { scope, .. }
+        | ConversationActivityFact::LinkedConversationState { scope, .. }
         | ConversationActivityFact::SideQuestionSettled { scope, .. } => scope.cursor = cursor,
     }
     fact

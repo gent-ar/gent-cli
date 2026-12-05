@@ -7,6 +7,9 @@ pub const MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES: usize = 200;
 pub const MAX_CONVERSATION_WAIT_REPLY_BYTES: usize = 2000;
 pub const MAX_CONVERSATION_WAIT_SECONDS: u32 = 900;
 pub const MAX_CONVERSATION_WAIT_TARGETS: usize = 16;
+pub const MAX_CONVERSATION_RUN_TASKS: usize = 4;
+pub const MAX_CONVERSATION_RUN_REPLY_BYTES: usize = 16 * 1024;
+pub const MAX_CONVERSATION_LINK_DEPTH: usize = 3;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +53,13 @@ pub struct ConversationWaitResult {
     pub target: ConversationWaitTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwaitedConversation {
+    pub result: ConversationWaitResult,
+    pub timed_out: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

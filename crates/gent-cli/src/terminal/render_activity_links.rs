@@ -61,6 +61,14 @@ pub(super) fn text(fact: &ConversationActivityFact) -> (String, Color) {
                 Color::Green
             },
         ),
+        ConversationActivityFact::LinkedConversationState {
+            child_conversation_id,
+            phase,
+            ..
+        } => (
+            format!("Linked chat {} · {phase:?}", clip(child_conversation_id)),
+            Color::Magenta,
+        ),
         ConversationActivityFact::ModelDownloadProgress {
             model_id,
             downloaded_bytes,

@@ -200,6 +200,7 @@ fn create(
             label: key.into(),
             prompt: None,
             origin_tool_use_id: None,
+            wait_seconds: None,
         })?
         .into_iter()
         .next()

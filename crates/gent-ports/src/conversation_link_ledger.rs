@@ -26,6 +26,14 @@ pub trait ConversationLinkLedger: Send + Sync {
         child_conversation_id: &str,
     ) -> Result<Option<ConversationLink>, LedgerError>;
 
+    fn conversation_projection_head(&self) -> Result<u64, LedgerError>;
+
+    fn conversation_halted_since(
+        &self,
+        conversation_id: &str,
+        cursor: u64,
+    ) -> Result<bool, LedgerError>;
+
     fn read_conversation_children(
         &self,
         parent_conversation_id: &str,

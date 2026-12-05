@@ -177,6 +177,7 @@ fn create_linked(
         label: label.into(),
         prompt: None,
         origin_tool_use_id: Some(format!("tool-{key}")),
+        wait_seconds: None,
     })
 }
 

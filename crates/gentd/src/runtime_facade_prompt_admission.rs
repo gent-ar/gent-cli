@@ -131,6 +131,7 @@ mod tests {
             label: "child".into(),
             prompt: Some("start".into()),
             origin_tool_use_id: None,
+            wait_seconds: None,
         };
         assert_eq!(admitted_conversation(&warm), Some("warmed"));
         assert_eq!(admitted_conversation(&linked), Some("parent"));

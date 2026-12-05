@@ -32,6 +32,7 @@ pub(super) fn start(
         .eq(&1)
         .then_some(())
         .ok_or_else(|| LedgerError::Invariant("provider turn run is not in its conversation".into()))?;
+    super::linked_conversation_state::report(&transaction, conversation_id, host_epoch)?;
     transaction.commit().map_err(storage_error)?;
     Ok(turn_id)
 }

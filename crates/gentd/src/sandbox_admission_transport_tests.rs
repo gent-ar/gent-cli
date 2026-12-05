@@ -262,6 +262,7 @@ async fn a_sandbox_the_provider_cannot_enforce_is_refused_before_any_receipt() {
         label: "child".into(),
         prompt: Some("start".into()),
         origin_tool_use_id: None,
+        wait_seconds: None,
     };
     assert_eq!(exchange(&mut client, &linked).await, refused);
     assert_eq!(lookup(data.path(), "linked"), "neverSeen");

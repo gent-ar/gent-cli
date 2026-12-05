@@ -11,7 +11,8 @@ use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationId, AgentChatRequestId, ConversationActivityFact,
     ConversationActivityScope, ConversationLink, ConversationThreadState, HostEpoch,
-    LinkedConversationSummary, LinkedConversations, MAX_CONVERSATION_LABEL_BYTES, ReceiptId,
+    LinkedConversationSummary, LinkedConversations, MAX_CONVERSATION_LABEL_BYTES,
+    MAX_CONVERSATION_LINK_DEPTH, ReceiptId,
 };
 
 use super::RuntimeFacade;
@@ -43,6 +44,7 @@ impl RuntimeFacade {
                 label,
                 prompt,
                 origin_tool_use_id,
+                wait_seconds,
             } => self
                 .create_linked_conversation(CreateLinkedInput {
                     request_id: request_id.clone(),
@@ -54,6 +56,7 @@ impl RuntimeFacade {
                     label: label.clone(),
                     prompt: prompt.clone(),
                     origin_tool_use_id: origin_tool_use_id.clone(),
+                    wait_seconds: *wait_seconds,
                 })
                 .map(Some),
             AgentChatIntentFrame::SendToConversation {
@@ -100,6 +103,10 @@ impl RuntimeFacade {
     ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
         let links = self.conversation_links()?;
         let parent = self.thread_state(&input.parent_conversation_id)?;
+        self.require_link_depth(&input.parent_conversation_id.0)?;
+        let since = links
+            .conversation_projection_head()
+            .map_err(|error| AgentChatIntentError::from(error.to_string()))?;
         let summary = self
             .agent_chat_reads
             .as_ref()
@@ -179,6 +186,19 @@ impl RuntimeFacade {
                 attachment_ids: Vec::new(),
             })?;
         }
+        let awaited = input
+            .wait_seconds
+            .map(|seconds| {
+                self.await_linked(
+                    &input.request_id,
+                    &input.parent_conversation_id,
+                    &conversation_id,
+                    since,
+                    seconds,
+                )
+                .map(Box::new)
+            })
+            .transpose()?;
         Ok(vec![AgentChatIntentFrame::LinkedConversationCreated {
             request_id: input.request_id,
             receipt,
@@ -186,7 +206,23 @@ impl RuntimeFacade {
             conversation_id,
             run_id,
             label: input.label,
+            awaited,
         }])
+    }
+
+    fn require_link_depth(&self, conversation_id: &str) -> Result<(), AgentChatIntentError> {
+        let links = self.conversation_links()?;
+        let mut current = conversation_id.to_owned();
+        for _ in 0..MAX_CONVERSATION_LINK_DEPTH {
+            let Some(link) = links
+                .read_conversation_parent(&current)
+                .map_err(|error| AgentChatIntentError::from(error.to_string()))?
+            else {
+                return Ok(());
+            };
+            current = link.parent_conversation_id;
+        }
+        Err(link_error(ConversationLinkRequestError::DepthExceeded))
     }
 
     fn list_linked_conversations(

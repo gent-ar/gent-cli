@@ -191,6 +191,11 @@ pub(in crate::sqlite) fn save_in(
             turn,
         )?;
     }
+    super::super::linked_conversation_state::report(
+        transaction,
+        &message.conversation_id,
+        prompt.host_epoch,
+    )?;
     Ok(AgentChatPromptSaved {
         receipt,
         run_id: AgentChatRunId(run_id),

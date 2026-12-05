@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentChatSelection, AgentChatSideQuestionFailureCode, AgentChatSideQuestionStatus,
-    ConversationMessageDelivery, ConversationWaitTarget, GoalRecord, HostEpoch, PlanArtifact,
-    PromptHoldReason, RootActivity, TokenUsage, ToolActivity, TurnPhase, WorkPhase,
+    ConversationMessageDelivery, ConversationWaitTarget, DurableTurnPhase, GoalRecord, HostEpoch,
+    PlanArtifact, PromptHoldReason, RootActivity, TokenUsage, ToolActivity, TurnPhase, WorkPhase,
 };
 
 pub const CONVERSATION_ACTIVITY_SCHEMA_VERSION: u16 = 1;
@@ -262,6 +262,14 @@ pub enum ConversationActivityFact {
         scope: ConversationActivityScope,
         targets: Vec<ConversationWaitTarget>,
         timed_out: bool,
+    },
+    LinkedConversationState {
+        #[serde(flatten)]
+        scope: ConversationActivityScope,
+        child_conversation_id: String,
+        phase: DurableTurnPhase,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excerpt: Option<String>,
     },
     SideQuestionSettled {
         #[serde(flatten)]

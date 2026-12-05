@@ -37,6 +37,7 @@ impl ConversationActivityFact {
             | Self::CreatedByConversation { scope, .. }
             | Self::ConversationMessageSent { scope, .. }
             | Self::ConversationWaitSettled { scope, .. }
+            | Self::LinkedConversationState { scope, .. }
             | Self::SideQuestionSettled { scope, .. } => scope,
         }
     }

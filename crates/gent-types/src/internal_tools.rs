@@ -5,13 +5,17 @@ pub const CHAT_SERVER_NAME: &str = "gent-chat";
 
 pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, "gent-goal"];
 
+pub const CHAT_TOOL_TIMEOUT_SECONDS: u32 = crate::MAX_CONVERSATION_WAIT_SECONDS + 60;
+
 pub const CHAT_INSTRUCTION: &str = "You are running inside Gent. Gent can open a new, separate \
 conversation for you: when the user asks for something to be done or handed off in a separate, \
 new or spawned conversation or chat, open it with the gent_chat_create tool, passing the \
 self-contained hand-off as its prompt, and tell the user its label. Use gent_chat_send, \
 gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again. A new chat runs on \
 this conversation's provider and model unless you pass provider and model to gent_chat_create; \
-gent_chat_list reports which providers are ready and the models each one offers.";
+gent_chat_list reports which providers are ready and the models each one offers. When a piece of \
+work should run on another provider or model and you need its answer back, as from a sub-agent, \
+call gent_chat_run: it runs the tasks in parallel and returns each final answer.";
 
 const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside this one. \
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
@@ -38,6 +42,14 @@ and last activity time. Use it to recover conversationIds after a restart. It al
 provider a new chat can run on, whether that provider is ready, and the model ids it offers, which \
 are the values gent_chat_create accepts for provider and model.";
 
+const RUN_DESCRIPTION: &str = "Delegate work to sub-agents on any provider and model and get \
+their answers back in this tool result. Each task starts its own Gent chat, shown under this one, \
+and the tasks run in parallel; this call returns when all of them finish or timeoutSeconds \
+elapses. A sub-agent sees only its prompt, so make it self-contained. Stopping this turn stops \
+them. Each result carries the final answer or an error code; one that timed out keeps running and \
+gent_chat_wait can collect it. Take provider and model from gent_chat_list. Chats nest at most \
+three levels below the first one.";
+
 const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
 fn chat_tools() -> Vec<Value> {
@@ -54,6 +66,28 @@ fn chat_tools() -> Vec<Value> {
                     "workspacePath": {"type": "string", "description": "Workspace for the new chat [default: this conversation's workspace]"},
                     "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL, "description": "Provider the new chat runs on, from gent_chat_list [default: this conversation's provider]"},
                     "model": {"type": "string", "description": "Model id the new chat runs on, from gent_chat_list [default: this conversation's model, or the provider's default model when provider differs]"},
+                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                }
+            }
+        }),
+        json!({
+            "name": "gent_chat_run",
+            "description": RUN_DESCRIPTION,
+            "inputSchema": {
+                "type": "object",
+                "required": ["tasks"],
+                "properties": {
+                    "tasks": {"type": "array", "minItems": 1, "maxItems": crate::MAX_CONVERSATION_RUN_TASKS, "items": {
+                        "type": "object",
+                        "required": ["label", "prompt"],
+                        "properties": {
+                            "label": {"type": "string", "description": "Short name the user sees for the sub-agent"},
+                            "prompt": {"type": "string", "description": "Self-contained task"},
+                            "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL},
+                            "model": {"type": "string"}
+                        }
+                    }},
+                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": crate::MAX_CONVERSATION_WAIT_SECONDS},
                     "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
                 }
             }
@@ -191,7 +225,7 @@ mod tests {
     #[test]
     fn chat_tools_are_never_deferred_behind_tool_search() {
         let chat = tools(Some("chat"));
-        assert_eq!(chat.len(), 4);
+        assert_eq!(chat.len(), 5);
         for tool in chat {
             assert_eq!(tool["_meta"][ALWAYS_LOAD], true, "{}", tool["name"]);
         }

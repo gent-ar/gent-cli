@@ -98,7 +98,7 @@ async fn call_tool(
     }
     let result = match name {
         "gent_goal_update" => goal_update(data_dir, no_autostart, &args).await,
-        "gent_chat_create" | "gent_chat_send" | "gent_chat_wait" | "gent_chat_list" => {
+        name if name.starts_with("gent_chat_") => {
             crate::chat_mcp_tools::call(data_dir, no_autostart, conversation_id, name, &args).await
         }
         _ => Err("unknown Gent tool".into()),

@@ -3,14 +3,17 @@ use std::time::{Duration, Instant};
 use gent_ports::ConversationLinkLedger;
 use gent_protocol::{AgentChatIntentFrame, conversation_links::bounded_wait_seconds};
 use gent_types::{
-    AgentChatConversationId, AgentChatRequestId, ConversationActivityFact,
-    ConversationMessageDelivery, ConversationWaitResult, ConversationWaitTarget,
-    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, MAX_CONVERSATION_WAIT_REPLY_BYTES, ReceiptId,
+    AgentChatConversationId, AgentChatRequestId, AgentChatRunId, AwaitedConversation,
+    ConversationActivityFact, ConversationMessageDelivery, ConversationWaitResult,
+    ConversationWaitTarget, MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES,
+    MAX_CONVERSATION_RUN_REPLY_BYTES, MAX_CONVERSATION_WAIT_REPLY_BYTES, ReceiptId,
     bounded_excerpt,
 };
 
 use super::{RuntimeFacade, require_same_workspace, scope_for};
 use crate::{agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi};
+
+const STOPPED_CHILD_SETTLE: Duration = Duration::from_secs(30);
 
 impl RuntimeFacade {
     pub(super) fn send_to_conversation(
@@ -92,11 +95,11 @@ impl RuntimeFacade {
             Instant::now() + Duration::from_secs(u64::from(bounded_wait_seconds(timeout_seconds)));
         let ledger = self.conversation_links()?;
         let mut seen = ledger.commit_count();
-        let mut results = self.probe(conversation_ids)?;
+        let mut results = self.probe(conversation_ids, MAX_CONVERSATION_WAIT_REPLY_BYTES)?;
         while !results.iter().all(|result| result.target.is_settled())
             && ledger.wait_for_commit(&mut seen, deadline)
         {
-            results = self.probe(conversation_ids)?;
+            results = self.probe(conversation_ids, MAX_CONVERSATION_WAIT_REPLY_BYTES)?;
         }
         let timed_out = !results.iter().all(|result| result.target.is_settled());
         let host_epoch = self.host_epoch()?;
@@ -121,9 +124,69 @@ impl RuntimeFacade {
         }])
     }
 
+    pub(super) fn await_linked(
+        &self,
+        request_id: &AgentChatRequestId,
+        parent: &AgentChatConversationId,
+        child: &AgentChatConversationId,
+        since: u64,
+        timeout_seconds: u32,
+    ) -> Result<AwaitedConversation, AgentChatIntentError> {
+        let ledger = self.conversation_links()?;
+        let mut deadline =
+            Instant::now() + Duration::from_secs(u64::from(bounded_wait_seconds(timeout_seconds)));
+        let mut seen = ledger.commit_count();
+        let mut stopped = false;
+        loop {
+            let halted = ledger
+                .conversation_halted_since(&parent.0, since)
+                .map_err(|error| AgentChatIntentError::from(error.to_string()))?;
+            if halted && !stopped {
+                stopped = true;
+                deadline = Instant::now() + STOPPED_CHILD_SETTLE;
+                self.stop_linked(request_id, child)?;
+            }
+            let result = self
+                .probe(
+                    std::slice::from_ref(child),
+                    MAX_CONVERSATION_RUN_REPLY_BYTES,
+                )?
+                .remove(0);
+            let timed_out = !result.target.is_settled();
+            if !timed_out || !ledger.wait_for_commit(&mut seen, deadline) {
+                return Ok(AwaitedConversation { result, timed_out });
+            }
+        }
+    }
+
+    fn stop_linked(
+        &self,
+        request_id: &AgentChatRequestId,
+        child: &AgentChatConversationId,
+    ) -> Result<(), AgentChatIntentError> {
+        let state = self.thread_state(child)?;
+        if !state.is_running() {
+            return Ok(());
+        }
+        if let Err(error) = self.agent_chat_intent(AgentChatIntentFrame::Interrupt {
+            request_id: AgentChatRequestId(format!("linked-stop-{}", request_id.0)),
+            receipt_id: ReceiptId(format!("linked-stop-receipt-{}", request_id.0)),
+            conversation_id: child.clone(),
+            run_id: AgentChatRunId(state.run_id),
+            expected_turn_id: None,
+        }) {
+            eprintln!(
+                "linked conversation {} was not stopped with its parent: {}",
+                child.0, error.message
+            );
+        }
+        Ok(())
+    }
+
     fn probe(
         &self,
         conversation_ids: &[AgentChatConversationId],
+        reply_bytes: usize,
     ) -> Result<Vec<ConversationWaitResult>, AgentChatIntentError> {
         conversation_ids
             .iter()
@@ -138,7 +201,7 @@ impl RuntimeFacade {
                     },
                     reply: state
                         .last_assistant_text
-                        .map(|text| bounded_excerpt(&text, MAX_CONVERSATION_WAIT_REPLY_BYTES)),
+                        .map(|text| bounded_excerpt(&text, reply_bytes)),
                 })
             })
             .collect()

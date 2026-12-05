@@ -42,7 +42,7 @@ only then; the parent's own title is never touched. The existing title precedenc
 a labelled child is never later retitled from its content, exactly as a summarized conversation is
 never retitled once its first title lands.
 
-## The four facts
+## The facts
 
 Link activity is published as ordinary `ConversationActivityFact` variants
 (`crates/gent-types/src/conversation_activity.rs`) through the same append-only activity ledger
@@ -56,6 +56,11 @@ same pages.
 | `createdByConversation` | the **child** | `parentConversationId`, `parentRunId`, `label` (the **parent's**) |
 | `conversationMessageSent` | the **sender** | `targetConversationId`, `targetLabel`, `delivery`, `preview` |
 | `conversationWaitSettled` | the **waiter** | `targets` (each `conversationId`, `label`, `phase`), `timedOut` |
+| `linkedConversationState` | the **parent** | `childConversationId`, `phase`, `excerpt` (at most 200 bytes of the child's latest assistant text) |
+
+`linkedConversationState` is appended when a child's turn starts or settles and its phase or excerpt
+differs from the last one reported. It does not move the parent's recency or extend a parent turn's
+window range, and a projection window carries the latest one for each of at most 256 children.
 
 Every fact names the conversations it talks about **and their labels**, so a card renders without
 resolving names from earlier facts. That matters when the activity window is trimmed and when a
@@ -84,7 +89,7 @@ phase and last reply — instead of an error.
 
 ## The tools
 
-The chat domain of Gent's internal MCP server (`gent mcp chat`) exposes four tools
+The chat domain of Gent's internal MCP server (`gent mcp chat`) exposes five tools
 (`crates/gent-cli/src/chat_mcp_tools.rs`), which are protocol clients like every other Gent CLI
 surface:
 
@@ -92,6 +97,14 @@ surface:
   workspace and an optional `provider` and `model`. Returns its `conversationId`. A provider name
   Gent does not know is refused by the tool itself with `selectionProviderUnknown`, naming
   `claude, codex, claurst`.
+- `gent_chat_run` — run one to four sub-agent tasks in parallel on any provider and model and
+  return each final answer (at most 16 KiB each). Each task is `createLinkedConversation` with
+  `waitSeconds`; Gentd waits, and if the parent is stopped or its turn fails it interrupts the
+  child. A child that fails or is interrupted yields `conversationRunFailed` or
+  `conversationRunInterrupted`; a refused provider or model yields its selection code. On timeout
+  (at most 900 seconds) the child keeps running. Codex is given a `tool_timeout_sec` above that
+  bound. Chats nest at most three levels below a root (`conversationDepthExceeded`), whichever tool
+  creates them.
 - `gent_chat_send` — say something to a chat this one created or was created by.
 - `gent_chat_wait` — block until named chats finish, or until `timeoutSeconds` elapses.
 - `gent_chat_list` — recover the thread (parent and children with labels and phases) after a

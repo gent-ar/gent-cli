@@ -25,11 +25,15 @@ pub(super) fn thread_request(
     let mut params = config
         .working_directory
         .map_or_else(|| json!({}), |cwd| json!({"cwd": cwd}));
-    if let Some(mcp_servers) = config.mcp_servers {
-        if mcp_servers
-            .get(gent_types::internal_tools::CHAT_SERVER_NAME)
-            .is_some()
+    if let Some(mut mcp_servers) = config.mcp_servers {
+        if let Some(chat) = mcp_servers
+            .get_mut(gent_types::internal_tools::CHAT_SERVER_NAME)
+            .and_then(Value::as_object_mut)
         {
+            chat.insert(
+                "tool_timeout_sec".into(),
+                gent_types::internal_tools::CHAT_TOOL_TIMEOUT_SECONDS.into(),
+            );
             params["developerInstructions"] =
                 Value::String(gent_types::internal_tools::CHAT_INSTRUCTION.into());
         }
@@ -99,7 +103,13 @@ mod tests {
             let (actual, params) = params(resume, Some(servers.clone()));
             assert_eq!(actual, method);
             assert_eq!(params["developerInstructions"], CHAT_INSTRUCTION);
-            assert_eq!(params["config"]["mcp_servers"], servers);
+            assert_eq!(
+                params["config"]["mcp_servers"],
+                json!({
+                    "gent-chat": {"command": "gent", "tool_timeout_sec": 960},
+                    "other": {"command": "other"}
+                })
+            );
         }
         for servers in [Some(json!({"other": {"command": "other"}})), None] {
             let (_, unscoped) = params(false, servers);

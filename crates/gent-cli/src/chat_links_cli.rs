@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use gent_protocol::{
     AgentChatIntentFrame, conversation_links::CONVERSATION_LINKS_CAPABILITY, write_json_frame,
 };
-use gent_types::{AgentChatConversationId, AgentChatProvider, AgentChatRequestId, ReceiptId};
+use gent_types::{
+    AgentChatConversationId, AgentChatProvider, AgentChatRequestId, AwaitedConversation,
+    DurableTurnPhase, ReceiptId,
+};
 use serde_json::Value;
 
 use crate::local_ipc::{LocalStream, connect_and_negotiate};
@@ -25,23 +28,63 @@ pub(crate) async fn create(
     caller: &CallerConversation,
     chat: NewChat,
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    exchange(data_dir, no_autostart, creation(caller, chat, None)).await
+}
+
+pub(crate) async fn run(
+    data_dir: Option<PathBuf>,
+    no_autostart: bool,
+    caller: &CallerConversation,
+    chat: NewChat,
+    wait_seconds: u32,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let label = chat.label.clone();
+    let creation = creation(caller, chat, Some(wait_seconds));
+    answer(label, &exchange(data_dir, no_autostart, creation).await?)
+}
+
+fn answer(label: String, reply: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let awaited: AwaitedConversation = serde_json::from_value(reply["awaited"].clone())
+        .map_err(|_| "gentd did not wait for the sub-agent; update gentd")?;
+    let target = &awaited.result.target;
+    let mut answer = serde_json::json!({
+        "conversationId": target.conversation_id,
+        "label": label,
+        "phase": target.phase,
+        "answer": awaited.result.reply,
+        "timedOut": awaited.timed_out,
+    });
+    if !awaited.timed_out && target.phase != Some(DurableTurnPhase::Completed) {
+        let code = match target.phase {
+            Some(DurableTurnPhase::Failed) => "conversationRunFailed",
+            _ => "conversationRunInterrupted",
+        };
+        answer["error"] = serde_json::json!({
+            "code": code,
+            "message": "the sub-agent did not complete its task; open its chat for details",
+        });
+    }
+    Ok(answer)
+}
+
+fn creation(
+    caller: &CallerConversation,
+    chat: NewChat,
+    wait_seconds: Option<u32>,
+) -> AgentChatIntentFrame {
     let request_id = request_id();
-    exchange(
-        data_dir,
-        no_autostart,
-        AgentChatIntentFrame::CreateLinkedConversation {
-            receipt_id: ReceiptId(format!("chat-create-{request_id}")),
-            request_id: AgentChatRequestId(request_id),
-            parent_conversation_id: AgentChatConversationId(caller.0.clone()),
-            workspace_path: chat.workspace_path,
-            provider: chat.provider,
-            model: chat.model,
-            label: chat.label,
-            prompt: chat.prompt,
-            origin_tool_use_id: None,
-        },
-    )
-    .await
+    AgentChatIntentFrame::CreateLinkedConversation {
+        receipt_id: ReceiptId(format!("chat-create-{request_id}")),
+        request_id: AgentChatRequestId(request_id),
+        parent_conversation_id: AgentChatConversationId(caller.0.clone()),
+        workspace_path: chat.workspace_path,
+        provider: chat.provider,
+        model: chat.model,
+        label: chat.label,
+        prompt: chat.prompt,
+        origin_tool_use_id: None,
+        wait_seconds,
+    }
 }
 
 pub(crate) async fn send(
@@ -132,12 +175,16 @@ async fn reply(
         AgentChatIntentFrame::LinkedConversationCreated {
             conversation_id,
             label,
+            awaited,
             ..
-        } => Ok(serde_json::json!({
-            "conversationId": conversation_id.0,
-            "label": label,
-            "openable": true,
-        })),
+        } => Ok(match awaited {
+            Some(awaited) => serde_json::json!({ "awaited": awaited }),
+            None => serde_json::json!({
+                "conversationId": conversation_id.0,
+                "label": label,
+                "openable": true,
+            }),
+        }),
         AgentChatIntentFrame::ConversationMessageDelivered {
             target_conversation_id,
             delivery,

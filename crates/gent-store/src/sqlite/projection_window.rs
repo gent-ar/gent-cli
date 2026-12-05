@@ -25,6 +25,8 @@ pub(super) const TURN_FACTS: &str = "WHERE conversation_id = ?1 AND json_extract
 pub(super) const LATEST_ACTIVITY: &str = "WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = ?2 AND cursor < ?3 ORDER BY cursor DESC LIMIT ?4";
 pub(super) const LATEST_SUMMARY: &str =
     "WHERE conversation_id = ?1 AND kind = 'summary' AND cursor < ?2 ORDER BY cursor DESC LIMIT 1";
+pub(super) const LATEST_CHILD_STATES: &str = "WHERE cursor IN (SELECT MAX(cursor) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'linkedConversationState' AND cursor < ?2 GROUP BY json_extract(payload, '$.activity.childConversationId') ORDER BY MAX(cursor) DESC LIMIT ?3) ORDER BY cursor";
+const MAX_CARRIED_CHILD_STATES: u32 = 256;
 const LATEST_TYPES: [(&str, u32); 5] = [
     ("goalUpdated", 1),
     ("planUpdated", 1),
@@ -116,6 +118,11 @@ impl SqliteLedger {
         }
         events.extend(read(
             &connection,
+            &format!("{COLUMNS} {LATEST_CHILD_STATES}"),
+            params![conversation_id, from_cursor, MAX_CARRIED_CHILD_STATES],
+        )?);
+        events.extend(read(
+            &connection,
             &format!("{COLUMNS} {LATEST_SUMMARY}"),
             params![conversation_id, from_cursor],
         )?);
@@ -180,6 +187,7 @@ fn carry_fits(
         .iter()
         .map(|(_, limit)| usize::try_from(*limit).unwrap_or(usize::MAX))
         .sum::<usize>()
+        + usize::try_from(MAX_CARRIED_CHILD_STATES).unwrap_or(usize::MAX)
         + 1;
     for turn in carried_turns(connection, conversation_id, from_cursor)? {
         carried += statement

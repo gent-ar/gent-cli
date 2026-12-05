@@ -56,9 +56,11 @@ where
 fn waiting_frame(capabilities: &CapabilitySet, raw: &Value) -> Option<AgentChatIntentFrame> {
     let frame = serde_json::from_value::<AgentChatIntentFrame>(raw.clone()).ok()?;
     let off_thread = match frame {
-        AgentChatIntentFrame::WaitForConversations { .. } => {
-            supports(capabilities) && links_enabled(capabilities)
-        }
+        AgentChatIntentFrame::WaitForConversations { .. }
+        | AgentChatIntentFrame::CreateLinkedConversation {
+            wait_seconds: Some(_),
+            ..
+        } => supports(capabilities) && links_enabled(capabilities),
         AgentChatIntentFrame::WarmProvider(_) => warm_enabled(capabilities),
         _ => false,
     };

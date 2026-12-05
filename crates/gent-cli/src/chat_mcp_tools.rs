@@ -1,7 +1,10 @@
-use std::path::PathBuf;
+use std::{future::Future, path::PathBuf, task::Poll};
 
 use gent_protocol::model_catalog::ModelCatalog;
-use gent_types::{AgentChatProvider, AgentChatRejection};
+use gent_types::{
+    AgentChatProvider, AgentChatRejection, MAX_CONVERSATION_RUN_TASKS,
+    MAX_CONVERSATION_WAIT_SECONDS,
+};
 use serde_json::{Value, json};
 
 use crate::{
@@ -34,6 +37,20 @@ pub(crate) async fn call(
             };
             chat_links_cli::create(data_dir, no_autostart, &caller, chat).await
         }
+        "gent_chat_run" => {
+            let tasks = run_tasks(args)?;
+            let timeout = args
+                .get("timeoutSeconds")
+                .and_then(Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .unwrap_or(MAX_CONVERSATION_WAIT_SECONDS);
+            run_report(
+                join_all(tasks.into_iter().map(|chat| {
+                    chat_links_cli::run(data_dir.clone(), no_autostart, &caller, chat, timeout)
+                }))
+                .await,
+            )
+        }
         "gent_chat_send" => {
             chat_links_cli::send(
                 data_dir,
@@ -65,6 +82,75 @@ pub(crate) async fn call(
         }
         _ => Err("unknown Gent chat tool".into()),
     }
+}
+
+fn run_tasks(args: &Value) -> Result<Vec<NewChat>, Box<dyn std::error::Error>> {
+    let tasks = args
+        .get("tasks")
+        .and_then(Value::as_array)
+        .filter(|tasks| (1..=MAX_CONVERSATION_RUN_TASKS).contains(&tasks.len()))
+        .ok_or_else(|| format!("tasks must list one to {MAX_CONVERSATION_RUN_TASKS} tasks"))?;
+    tasks
+        .iter()
+        .map(|task| {
+            Ok(NewChat {
+                label: text(task, "label")?,
+                prompt: Some(text(task, "prompt")?),
+                workspace_path: None,
+                provider: provider(task)?,
+                model: optional_text(task, "model"),
+            })
+        })
+        .collect()
+}
+
+async fn join_all<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
+    let mut pending: Vec<_> = futures
+        .map(|future| (Some(Box::pin(future)), None))
+        .collect();
+    std::future::poll_fn(|context| {
+        for (future, output) in &mut pending {
+            if let Some(running) = future
+                && let Poll::Ready(value) = running.as_mut().poll(context)
+            {
+                *output = Some(value);
+                *future = None;
+            }
+        }
+        if pending.iter().all(|(future, _)| future.is_none()) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    pending
+        .into_iter()
+        .filter_map(|(_, output)| output)
+        .collect()
+}
+
+fn run_report(
+    outcomes: Vec<Result<Value, Box<dyn std::error::Error>>>,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let results: Vec<Value> = outcomes
+        .into_iter()
+        .map(|outcome| outcome.unwrap_or_else(|error| failed_task(error.as_ref())))
+        .collect();
+    let failed = results.iter().all(|result| result.get("error").is_some());
+    let report = json!({ "results": results });
+    if failed {
+        return Err(report.to_string().into());
+    }
+    Ok(report)
+}
+
+fn failed_task(error: &(dyn std::error::Error + 'static)) -> Value {
+    let code = error
+        .downcast_ref::<CliError>()
+        .and_then(CliError::code)
+        .unwrap_or("conversationRunUnavailable");
+    json!({"error": {"code": code, "message": error.to_string()}})
 }
 
 fn provider(args: &Value) -> Result<Option<AgentChatProvider>, Box<dyn std::error::Error>> {

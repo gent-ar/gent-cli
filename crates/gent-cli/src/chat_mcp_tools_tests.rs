@@ -16,6 +16,7 @@ fn every_chat_tool_explains_that_a_created_chat_is_a_real_conversation() {
         names,
         [
             "gent_chat_create",
+            "gent_chat_run",
             "gent_chat_send",
             "gent_chat_wait",
             "gent_chat_list"
@@ -24,9 +25,9 @@ fn every_chat_tool_explains_that_a_created_chat_is_a_real_conversation() {
     let create = tools()[0]["description"].as_str().unwrap().to_owned();
     assert!(create.contains("real conversation the user can open"));
     assert!(create.contains("not a sub-agent"));
-    let send = tools()[1]["description"].as_str().unwrap().to_owned();
+    let send = tools()[2]["description"].as_str().unwrap().to_owned();
     assert!(send.contains("only way to talk to it"));
-    let wait = tools()[2]["description"].as_str().unwrap().to_owned();
+    let wait = tools()[3]["description"].as_str().unwrap().to_owned();
     assert!(wait.contains("Block until"));
     assert!(wait.contains("does not return while they are still working"));
 }
@@ -145,4 +146,25 @@ fn the_client_negotiates_the_capability_every_chat_tool_needs() {
         "gentd negotiates the intersection of both capability sets, so a chat tool whose capability the client never \
          declares fails with `conversation links are unavailable from this gentd` against a daemon that supports it"
     );
+}
+
+#[tokio::test]
+async fn running_sub_agents_needs_one_to_four_tasks_with_a_prompt_each() {
+    let task = json!({"label": "port", "prompt": "do it"});
+    for tasks in [
+        json!([]),
+        json!([task, task, task, task, task]),
+        json!([{"label": "port"}]),
+    ] {
+        let arguments = json!({ "tasks": tasks });
+        let refused = call(
+            None,
+            true,
+            Some("conversation-1"),
+            "gent_chat_run",
+            &arguments,
+        )
+        .await;
+        assert!(refused.is_err());
+    }
 }

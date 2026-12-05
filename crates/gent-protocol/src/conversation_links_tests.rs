@@ -21,6 +21,7 @@ fn create(label: &str, prompt: Option<&str>) -> AgentChatIntentFrame {
         label: label.into(),
         prompt: prompt.map(str::to_owned),
         origin_tool_use_id: None,
+        wait_seconds: None,
     }
 }
 

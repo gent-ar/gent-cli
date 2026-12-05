@@ -10,6 +10,7 @@ pub(super) fn linked_conversation_created(
         receipt_id,
         parent_conversation_id,
         label,
+        wait_seconds,
         ..
     } = request
     else {
@@ -17,11 +18,12 @@ pub(super) fn linked_conversation_created(
     };
     matches!(
         replies,
-        [Frame::LinkedConversationCreated { request_id: reply_id, receipt, parent_conversation_id: reply_parent, conversation_id, run_id, label: reply_label }]
+        [Frame::LinkedConversationCreated { request_id: reply_id, receipt, parent_conversation_id: reply_parent, conversation_id, run_id, label: reply_label, awaited }]
             if reply_id == request_id && receipt.receipt_id == *receipt_id
                 && reply_parent == parent_conversation_id && reply_label == label
                 && !conversation_id.0.is_empty() && !run_id.0.is_empty()
                 && conversation_id != parent_conversation_id
+                && awaited.is_some() == wait_seconds.is_some()
     )
     .then_some(())
     .ok_or("creating a linked conversation requires one matching durable result")

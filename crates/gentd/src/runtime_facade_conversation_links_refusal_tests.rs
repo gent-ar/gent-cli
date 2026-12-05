@@ -85,6 +85,7 @@ async fn an_unknown_conversation_is_a_typed_refusal_rather_than_a_wait() {
                 label: "the worker".into(),
                 prompt: None,
                 origin_tool_use_id: None,
+                wait_seconds: None,
             })
             .unwrap_err()
             .code,
@@ -133,6 +134,7 @@ async fn an_unlabeled_child_or_an_empty_message_is_refused_before_anything_is_cr
                 label: "   ".into(),
                 prompt: None,
                 origin_tool_use_id: None,
+                wait_seconds: None,
             })
             .unwrap_err()
             .code,
@@ -235,7 +237,7 @@ async fn a_client_that_knows_none_of_the_link_facts_still_restores_the_conversat
         "planUpdated",
     ];
     let restored = facts(&runtime, &top);
-    assert_eq!(restored.len(), 3);
+    assert_eq!(restored.len(), 4);
     for fact in restored {
         let kind = fact["type"].as_str().unwrap();
         assert!(!known.contains(&kind));
@@ -272,6 +274,7 @@ async fn a_child_created_with_a_prompt_starts_that_work_on_the_one_queue() {
             label: "the worker".into(),
             prompt: Some("build the parser".into()),
             origin_tool_use_id: None,
+            wait_seconds: None,
         })
         .unwrap()
         .into_iter()
