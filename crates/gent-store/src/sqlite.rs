@@ -77,6 +77,7 @@ mod provision_receipts;
 mod provisioned_provider_locks;
 mod queries;
 mod receipt_lookup;
+mod restart_sweep;
 mod reviewed_plan_values;
 mod reviewed_plans;
 mod run_checkpoint_ledger;

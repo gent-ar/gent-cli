@@ -11,10 +11,6 @@ pub(super) const OPEN_TOOLS: &str = "SELECT f.payload FROM conversation_activity
 
 const OPEN_CHILDREN: &str = "SELECT f.payload FROM conversation_activity_facts f JOIN turns t ON t.conversation_id = f.conversation_id AND t.run_id = f.run_id WHERE t.turn_id = ?1 AND json_extract(f.payload, '$.type') = 'subagentStarted' AND json_extract(f.payload, '$.turnId') = ?1 AND f.cursor = (SELECT MIN(s.cursor) FROM conversation_activity_facts s WHERE s.conversation_id = f.conversation_id AND s.run_id = f.run_id AND json_extract(s.payload, '$.type') = 'subagentStarted' AND json_extract(s.payload, '$.childId') = json_extract(f.payload, '$.childId')) AND NOT EXISTS(SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.run_id = f.run_id AND json_extract(g.payload, '$.type') = 'workPhase' AND json_extract(g.payload, '$.kind') = 'subagent' AND json_extract(g.payload, '$.workId') = json_extract(f.payload, '$.childId') AND json_extract(g.payload, '$.phase') IN ('done', 'failed', 'interrupted')) ORDER BY f.cursor";
 
-pub(super) const OPEN_TOOLS_BEFORE_EPOCH: &str = "SELECT f.payload FROM conversation_activity_facts f WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') IN ('started', 'waitingPermission', 'background') AND f.host_epoch < ?1 AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId') AND json_extract(g.payload, '$.turnId') = json_extract(f.payload, '$.turnId')) ORDER BY f.cursor";
-
-pub(super) const OPEN_CHILDREN_BEFORE_EPOCH: &str = "SELECT f.payload FROM conversation_activity_facts f WHERE json_extract(f.payload, '$.type') IN ('subagentStarted', 'workPhase') AND json_extract(f.payload, '$.type') = 'subagentStarted' AND f.host_epoch < ?1 AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE json_extract(g.payload, '$.type') IN ('subagentStarted', 'workPhase') AND g.conversation_id = f.conversation_id AND g.run_id = f.run_id AND coalesce(json_extract(g.payload, '$.childId'), json_extract(g.payload, '$.workId')) = json_extract(f.payload, '$.childId') AND ((json_extract(g.payload, '$.type') = 'subagentStarted' AND g.cursor < f.cursor) OR (json_extract(g.payload, '$.kind') = 'subagent' AND json_extract(g.payload, '$.phase') IN ('done', 'failed', 'interrupted')))) ORDER BY f.cursor";
-
 pub(super) fn settle_unfinished_turn(
     transaction: &Transaction<'_>,
     turn_id: &str,
@@ -23,8 +19,10 @@ pub(super) fn settle_unfinished_turn(
     super::transcript_settlement::supersede_unfinished_reply(transaction, turn_id)?;
     settle(
         transaction,
-        [OPEN_TOOLS, OPEN_CHILDREN],
-        &turn_id,
+        [
+            open_facts(transaction, OPEN_TOOLS, &turn_id)?,
+            open_facts(transaction, OPEN_CHILDREN, &turn_id)?,
+        ],
         ToolPhase::Failed,
         host_epoch,
         Placement::InTurn,
@@ -35,15 +33,18 @@ pub(super) fn settle_before_epoch(
     transaction: &Transaction<'_>,
     host_epoch: HostEpoch,
 ) -> Result<(), LedgerError> {
+    let swept = super::restart_sweep::since(transaction)?;
+    let (tools, children) =
+        super::restart_sweep::open_activity(transaction, swept.projection_cursor, host_epoch)?;
     settle(
         transaction,
-        [OPEN_TOOLS_BEFORE_EPOCH, OPEN_CHILDREN_BEFORE_EPOCH],
-        &host_epoch.0,
+        [tools, children],
         ToolPhase::Interrupted,
         host_epoch,
         Placement::OutsideTurnWindow,
     )?;
-    super::lifecycle_work_recovery::end_before_epoch(transaction, host_epoch)
+    super::lifecycle_work_recovery::end_before_epoch(transaction, host_epoch, swept.event_cursor)?;
+    super::restart_sweep::mark(transaction, host_epoch)
 }
 
 #[derive(Clone, Copy)]
@@ -54,13 +55,12 @@ pub(super) enum Placement {
 
 fn settle(
     transaction: &Transaction<'_>,
-    [tools, children]: [&str; 2],
-    parameter: &dyn ToSql,
+    [tools, children]: [Vec<ConversationActivityFact>; 2],
     tool_phase: ToolPhase,
     host_epoch: HostEpoch,
     placement: Placement,
 ) -> Result<(), LedgerError> {
-    for fact in open_facts(transaction, tools, parameter)? {
+    for fact in tools {
         let ConversationActivityFact::ToolActivity {
             mut scope,
             activity,
@@ -81,7 +81,7 @@ fn settle(
         };
         append(transaction, "tool", settled, placement)?;
     }
-    for fact in open_facts(transaction, children, parameter)? {
+    for fact in children {
         let ConversationActivityFact::SubagentStarted {
             mut scope,
             child_id,

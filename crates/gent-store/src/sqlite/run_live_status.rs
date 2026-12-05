@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::queries::storage_error;
 
 pub(super) const ROOT_FACTS: &str = "SELECT payload FROM run_lifecycle_facts WHERE run_id = ?1 AND coalesce(json_extract(payload, '$.lifecycle.event.type'), json_extract(payload, '$.lifecycle.signal.type')) IN ('turnStarted', 'turnEnded', 'rootActivity', 'providerFailure') ORDER BY cursor DESC";
-pub(super) const WORK_FACTS: &str = "SELECT f.payload, json_extract(e.payload, '$.turnId') FROM run_lifecycle_facts f JOIN events e ON e.cursor = f.cursor WHERE f.run_id = ?1 AND coalesce(json_extract(f.payload, '$.lifecycle.event.type'), json_extract(f.payload, '$.lifecycle.signal.type')) IN ('childStarted', 'childPhase', 'childTerminal', 'commandPhase', 'commandTerminal') ORDER BY f.cursor ASC";
+pub(super) const WORK_FACTS: &str = "SELECT f.payload, json_extract(e.payload, '$.turnId') FROM run_lifecycle_facts f JOIN events e ON e.cursor = f.cursor WHERE f.run_id = ?1 AND f.cursor > ?2 AND coalesce(json_extract(f.payload, '$.lifecycle.event.type'), json_extract(f.payload, '$.lifecycle.signal.type')) IN ('childStarted', 'childPhase', 'childTerminal', 'commandPhase', 'commandTerminal') ORDER BY f.cursor ASC";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum WorkKind {
@@ -60,7 +60,7 @@ pub(super) fn read(
         RootState::default()
     };
     let generating = root.activity.is_some_and(RootActivity::is_generating);
-    let work = work(connection, run_id)?;
+    let work = work(connection, run_id, 0)?;
     let failed_work = work
         .values()
         .any(|work| work.phase == WorkPhase::Failed && work.at > root.started_after);
@@ -179,7 +179,7 @@ pub(super) fn open_work_turns(
     connection: &Connection,
     run_id: &str,
 ) -> Result<BTreeSet<String>, LedgerError> {
-    Ok(work(connection, run_id)?
+    Ok(work(connection, run_id, 0)?
         .into_values()
         .filter(|work| work.phase.is_live())
         .flat_map(|work| work.turns)
@@ -189,18 +189,23 @@ pub(super) fn open_work_turns(
 pub(super) fn work_left_open_before(
     connection: &Connection,
     run_id: &str,
+    after_cursor: u64,
     host_epoch: HostEpoch,
 ) -> Result<Vec<(WorkKind, String)>, LedgerError> {
-    Ok(work(connection, run_id)?
+    Ok(work(connection, run_id, after_cursor)?
         .into_iter()
         .filter(|(_, work)| work.phase.is_live() && work.epoch < host_epoch)
         .map(|(key, _)| key)
         .collect())
 }
 
-fn work(connection: &Connection, run_id: &str) -> Result<OpenWork, LedgerError> {
-    let mut statement = connection.prepare(WORK_FACTS).map_err(storage_error)?;
-    let mut rows = statement.query(params![run_id]).map_err(storage_error)?;
+fn work(connection: &Connection, run_id: &str, after_cursor: u64) -> Result<OpenWork, LedgerError> {
+    let mut statement = connection
+        .prepare_cached(WORK_FACTS)
+        .map_err(storage_error)?;
+    let mut rows = statement
+        .query(params![run_id, after_cursor])
+        .map_err(storage_error)?;
     let mut work = OpenWork::new();
     while let Some(row) = rows.next().map_err(storage_error)? {
         let fact = decode(&row.get::<_, String>(0).map_err(storage_error)?)?;

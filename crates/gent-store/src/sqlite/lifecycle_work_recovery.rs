@@ -13,6 +13,7 @@ const CHAT_RUNS: &str = "SELECT r.run_id, r.conversation_id FROM runs r JOIN age
 pub(super) fn end_before_epoch(
     transaction: &Transaction<'_>,
     host_epoch: HostEpoch,
+    after_cursor: u64,
 ) -> Result<(), LedgerError> {
     let runs = transaction
         .prepare_cached(CHAT_RUNS)
@@ -24,7 +25,9 @@ pub(super) fn end_before_epoch(
         .collect::<Result<Vec<_>, _>>()
         .map_err(storage_error)?;
     for (run_id, conversation_id) in runs {
-        for (kind, work_id) in work_left_open_before(transaction, &run_id, host_epoch)? {
+        for (kind, work_id) in
+            work_left_open_before(transaction, &run_id, after_cursor, host_epoch)?
+        {
             let (label, event) = match kind {
                 WorkKind::Child => (
                     "child",

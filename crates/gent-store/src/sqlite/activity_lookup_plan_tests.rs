@@ -63,32 +63,3 @@ fn looking_up_a_prompt_fact_reads_only_that_message() {
         "{plan:?}"
     );
 }
-
-#[test]
-fn restart_settlement_reads_only_tool_and_child_facts_instead_of_every_fact() {
-    let tools = plan(super::super::tool_settlement::OPEN_TOOLS_BEFORE_EPOCH, 1);
-    assert!(
-        uses(&tools, "conversation_activity_facts_by_tool_phase"),
-        "{tools:?}"
-    );
-    assert!(
-        uses(&tools, "conversation_activity_facts_by_tool_turn"),
-        "{tools:?}"
-    );
-    assert!(
-        !tools.iter().any(|step| step.starts_with("SCAN")),
-        "{tools:?}"
-    );
-    let children = plan(super::super::tool_settlement::OPEN_CHILDREN_BEFORE_EPOCH, 1);
-    assert!(
-        uses(&children, "conversation_activity_facts_by_work"),
-        "{children:?}"
-    );
-    assert!(
-        children
-            .iter()
-            .filter(|step| step.starts_with("SCAN"))
-            .all(|step| step.ends_with("USING INDEX conversation_activity_facts_by_work")),
-        "{children:?}"
-    );
-}

@@ -13,12 +13,3 @@ WHERE json_extract(payload, '$.messageId') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_output
 ON conversation_activity_facts (conversation_id, json_extract(payload, '$.toolUseId'), cursor)
 WHERE json_extract(payload, '$.type') = 'toolOutput';
-CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_tool_phase
-ON conversation_activity_facts (json_extract(payload, '$.activity.phase'), host_epoch, conversation_id, json_extract(payload, '$.activity.toolUseId'), json_extract(payload, '$.turnId'), cursor)
-WHERE json_extract(payload, '$.type') = 'toolActivity';
-CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_tool_turn
-ON conversation_activity_facts (conversation_id, json_extract(payload, '$.activity.toolUseId'), json_extract(payload, '$.turnId'), cursor)
-WHERE json_extract(payload, '$.type') = 'toolActivity';
-CREATE INDEX IF NOT EXISTS conversation_activity_facts_by_work
-ON conversation_activity_facts (conversation_id, run_id, coalesce(json_extract(payload, '$.childId'), json_extract(payload, '$.workId')), cursor)
-WHERE json_extract(payload, '$.type') IN ('subagentStarted', 'workPhase');

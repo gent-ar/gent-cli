@@ -4,7 +4,7 @@ use rusqlite::{Connection, Transaction, params_from_iter, types::Value};
 
 use super::{conversation_activity_ledger, queries};
 
-const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
+const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_tool WHERE f.rowid > ?2 AND json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
 
 pub(super) enum Scope<'a> {
     Run(&'a str),
@@ -30,11 +30,15 @@ fn open(
             Value::from(i64::try_from(epoch.0).map_err(queries::storage_error)?),
         ),
     };
+    let since = Value::from(
+        i64::try_from(super::restart_sweep::since(connection)?.activity_rowid)
+            .map_err(queries::storage_error)?,
+    );
     let mut statement = connection
         .prepare_cached(&format!("{OPEN}{filter} ORDER BY f.cursor"))
         .map_err(queries::storage_error)?;
     statement
-        .query_map(params_from_iter([parameter]), |row| {
+        .query_map(params_from_iter([parameter, since]), |row| {
             Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(queries::storage_error)?

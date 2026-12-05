@@ -1,13 +1,19 @@
 use crate::SqliteLedger;
 
 fn plan(query: &str) -> Vec<String> {
+    plan_with(query, &["run"])
+}
+
+fn plan_with(query: &str, values: &[&str]) -> Vec<String> {
     let ledger = SqliteLedger::in_memory().unwrap();
     let connection = ledger.lock().unwrap();
     let mut statement = connection
         .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
         .unwrap();
     statement
-        .query_map(["run"], |row| row.get::<_, String>(3))
+        .query_map(rusqlite::params_from_iter(values), |row| {
+            row.get::<_, String>(3)
+        })
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
@@ -24,9 +30,9 @@ fn root_facts_are_read_through_their_partial_index() {
 #[test]
 fn work_facts_are_read_through_their_partial_index() {
     assert_eq!(
-        plan(super::WORK_FACTS),
+        plan_with(super::WORK_FACTS, &["run", "0"]),
         [
-            "SEARCH f USING INDEX run_lifecycle_facts_work (run_id=?)",
+            "SEARCH f USING INDEX run_lifecycle_facts_work (run_id=? AND cursor>?)",
             "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)"
         ]
     );

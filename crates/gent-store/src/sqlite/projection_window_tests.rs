@@ -147,7 +147,7 @@ fn window_reads(connection: &Connection, from: u64) -> Vec<(String, (i32, i32))>
     ));
     reads.push((
         WORK_FACTS.to_owned(),
-        steps(connection, WORK_FACTS, params!["run"]),
+        steps(connection, WORK_FACTS, params!["run", 0]),
     ));
     reads
 }
@@ -185,7 +185,7 @@ fn every_window_read_searches_an_index() {
         CONVERSATION_RUNS,
         params!["conversation", 9],
     ));
-    plans.extend(plan(&connection, WORK_FACTS, params!["run"]));
+    plans.extend(plan(&connection, WORK_FACTS, params!["run", 0]));
     plans.extend(plan(
         &connection,
         WINDOW_BUDGET,
