@@ -42,8 +42,10 @@ where
         };
         let launched = binding.permission.clone();
         let conversation_id = binding.prompt.message.conversation_id.clone();
+        let respawn = binding.selection.respawn();
         if self.runner.has_claude_session(run_id)
-            && (!self.runtime.runs().launched_executable_is_current(run_id)?
+            && (respawn
+                || !self.runtime.runs().launched_executable_is_current(run_id)?
                 || self.runtime.run_policy(&conversation_id, run_id)? != launched)
         {
             self.active.remove(run_id);

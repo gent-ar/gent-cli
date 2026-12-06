@@ -142,6 +142,14 @@ impl ClaudePromptExecution for Runner {
         self.0.lock().unwrap().interrupts.push(run_id.into());
         Ok(())
     }
+    fn apply_claude_selection(
+        &self,
+        _: &str,
+        _: &str,
+        _: &gent_drivers::claude_turn_options::ClaudeTurnOptions,
+    ) -> Result<Vec<String>, PublicProviderRunError> {
+        Ok(Vec::new())
+    }
     fn withdraw_claude_prompt(&self, _: &str, _: &str) -> Result<(), PublicProviderRunError> {
         Ok(())
     }

@@ -53,6 +53,10 @@ pub enum ClaudeRunnerEffect {
         idle: bool,
     },
     ResumeUnavailable,
+    SelectionSettled {
+        request_id: String,
+        error: Option<String>,
+    },
     Exited {
         code: Option<i32>,
     },

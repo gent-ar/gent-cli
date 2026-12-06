@@ -72,6 +72,17 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   (`PlanModeEdit`); `Agent` spawns without one. Without the instruction the model refuses
   commands and sub-agents on its own reading of Claude's plan reminder.
 
+- Live selection: a same-provider switch while a turn runs writes `set_model`,
+  `apply_flag_settings` (Gent's flag settings plus `effortLevel`) and `set_permission_mode`
+  with request ids `gent-selection-<id>-<kind>` (`D:claude_runner_selection.rs`); only those
+  ids settle a selection, because `--replay-user-messages` echoes Gent's own permission
+  responses. Observed on 2.1.337: `set_model` answers `{"model":"claude-sonnet-…"}` and the next
+  `message_start` of the same turn uses it; an unknown model answers
+  `{"subtype":"error","error":"Model '…' not found","error_code":"not_found"}`; `set_permission_mode
+  plan` mid-turn makes the next step plan instead of writing. The mode instruction and the OS
+  sandbox stay as launched until the next prompt relaunches with `--resume`
+  (`G:claude_prompt_lifecycle/selection.rs`).
+
 ## If X changes in a new Claude Code version…
 
 | Trigger | Edit | Run |

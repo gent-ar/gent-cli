@@ -96,6 +96,7 @@ where
     ) -> Result<ClaudeLifecycleTick, RuntimeError> {
         let batch = self.poll_active(host_epoch, maximum)?;
         self.steer_active(host_epoch)?;
+        self.apply_selections(host_epoch)?;
         let dispatch = (self.active_len() < maximum
             || !self.warm.is_empty()
             || self

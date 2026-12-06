@@ -18,6 +18,9 @@ pub(super) fn normalize<P: ProviderProcess>(
     if std::mem::take(&mut run.awaiting_resumed_frame) && resumed_session_unavailable(&frame) {
         return vec![ClaudeRunnerEffect::ResumeUnavailable];
     }
+    if let Some(settled) = selection::settled(&frame) {
+        return vec![settled];
+    }
     if frame.get("type").and_then(Value::as_str) == Some("control_request") {
         return match run.permissions.accept(&frame) {
             Ok(request) if run.plans_for_review && request.tool_name == "ExitPlanMode" => {
@@ -247,3 +250,6 @@ pub(super) fn drain<P: ProviderProcess>(run: &mut OwnedRun<P>) -> Option<Vec<Cla
     );
     (!effects.is_empty()).then_some(effects)
 }
+
+#[path = "claude_runner_selection.rs"]
+mod selection;

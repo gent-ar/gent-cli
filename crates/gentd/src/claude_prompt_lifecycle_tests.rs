@@ -39,6 +39,7 @@ pub(crate) struct State {
     pub(crate) withdrawals: Vec<String>,
     pub(crate) steers: Vec<(String, String)>,
     pub(crate) steer_writes_fail: bool,
+    pub(crate) selections: Vec<(String, Vec<(&'static str, serde_json::Value)>)>,
     pub(crate) permission_responses: Vec<(
         String,
         String,
@@ -139,6 +140,24 @@ impl ClaudePromptExecution for Runner {
     fn interrupt_claude_turn(&self, _: &str) -> Result<(), PublicProviderRunError> {
         self.0.lock().unwrap().protocol_interrupts += 1;
         Ok(())
+    }
+    fn apply_claude_selection(
+        &self,
+        _: &str,
+        settlement_id: &str,
+        options: &gent_drivers::claude_turn_options::ClaudeTurnOptions,
+    ) -> Result<Vec<String>, PublicProviderRunError> {
+        let requests = options.live_selection_requests();
+        let ids = requests
+            .iter()
+            .map(|(kind, _)| format!("gent-selection-{settlement_id}-{kind}"))
+            .collect();
+        self.0
+            .lock()
+            .unwrap()
+            .selections
+            .push((settlement_id.into(), requests));
+        Ok(ids)
     }
     fn withdraw_claude_prompt(
         &self,

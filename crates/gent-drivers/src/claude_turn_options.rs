@@ -116,8 +116,33 @@ impl ClaudeTurnOptions {
         self
     }
 
-    /// Appends this immutable turn's documented Claude CLI fields to a launch vector.
-    pub fn append_arguments(&self, arguments: &mut Vec<String>) {
+    #[must_use]
+    pub fn live_selection_requests(&self) -> Vec<(&'static str, serde_json::Value)> {
+        let ClaudeTurnMode::Chat(permission_mode, effort) = self.mode else {
+            return Vec::new();
+        };
+        let mut settings = self.flag_settings();
+        settings
+            .entry("permissions")
+            .or_insert_with(|| serde_json::json!({"ask": []}));
+        settings.insert("effortLevel".into(), claude_effort(effort).into());
+        vec![
+            (
+                "model",
+                serde_json::json!({"subtype": "set_model", "model": self.model}),
+            ),
+            (
+                "settings",
+                serde_json::json!({"subtype": "apply_flag_settings", "settings": settings}),
+            ),
+            (
+                "mode",
+                serde_json::json!({"subtype": "set_permission_mode", "mode": permission_mode.as_str()}),
+            ),
+        ]
+    }
+
+    fn flag_settings(&self) -> serde_json::Map<String, serde_json::Value> {
         let mut settings = serde_json::Map::new();
         let host_asked: &[&str] = match self.mode {
             ClaudeTurnMode::Chat(
@@ -137,6 +162,12 @@ impl ClaudeTurnOptions {
         if let Some(enabled) = self.thinking_enabled {
             settings.insert("alwaysThinkingEnabled".into(), enabled.into());
         }
+        settings
+    }
+
+    /// Appends this immutable turn's documented Claude CLI fields to a launch vector.
+    pub fn append_arguments(&self, arguments: &mut Vec<String>) {
+        let settings = self.flag_settings();
         if !settings.is_empty() {
             arguments.extend([
                 "--settings".into(),

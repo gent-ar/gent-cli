@@ -216,6 +216,9 @@ impl RunTurns {
     }
 }
 
+#[path = "provider_live_selection.rs"]
+pub(crate) mod live_selection;
+
 #[cfg(test)]
 #[path = "provider_run_state_tests.rs"]
 mod tests;

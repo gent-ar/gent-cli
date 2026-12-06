@@ -17,6 +17,8 @@ use gent_types::{
 use super::{Resolver, Runner, compatibility, profile};
 use crate::approved_claude_host::ApprovedClaudeHost;
 use crate::public_driver_runtime::PublicDriversRuntime;
+#[path = "claude_live_selection_tests.rs"]
+mod live_selection;
 #[path = "claude_queued_cancel_tests.rs"]
 mod queued_cancel;
 #[path = "claude_stop_withdraw_tests.rs"]

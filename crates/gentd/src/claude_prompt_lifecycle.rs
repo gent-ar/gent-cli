@@ -20,6 +20,7 @@ mod prewarm;
 mod provider_turn;
 mod recovery;
 mod scheduler;
+mod selection;
 mod settlement;
 mod start;
 mod steer;
@@ -49,6 +50,7 @@ pub(super) struct Binding {
     queued_permissions:
         std::collections::VecDeque<gent_drivers::claude_control::ClaudePermissionRequest>,
     background_children: std::collections::BTreeSet<String>,
+    selection: crate::provider_run_state::live_selection::LiveSelection,
 }
 
 impl Binding {
@@ -76,6 +78,7 @@ pub(crate) struct ClaudePromptLifecycle<L, D, R> {
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
+    selection_requests: u64,
 }
 
 impl<L, D, R> ClaudePromptLifecycle<L, D, R>
@@ -112,6 +115,7 @@ where
             compaction_notices: std::collections::BTreeSet::new(),
             warm_capacity: 1,
             dispatches: 0,
+            selection_requests: 0,
         }
     }
 

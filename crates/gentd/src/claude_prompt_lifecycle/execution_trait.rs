@@ -64,6 +64,12 @@ pub(crate) trait ClaudePromptExecution: PublicProviderRunner {
         signal: ProcessTreeSignal,
     ) -> Result<(), PublicProviderRunError>;
     fn interrupt_claude_turn(&self, run_id: &str) -> Result<(), PublicProviderRunError>;
+    fn apply_claude_selection(
+        &self,
+        run_id: &str,
+        settlement_id: &str,
+        options: &gent_drivers::claude_turn_options::ClaudeTurnOptions,
+    ) -> Result<Vec<String>, PublicProviderRunError>;
     fn withdraw_claude_prompt(
         &self,
         run_id: &str,
@@ -189,6 +195,16 @@ where
     ) -> Result<(), PublicProviderRunError> {
         super::lock(&self.runner)
             .steer(run_id, message_id, prompt, content)
+            .map_err(super::map_error)
+    }
+    fn apply_claude_selection(
+        &self,
+        run_id: &str,
+        settlement_id: &str,
+        options: &gent_drivers::claude_turn_options::ClaudeTurnOptions,
+    ) -> Result<Vec<String>, PublicProviderRunError> {
+        super::lock(&self.runner)
+            .apply_selection(run_id, settlement_id, options)
             .map_err(super::map_error)
     }
     fn interrupt_claude_turn(&self, run_id: &str) -> Result<(), PublicProviderRunError> {

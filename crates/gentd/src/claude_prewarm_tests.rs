@@ -119,7 +119,7 @@ fn a_switch_from_claude_to_codex_reaps_the_warm_claude_process() {
 }
 
 #[test]
-fn a_claude_model_switch_warms_a_new_process_for_the_new_run_only() {
+fn a_claude_model_switch_rewarms_the_run_with_the_new_model() {
     let mut pool = Pool::new(4);
     let conversation = pool.conversation("a");
     let now = Instant::now();
@@ -134,7 +134,7 @@ fn a_claude_model_switch_warms_a_new_process_for_the_new_run_only() {
     pool.finish(run_id);
 
     let (starts, releases, _) = observed(&pool);
-    assert_eq!(starts, ["run-a", "run-a-child"]);
+    assert_eq!(starts, ["run-a", "run-a"]);
     assert_eq!(releases, ["run-a"]);
 }
 

@@ -134,7 +134,7 @@ pub(super) fn stop_task_frame(task_id: &str) -> Vec<u8> {
     )
 }
 
-fn control_frame(request_id: &str, request: serde_json::Value) -> Vec<u8> {
+pub(super) fn control_frame(request_id: &str, request: serde_json::Value) -> Vec<u8> {
     let mut frame = serde_json::json!({
         "type": "control_request",
         "request_id": request_id,

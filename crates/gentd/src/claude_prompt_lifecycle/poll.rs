@@ -109,6 +109,9 @@ where
                     self.message_cancelled(run_id, host_epoch, &message_id)?;
                     facts = facts.saturating_add(1);
                 }
+                ClaudeRunnerEffect::SelectionSettled { request_id, error } => {
+                    self.selection_settled(run_id, host_epoch, &request_id, error)?;
+                }
                 ClaudeRunnerEffect::SessionState { idle } => {
                     self.session_reported(run_id, host_epoch, idle)?;
                 }
