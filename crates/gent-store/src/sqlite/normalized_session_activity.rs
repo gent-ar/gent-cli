@@ -8,6 +8,7 @@ use super::{
 };
 
 pub(super) const DETACHED_OWNER: &str = "SELECT run_id, json_extract(payload, '$.turnId'), json_extract(payload, '$.activity.phase') = 'background', json_extract(payload, '$.activity.parentToolUseId') FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.activity.toolUseId') = ?2 ORDER BY cursor DESC LIMIT 1";
+pub(super) const ENDED_CHILD: &str = "SELECT json_extract(p.payload, '$.activity.cursor') FROM agent_chat_projection_events p INDEXED BY agent_chat_projection_events_by_activity_type WHERE p.conversation_id = ?1 AND p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'workPhase' AND json_extract(p.payload, '$.activity.runId') = ?2 AND json_extract(p.payload, '$.activity.kind') = 'subagent' AND json_extract(p.payload, '$.activity.workId') = ?3 AND json_extract(p.payload, '$.activity.phase') IN ('done', 'failed', 'interrupted') AND p.cursor > (SELECT COALESCE(MAX(s.cursor), 0) FROM agent_chat_projection_events s INDEXED BY agent_chat_projection_events_by_activity_type WHERE s.conversation_id = ?1 AND s.kind = 'activity' AND json_extract(s.payload, '$.activity.type') = 'subagentStarted' AND json_extract(s.payload, '$.activity.runId') = ?2 AND json_extract(s.payload, '$.activity.childId') = ?3) ORDER BY p.cursor DESC LIMIT 1";
 pub(super) const REPEATED_TOOL_PHASE: &str = "SELECT cursor, json_extract(payload, '$.activity') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.activity.toolUseId') = ?4 ORDER BY cursor DESC LIMIT 1";
 
 pub(super) fn append(
@@ -98,7 +99,7 @@ fn ended_child(
     };
     transaction
         .query_row(
-            "SELECT cursor FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'workPhase' AND json_extract(payload, '$.kind') = 'subagent' AND json_extract(payload, '$.workId') = ?3 AND json_extract(payload, '$.phase') IN ('done', 'failed', 'interrupted') AND cursor > (SELECT COALESCE(MAX(s.cursor), 0) FROM conversation_activity_facts s WHERE s.conversation_id = ?1 AND s.run_id = ?2 AND json_extract(s.payload, '$.type') = 'subagentStarted' AND json_extract(s.payload, '$.childId') = ?3) ORDER BY cursor DESC LIMIT 1",
+            ENDED_CHILD,
             rusqlite::params![scope.conversation_id, scope.run_id, work_id],
             |row| row.get::<_, u64>(0),
         )

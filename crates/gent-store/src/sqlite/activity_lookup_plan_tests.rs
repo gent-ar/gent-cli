@@ -44,6 +44,11 @@ fn recording_a_tool_phase_reads_only_that_tool_or_turn_instead_of_the_whole_conv
             1,
             "conversation_activity_facts_by_turn",
         ),
+        (
+            super::ENDED_CHILD,
+            3,
+            "agent_chat_projection_events_by_activity_type",
+        ),
     ] {
         let plan = plan(query, parameters);
         assert!(uses(&plan, index), "{query}: {plan:?}");
