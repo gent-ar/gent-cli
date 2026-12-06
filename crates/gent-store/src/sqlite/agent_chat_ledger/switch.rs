@@ -10,9 +10,7 @@ use serde_json::json;
 
 use super::super::SqliteLedger;
 use super::super::epoch::require_epoch;
-use super::super::queries::{
-    find_receipt, host_ingress, insert_receipt, receipt_matches_command, storage_error,
-};
+use super::super::queries::{host_ingress, insert_receipt, receipt_matches_command, storage_error};
 
 impl AgentChatSelectionLedger for SqliteLedger {
     fn switch_agent_chat_selection(
@@ -46,10 +44,8 @@ fn persist(
         }
         return Ok(result);
     }
-    if find_receipt(&transaction, &switch.idempotency_key)?.is_some() {
-        return Err(LedgerError::Invariant(
-            "agent chat switch idempotency key is owned by another command".into(),
-        ));
+    if let Some(replayed) = super::switch_in_place::replay(&transaction, switch, &command)? {
+        return Ok(replayed);
     }
     reject_receipt_collision(&transaction, switch)?;
     require_current_parent(&transaction, switch)?;
@@ -59,6 +55,12 @@ fn persist(
         &switch.conversation_id.0,
         switch.context_policy,
     )?;
+    if let Some(switched) =
+        super::switch_in_place::switch(&transaction, switch, &command, context_through_ordinal)?
+    {
+        transaction.commit().map_err(storage_error)?;
+        return Ok(switched);
+    }
     insert_run(&transaction, switch)?;
     super::switch_queue::carry_to_selected_run(&transaction, &switch.run_id.0)?;
     let receipt = Receipt {
@@ -213,7 +215,7 @@ fn require_current_parent(
         ))
 }
 
-fn context_boundary(
+pub(super) fn context_boundary(
     transaction: &Transaction<'_>,
     conversation_id: &str,
     policy: gent_types::ContextPolicy,

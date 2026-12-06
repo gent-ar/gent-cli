@@ -6,6 +6,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[path = "agent_chat_selection_update.rs"]
+mod selection_update;
+pub use selection_update::{
+    AgentChatSelectionApplication, AgentChatSelectionPending, AgentChatSelectionPendingReason,
+    AgentChatSelectionSettlement,
+};
+
 /// A public provider choice supported by the agent-chat surface.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -131,6 +138,8 @@ pub struct AgentChatConversationSummary {
     pub selection: AgentChatSelection,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub selection_applies_next_turn: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_pending: Option<crate::AgentChatSelectionPending>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_delivery: Option<AgentChatQueueDelivery>,
     #[serde(default)]

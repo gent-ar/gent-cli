@@ -771,7 +771,7 @@ async fn a_background_end_reported_during_a_later_run_is_filed_under_the_launchi
                 effort: AgentChatEffort::Low,
                 mode: AgentChatMode::Agent,
             },
-            context_policy: gent_types::ContextPolicy::Preserve,
+            context_policy: gent_types::ContextPolicy::Clear,
         })
         .unwrap();
     harness.claurst.0.lock().unwrap().end_during_next_turn = true;

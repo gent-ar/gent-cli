@@ -190,7 +190,7 @@ fn stale_parent_and_observer_switches_cannot_create_a_child() {
 }
 
 #[test]
-fn selection_changes_create_fresh_children_for_claude_preserve_and_claurst_clear() {
+fn a_claude_preserve_change_updates_the_run_in_place_and_a_claurst_clear_creates_a_fresh_child() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let (conversation_id, root_run_id) = conversation(ledger.clone());
     save(ledger.clone(), conversation_id.clone(), "before");
@@ -198,7 +198,7 @@ fn selection_changes_create_fresh_children_for_claude_preserve_and_claurst_clear
         ledger.clone(),
         AgentChatSelectionSwitchAuthority::Approved,
     );
-    let mut preserve = request(conversation_id.clone(), root_run_id);
+    let mut preserve = request(conversation_id.clone(), root_run_id.clone());
     preserve.request_id = AgentChatRequestId("claude-sonnet".into());
     preserve.receipt_id = ReceiptId("claude-sonnet-receipt".into());
     preserve.selection = AgentChatSelection {
@@ -209,8 +209,9 @@ fn selection_changes_create_fresh_children_for_claude_preserve_and_claurst_clear
     };
     let AgentChatSelectionSwitchResult::Switched(claude) = service.switch(&preserve).unwrap()
     else {
-        panic!("switch must create a child")
+        panic!("switch must be recorded")
     };
+    assert_eq!(claude.run_id, root_run_id);
     assert_eq!(
         AgentChatReadService::new(ledger.clone())
             .run_selection(&conversation_id.0, &claude.run_id.0)
@@ -220,11 +221,7 @@ fn selection_changes_create_fresh_children_for_claude_preserve_and_claurst_clear
     let context = AgentChatRunContextService::new(ledger.clone())
         .resolve(&conversation_id, &claude.run_id)
         .unwrap();
-    assert!(context.requires_fresh_provider_session());
-    assert_eq!(
-        (context.context_policy, context.context_through_ordinal),
-        (ContextPolicy::Preserve, 1)
-    );
+    assert!(!context.requires_fresh_provider_session());
 
     let mut clear = request(conversation_id.clone(), claude.run_id);
     clear.request_id = AgentChatRequestId("claurst-clear".into());

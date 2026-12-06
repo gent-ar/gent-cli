@@ -1063,7 +1063,7 @@ async fn pending_permission_of_a_running_turn_is_readable_after_a_mid_turn_switc
             .read_agent_chat_detail("conversation")
             .unwrap()
             .current_run_id,
-        "switched"
+        "run"
     );
     let reply = super::AgentChatPermissionPort::exchange(
         &port,

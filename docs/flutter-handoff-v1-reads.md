@@ -179,3 +179,24 @@ activity (its last projection fact, within seconds of its last transcript event)
 use it as the last-activity time of a conversation whose transcript it has not loaded. Every
 transcript event read (pages, windows, tails, follows, turn follows) carries `recordedAtUnixMs`;
 events recorded before Gentd stored that time carry null.
+
+## Selection changes while a turn runs
+
+`switchSelection` with the same provider and preserved context updates the current run in place:
+the reply's `runId` equals `parentRunId`, and the chip shows the new selection at once. With no
+turn running the change is in effect and only a summary delta follows. While a turn runs, the change
+appends `selectionUpdated{selection, previous, state, providerMessage?}` on that turn, and a later
+`selectionUpdated` settles it, with `state`: `applying` (the provider is taking it inside the
+running turn), `applied` (the provider confirmed it in that turn), `nextTurn`
+(it applies from the next turn; `providerMessage` says why when the provider refused it mid-turn)
+or `failed` (the provider refused it; `selection` is the restored previous selection, which the
+chip shows again, and `providerMessage` is the provider's text). The summary carries
+`selectionPending{reason, runningSelection}` while a change waits, with `reason` one of `applying`,
+`providerAppliesNextTurn`, `providerChange`, `contextClear`; show "applies next turn" for every
+reason but `applying`, and offer cancel as a `switchSelection` back to `runningSelection`.
+
+```json
+{"type":"selectionUpdated","conversationId":"c","runId":"r","turnId":"t","hostEpoch":1,"cursor":51,
+ "selection":{"provider":"claude","model":"sonnet","effort":"low","mode":"agent"},
+ "previous":{"provider":"claude","model":"haiku","effort":"low","mode":"agent"},"state":"applying"}
+```

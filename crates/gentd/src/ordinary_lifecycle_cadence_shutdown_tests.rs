@@ -47,6 +47,7 @@ impl AgentChatReadLedger for Ledger {
             updated_at_unix_ms: 0,
             selection: selection(),
             selection_applies_next_turn: false,
+            selection_pending: None,
             queue_delivery: None,
             containment: gent_types::Containment::Unsandboxed,
             live_turn: None,

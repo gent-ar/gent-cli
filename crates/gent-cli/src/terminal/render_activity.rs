@@ -212,7 +212,8 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
         | ConversationActivityFact::ConversationWaitSettled { .. }
         | ConversationActivityFact::ModelDownloadProgress { .. }
         | ConversationActivityFact::LinkedConversationState { .. }
-        | ConversationActivityFact::SideQuestionSettled { .. } => links::text(fact),
+        | ConversationActivityFact::SideQuestionSettled { .. }
+        | ConversationActivityFact::SelectionUpdated { .. } => links::text(fact),
     };
     Line::styled(format!("#{cursor}  {text}"), Style::default().fg(color))
 }

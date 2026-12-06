@@ -22,3 +22,19 @@ pub struct WorkspaceFileChange {
     pub added: u64,
     pub removed: u64,
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivityWorkKind {
+    Command,
+    Subagent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelDownloadPhase {
+    Downloading,
+    Verifying,
+    Ready,
+    Failed,
+}

@@ -63,14 +63,14 @@ fn switch(ledger: &SqliteLedger, key: &str) -> AgentChatSelectionSwitched {
 }
 
 #[test]
-fn a_selection_switch_appends_exactly_one_summary_event_naming_the_new_run() {
+fn a_selection_switch_appends_exactly_one_summary_event_naming_the_run_it_updated() {
     let ledger = ledger();
     assert!(summaries(&ledger, 0).is_empty());
     switch(&ledger, "switch");
     switch(&ledger, "switch");
     let appended = summaries(&ledger, 0);
     assert_eq!(appended.len(), 1);
-    assert_eq!(appended[0].1, serde_json::json!({"runId": "switched"}));
+    assert_eq!(appended[0].1, serde_json::json!({"runId": "run"}));
     assert!(summaries(&ledger, appended[0].0).is_empty());
 }
 

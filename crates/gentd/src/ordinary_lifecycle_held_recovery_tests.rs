@@ -239,7 +239,7 @@ fn a_switch_carries_a_held_prompt_to_the_new_selection_without_starving_others()
             parent_run_id: gent_types::AgentChatRunId(stale.run.clone()),
             run_id: gent_types::AgentChatRunId("new-selection".into()),
             selection: gent_types::AgentChatSelection {
-                provider: AgentChatProvider::Codex,
+                provider: AgentChatProvider::Claude,
                 model: "new-model".into(),
                 effort: gent_types::AgentChatEffort::Medium,
                 mode: gent_types::AgentChatMode::Agent,

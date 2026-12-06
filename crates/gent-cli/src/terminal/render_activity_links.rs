@@ -5,6 +5,12 @@ use super::clip;
 
 pub(super) fn text(fact: &ConversationActivityFact) -> (String, Color) {
     match fact {
+        ConversationActivityFact::SelectionUpdated {
+            selection, state, ..
+        } => (
+            format!("Selection · {} · {state:?}", selection.model),
+            Color::Cyan,
+        ),
         ConversationActivityFact::ConversationCreated {
             child_conversation_id,
             label,

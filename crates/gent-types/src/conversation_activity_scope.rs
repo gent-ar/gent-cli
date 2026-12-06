@@ -24,6 +24,7 @@ impl ConversationActivityFact {
             | Self::PromptCancelRequested { scope, .. }
             | Self::PromptSteerRequested { scope, .. }
             | Self::PromptSteerRejected { scope, .. }
+            | Self::SelectionUpdated { scope, .. }
             | Self::PromptSteered { scope, .. }
             | Self::PromptWithdrawn { scope, .. }
             | Self::InterruptRequested { scope }

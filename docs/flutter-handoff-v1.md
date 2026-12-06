@@ -68,7 +68,9 @@ takes queued prompts into it (Claude, Codex) and no Send now interrupt is pendin
 `nextTurn` otherwise (Claurst, no running turn, or a pending Send now). `turnStarted` carries no
 `queueDelivery`; Claude does not emit `turnStarted` for a turn that a prompt opens.
 
-A selection switch moves every prompt that has not started onto the new run. When no turn of the
+Selection changes while a turn runs are in `docs/flutter-handoff-v1-reads.md`.
+
+A provider change or a context clear records a new run. It moves every prompt that has not started onto it. When no turn of the
 conversation is running, the new provider's readiness decides each moved prompt again, as for a
 new prompt: one for a provider that is not installed gets `promptHeld{reason:"providerInstall"}`
 on the new run (a `send` prompt; the install card answers it) and runs on that provider once the

@@ -198,6 +198,15 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         ))
     }
 
+    fn settle_agent_chat_selection(
+        &self,
+        _: &gent_types::AgentChatSelectionSettlement,
+    ) -> Result<(), LedgerError> {
+        Err(LedgerError::Invariant(
+            "agent chat selection settlement is unavailable".into(),
+        ))
+    }
+
     fn return_steered_agent_chat_prompt(
         &self,
         _: &str,

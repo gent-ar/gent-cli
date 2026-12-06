@@ -84,8 +84,9 @@ pub use agent_chat::{
     AgentChatConversationDetail, AgentChatConversationSummary, AgentChatEffort, AgentChatMode,
     AgentChatProjectionEvent, AgentChatProjectionPage, AgentChatProjectionTail, AgentChatProvider,
     AgentChatQueueDelivery, AgentChatRun, AgentChatRunState, AgentChatSelection,
-    AgentChatSelectionError, NormalizedTranscriptAppend, NormalizedTranscriptEvent,
-    NormalizedTranscriptKind, NormalizedTranscriptPage,
+    AgentChatSelectionApplication, AgentChatSelectionError, AgentChatSelectionPending,
+    AgentChatSelectionPendingReason, AgentChatSelectionSettlement, NormalizedTranscriptAppend,
+    NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage,
 };
 pub use agent_chat_checkpoint::{
     AgentChatCheckpointCapture, AgentChatCheckpointRestore, AgentChatCheckpointRestored,

@@ -12,14 +12,10 @@ pub const CONVERSATION_ACTIVITY_SCHEMA_VERSION: u16 = 1;
 mod scope;
 #[path = "conversation_activity_turn.rs"]
 mod turn;
-pub use turn::{ContextClearCommand, TurnTerminalCause, WorkspaceFileChange};
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ActivityWorkKind {
-    Command,
-    Subagent,
-}
+pub use turn::{
+    ActivityWorkKind, ContextClearCommand, ModelDownloadPhase, TurnTerminalCause,
+    WorkspaceFileChange,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,15 +25,6 @@ pub struct ConversationActivityScope {
     pub turn_id: String,
     pub host_epoch: HostEpoch,
     pub cursor: u64,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ModelDownloadPhase {
-    Downloading,
-    Verifying,
-    Ready,
-    Failed,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -178,6 +165,15 @@ pub enum ConversationActivityFact {
         message_id: String,
         receipt_id: String,
         reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider_message: Option<String>,
+    },
+    SelectionUpdated {
+        #[serde(flatten)]
+        scope: ConversationActivityScope,
+        selection: AgentChatSelection,
+        previous: AgentChatSelection,
+        state: crate::AgentChatSelectionApplication,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider_message: Option<String>,
     },

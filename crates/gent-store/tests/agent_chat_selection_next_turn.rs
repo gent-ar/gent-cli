@@ -122,7 +122,6 @@ fn switch(
     next: &AgentChatSelection,
     context_policy: ContextPolicy,
 ) -> AgentChatRunId {
-    let run_id = AgentChatRunId("run-2".into());
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
             receipt_id: ReceiptId("switch-receipt".into()),
@@ -130,12 +129,12 @@ fn switch(
             host_epoch: EPOCH,
             conversation_id: conversation_id.clone(),
             parent_run_id: AgentChatRunId("run-1".into()),
-            run_id: run_id.clone(),
+            run_id: AgentChatRunId("run-2".into()),
             selection: next.clone(),
             context_policy,
         })
-        .unwrap();
-    run_id
+        .unwrap()
+        .run_id
 }
 
 fn running_turn(
@@ -163,33 +162,13 @@ fn applies_next_turn(ledger: &SqliteLedger, conversation_id: &AgentChatConversat
 }
 
 #[test]
-fn every_selection_change_mid_turn_is_accepted_and_starts_with_the_next_turn() {
-    let changes = [
-        selection(
-            AgentChatProvider::Codex,
-            "gpt-5.6-luna",
-            AgentChatEffort::Low,
-            AgentChatMode::Ask,
-        ),
-        selection(
-            AgentChatProvider::Claude,
-            "claude-haiku-4-5",
-            AgentChatEffort::Low,
-            AgentChatMode::Ask,
-        ),
-        selection(
-            AgentChatProvider::Claude,
-            "haiku",
-            AgentChatEffort::Medium,
-            AgentChatMode::Ask,
-        ),
-        selection(
-            AgentChatProvider::Claude,
-            "haiku",
-            AgentChatEffort::Low,
-            AgentChatMode::Plan,
-        ),
-    ];
+fn a_provider_change_mid_turn_is_accepted_and_starts_with_the_next_turn() {
+    let changes = [selection(
+        AgentChatProvider::Codex,
+        "gpt-5.6-luna",
+        AgentChatEffort::Low,
+        AgentChatMode::Ask,
+    )];
     for next in changes {
         let (ledger, conversation_id) = conversation();
         let running = running_turn(&ledger, &conversation_id);
@@ -204,6 +183,14 @@ fn every_selection_change_mid_turn_is_accepted_and_starts_with_the_next_turn() {
         let summary = ledger.read_agent_chat_summary(&conversation_id.0).unwrap();
         assert_eq!(summary.selection, next);
         assert!(summary.selection_applies_next_turn, "{next:?}");
+        assert_eq!(
+            summary.selection_pending,
+            Some(gent_types::AgentChatSelectionPending {
+                reason: gent_types::AgentChatSelectionPendingReason::ProviderChange,
+                running_selection: haiku(),
+            })
+        );
+        assert_ne!(child, running.run_id);
         let queued_after = save(
             &ledger,
             &conversation_id,

@@ -81,18 +81,40 @@ the clear-context path.
 - If the selected provider changes, the implementation run is a child with the
   same immutable rules. Context preservation is provider-neutral normalized
   history; a provider-native resume token is never copied across providers.
-- A generic selection switch has an explicit Preserve/Clear policy. Clear
-  atomically records ordinal zero and a fresh child with no session binding;
-  policy-changing retries are rejected. A switch is never rejected because a
-  turn is running: it records the child at once, the running turn finishes on
-  its parent, prompts not yet dispatched move to the child, and no child prompt
-  dispatches until every turn of an earlier run is terminal, so its context
-  includes that turn's reply. `AgentChatConversationSummary.selectionAppliesNextTurn`
-  is true while that earlier turn runs. A queued prompt joins the running turn
-  under that turn's selection (Claude, Codex) or waits for the next turn
-  (Claurst); Send now interrupts the running turn and runs the prompt next under
-  the current selection. Any undispatched prompt left on an earlier run, by a
-  released claim, a returned in-turn prompt or restart recovery, moves to the
+- A generic selection switch has an explicit Preserve/Clear policy. A Preserve
+  switch that keeps the provider updates the current run in place
+  (`runId == parentRunId`, `G:switch_in_place.rs`): the stored selection changes
+  at once, so permission gating follows the new mode on the next request. While
+  a turn runs, a `selectionUpdated` activity records `applying` (the provider
+  takes it inside the running turn) or `nextTurn`, and a later one settles it;
+  with no turn running the change is in effect and only the summary changes. Claude applies
+  model, effort, flag settings and permission mode on the live process through
+  `set_model`, `apply_flag_settings` and `set_permission_mode`; each success is
+  the applied fact, an error is `failed` with Claude's text and restores the
+  previous selection. A mode change also relaunches the session with `--resume`
+  at the next prompt, because the mode instruction and the OS sandbox access are
+  fixed at launch. Codex applies model and effort to the running turn through
+  the experimental `turn/settings/update` (`applied`, or `nextTurn` with Codex's
+  reason, such as `targetUnavailable`); every later `turn/start` carries the new
+  values, and a Codex mode change relaunches at the next prompt. Claurst applies
+  nothing mid-turn (`nextTurn`).
+- A provider change or a Clear records a child run at once: the running turn
+  finishes on its parent, prompts not yet dispatched move to the child, and no
+  child prompt dispatches until every turn of an earlier run is terminal, so its
+  context includes that turn's reply. Clear atomically records ordinal zero and
+  a fresh child with no session binding; policy-changing retries are rejected.
+  A switch is never rejected because a turn is running.
+- `AgentChatConversationSummary.selectionPending` is present while a selection
+  waits: `{reason, runningSelection}` with reason `applying`,
+  `providerAppliesNextTurn`, `providerChange` or `contextClear`.
+  `runningSelection` is what the running turn uses; switching back to it cancels
+  the pending change (for a provider change this records another child run that
+  keeps Gent history). `selectionAppliesNextTurn` is true exactly when a pending
+  reason other than `applying` is present. A queued prompt joins the running turn
+  (Claude, Codex) or waits for the next turn (Claurst); Send now interrupts the
+  running turn and runs the prompt next under the current selection. Any
+  undispatched prompt left on an earlier run, by a released claim, a returned
+  in-turn prompt or restart recovery, moves to the
   current run. The bounded context projector joins
   frozen prompt turns with final normalized assistant/tool/notice facts, but
   it remains uncomposed until a lifecycle authority consumes that artifact.

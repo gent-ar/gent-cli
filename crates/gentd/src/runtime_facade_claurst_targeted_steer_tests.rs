@@ -281,7 +281,7 @@ fn switch_mid_turn(h: &Harness) -> AgentChatRunId {
                 effort: AgentChatEffort::Medium,
                 mode: AgentChatMode::Ask,
             },
-            context_policy: gent_types::ContextPolicy::Preserve,
+            context_policy: gent_types::ContextPolicy::Clear,
         })
         .unwrap();
     let [AgentChatIntentFrame::Switched { run_id, .. }] = switched.as_slice() else {

@@ -194,6 +194,7 @@ fn detail() -> AgentChatConversationDetail {
             updated_at_unix_ms: 1,
             selection: selection.clone(),
             selection_applies_next_turn: false,
+            selection_pending: None,
             queue_delivery: None,
             containment: gent_types::Containment::Unsandboxed,
         },

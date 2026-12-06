@@ -52,6 +52,7 @@ pub fn with_activity_cursor(
         | ConversationActivityFact::PromptCancelRequested { scope, .. }
         | ConversationActivityFact::PromptSteerRequested { scope, .. }
         | ConversationActivityFact::PromptSteerRejected { scope, .. }
+        | ConversationActivityFact::SelectionUpdated { scope, .. }
         | ConversationActivityFact::PromptSteered { scope, .. }
         | ConversationActivityFact::PromptWithdrawn { scope, .. }
         | ConversationActivityFact::InterruptRequested { scope }

@@ -19,6 +19,7 @@ mod agent_chat_queue_activity;
 mod agent_chat_queue_commands;
 mod agent_chat_read_ledger;
 mod agent_chat_run_context_ledger;
+mod agent_chat_selection_pending;
 mod agent_chat_sessions;
 mod agent_chat_steer_interrupt;
 mod agent_chat_steer_target;

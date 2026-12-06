@@ -46,9 +46,18 @@ fn summary(
 ) -> Result<AgentChatConversationSummary, LedgerError> {
     let connection = ledger.lock()?;
     let open = super::liveness::turn_open("t");
-    let queue_delivery = connection.query_row(&format!("SELECT s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id], selection).optional().map_err(storage_error)?.map(|running| running.provider.queue_delivery());
-    let selection = connection.query_row("SELECT s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1", [conversation_id], selection).optional().map_err(storage_error)?.ok_or(LedgerError::Rejected(gent_types::AgentChatRejection::ConversationNotFound))?;
-    let selection_applies_next_turn = connection.query_row(&format!("SELECT EXISTS(SELECT 1 FROM runs earlier JOIN turns t ON t.run_id = earlier.run_id WHERE earlier.conversation_id = ?1 AND {open} AND earlier.run_id <> (SELECT current.run_id FROM runs current JOIN agent_chat_run_selections s ON s.run_id = current.run_id WHERE current.conversation_id = ?1 ORDER BY current.rowid DESC LIMIT 1))"), [conversation_id], |row| row.get(0)).map_err(storage_error)?;
+    let queue_delivery = connection.query_row(&format!("SELECT s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id], |row| selection_at(row, 0)).optional().map_err(storage_error)?.map(|running| running.provider.queue_delivery());
+    let (current_run_id, selection) = connection.query_row("SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1", [conversation_id], |row| Ok((row.get::<_, String>(0)?, selection_at(row, 1)?))).optional().map_err(storage_error)?.ok_or(LedgerError::Rejected(gent_types::AgentChatRejection::ConversationNotFound))?;
+    let earlier = connection.query_row(&format!("SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND r.run_id <> ?2 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id, current_run_id.as_str()], |row| Ok((row.get::<_, String>(0)?, selection_at(row, 1)?))).optional().map_err(storage_error)?;
+    let selection_pending = super::agent_chat_selection_pending::pending(
+        &connection,
+        conversation_id,
+        &current_run_id,
+        earlier,
+    )?;
+    let selection_applies_next_turn = selection_pending.as_ref().is_some_and(|pending| {
+        pending.reason != gent_types::AgentChatSelectionPendingReason::Applying
+    });
     let title = metadata(&connection, conversation_id, "title")?;
     let recap = metadata(&connection, conversation_id, "recap")?;
     let (workspace_id, workspace_path, updated_at_unix_ms, containment) = connection
@@ -71,6 +80,7 @@ fn summary(
         updated_at_unix_ms,
         selection,
         selection_applies_next_turn,
+        selection_pending,
         queue_delivery,
         containment: if containment.as_deref() == Some("sandboxed") {
             gent_types::Containment::Sandboxed
@@ -118,11 +128,10 @@ fn detail(
     })
 }
 
-fn selection(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentChatSelection> {
-    selection_at(row, 0)
-}
-
-fn selection_at(row: &rusqlite::Row<'_>, start: usize) -> rusqlite::Result<AgentChatSelection> {
+pub(super) fn selection_at(
+    row: &rusqlite::Row<'_>,
+    start: usize,
+) -> rusqlite::Result<AgentChatSelection> {
     Ok(AgentChatSelection {
         provider: provider(&row.get::<_, String>(start)?).map_err(to_sql_error)?,
         model: row.get(start + 1)?,
