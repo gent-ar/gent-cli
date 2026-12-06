@@ -7,13 +7,29 @@ use rusqlite::OptionalExtension;
 
 use super::super::super::queries::storage_error;
 
+const ABANDONED_REASON: &str = "Gentd restarted before this side question was answered.";
+
+pub(super) fn live_pending() -> String {
+    format!(
+        "q.status = 'pending' AND (SELECT r.host_epoch FROM receipts r WHERE r.idempotency_key = q.idempotency_key) = {}",
+        super::super::super::liveness::EPOCH
+    )
+}
+
+pub(super) fn record_select() -> String {
+    let live = live_pending();
+    format!(
+        "SELECT q.side_question_id, q.conversation_id, q.question, CASE WHEN q.status = 'pending' AND NOT ({live}) THEN 'failed' ELSE q.status END, q.answer, CASE WHEN q.status = 'pending' AND NOT ({live}) THEN 'providerUnavailable' ELSE q.failure_code END, CASE WHEN q.status = 'pending' AND NOT ({live}) THEN '{ABANDONED_REASON}' ELSE q.failure_reason END, q.created_at_unix_ms FROM agent_chat_side_questions q"
+    )
+}
+
 pub(super) fn find(
     connection: &rusqlite::Connection,
     side_question_id: &str,
 ) -> Result<Option<AgentChatSideQuestionRecord>, LedgerError> {
     connection
         .query_row(
-            "SELECT side_question_id, conversation_id, question, status, answer, failure_code, failure_reason, created_at_unix_ms FROM agent_chat_side_questions WHERE side_question_id = ?1",
+            &format!("{} WHERE q.side_question_id = ?1", record_select()),
             [side_question_id],
             row_to_record,
         )

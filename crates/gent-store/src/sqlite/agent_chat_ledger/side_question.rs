@@ -21,7 +21,7 @@ mod records;
 mod settled;
 use ask::persist_ask;
 use cancel::{persist_cancel, persist_completion};
-use records::{find, row_to_record};
+use records::{find, record_select, row_to_record};
 
 impl AgentChatSideQuestionLedger for SqliteLedger {
     fn ask_agent_chat_side_question(
@@ -61,9 +61,10 @@ impl AgentChatSideQuestionLedger for SqliteLedger {
     ) -> Result<Vec<AgentChatSideQuestionRecord>, LedgerError> {
         let connection = self.lock()?;
         let mut statement = connection
-            .prepare(
-                "SELECT side_question_id, conversation_id, question, status, answer, failure_code, failure_reason, created_at_unix_ms FROM agent_chat_side_questions WHERE conversation_id = ?1 ORDER BY created_at_unix_ms DESC, side_question_id DESC",
-            )
+            .prepare(&format!(
+                "{} WHERE q.conversation_id = ?1 ORDER BY q.created_at_unix_ms DESC, q.side_question_id DESC",
+                record_select()
+            ))
             .map_err(storage_error)?;
         statement
             .query_map([&conversation_id.0], row_to_record)

@@ -117,7 +117,10 @@ fn enforce_live_bounds(
 ) -> Result<(), LedgerError> {
     let per_conversation: u32 = transaction
         .query_row(
-            "SELECT COUNT(*) FROM agent_chat_side_questions WHERE conversation_id = ?1 AND status = 'pending'",
+            &format!(
+                "SELECT COUNT(*) FROM agent_chat_side_questions q WHERE q.conversation_id = ?1 AND {}",
+                super::records::live_pending()
+            ),
             [conversation_id],
             |row| row.get(0),
         )
@@ -129,7 +132,10 @@ fn enforce_live_bounds(
     }
     let total: u32 = transaction
         .query_row(
-            "SELECT COUNT(*) FROM agent_chat_side_questions WHERE status = 'pending'",
+            &format!(
+                "SELECT COUNT(*) FROM agent_chat_side_questions q WHERE {}",
+                super::records::live_pending()
+            ),
             [],
             |row| row.get(0),
         )

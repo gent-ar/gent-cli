@@ -72,7 +72,14 @@ impl AutomationLedger for SqliteLedger {
         &self,
         id: &AutomationRunId,
     ) -> Result<Option<AutomationRun>, LedgerError> {
-        self.lock()?.query_row("SELECT run_id, automation_id, conversation_id, parent_run_id, started_at, ended_at, status, summary, error, condition_result FROM automation_runs WHERE run_id = ?1", [&id.0], decode_run).optional().map_err(storage_error)
+        self.lock()?
+            .query_row(
+                &format!("{} WHERE r.run_id = ?1", run_select()),
+                [&id.0],
+                decode_run,
+            )
+            .optional()
+            .map_err(storage_error)
     }
 
     fn list_automation_runs(
@@ -82,7 +89,12 @@ impl AutomationLedger for SqliteLedger {
     ) -> Result<Vec<AutomationRun>, LedgerError> {
         let limit = i64::from(limit.clamp(1, 100));
         let connection = self.lock()?;
-        let mut statement = connection.prepare("SELECT run_id, automation_id, conversation_id, parent_run_id, started_at, ended_at, status, summary, error, condition_result FROM automation_runs WHERE automation_id = ?1 ORDER BY started_at DESC LIMIT ?2").map_err(storage_error)?;
+        let mut statement = connection
+            .prepare(&format!(
+                "{} WHERE r.automation_id = ?1 ORDER BY r.started_at DESC LIMIT ?2",
+                run_select()
+            ))
+            .map_err(storage_error)?;
         statement
             .query_map(params![id.0, limit], decode_run)
             .map_err(storage_error)?
@@ -108,6 +120,13 @@ impl SqliteLedger {
             });
         Ok(definition)
     }
+}
+
+fn run_select() -> String {
+    format!(
+        "SELECT r.run_id, r.automation_id, r.conversation_id, r.parent_run_id, r.started_at, r.ended_at, CASE WHEN r.status = 'running' THEN coalesce((SELECT CASE {} WHEN 'completed' THEN 'success' WHEN 'failed' THEN 'error' WHEN 'cancelled' THEN 'cancelled' WHEN 'interrupted' THEN 'cancelled' ELSE 'running' END FROM turns t WHERE t.conversation_id = r.conversation_id ORDER BY t.rowid LIMIT 1), 'running') ELSE r.status END, r.summary, r.error, r.condition_result FROM automation_runs r",
+        super::liveness::turn_phase("t")
+    )
 }
 
 fn decode_definition(row: &rusqlite::Row<'_>) -> rusqlite::Result<AutomationDefinition> {
