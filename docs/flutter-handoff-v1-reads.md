@@ -116,19 +116,65 @@ on demand.
   `0` with `nextOffset` to rebuild it byte for byte, or read the last `omittedBytes..totalBytes`
   window first. `toolOutputLimitInvalid` rejects a zero or oversized limit.
 
-## Work a previous Gentd left open, and conversation times
+## Live state on every read, and conversation times
 
-Startup recovery closes every piece of work an earlier host epoch left open, once, with ordinary
-immutable facts, so a restore from pages or a window sees it closed and a client needs no
-settle-on-restore rule. A command whose latest phase in the conversation is `background` gets
-`failed` with a `gentdRestarted` notice. Then, per turn, a tool whose latest `toolActivity` in
-that turn is `started`, `waitingPermission` or `background` gets `toolActivity` `interrupted`
-in that turn, and a `subagentStarted` child without an end gets
-`workPhase{kind: subagent, phase: interrupted}`. A turn the provider opened itself (no prompt)
-that is still open gets `terminal{phase: failed}` with the `gentdRestarted` notice. Work recorded
-in the current epoch is never touched, and reads never write.
+Gentd writes nothing at startup except its new epoch, and nothing is ever settled on restart. A
+turn, tool, child, command or decision an earlier Gentd left open is ended when it is read: the
+facts stay as they were written, and every reply that hands a client a range of facts says what is
+live now and how each item in that range ended. Clients take this as given and never infer
+liveness from facts.
 
-Recovery never moves `summary.updatedAtUnixMs`. It is the time of the conversation's last
+`conversationSnapshot.snapshot.liveness`, `conversationWindow.liveness`:
+
+```
+{"ownerEpoch": 7,
+ "liveTurn": {"runId", "turnId", "state": "running|waitingPermission|waitingQuestion|compacting"} | null,
+ "liveWork": [{"kind": "tool|child|command", "runId", "turnId": string|null, "workId"}],
+ "ended": [<endedItem>]}
+```
+
+- `ownerEpoch` is the epoch of the Gentd that answered. Send it as `followConversation.ownerEpoch`.
+- `liveTurn` is the conversation's open turn in this epoch, or null. Only it may show a running
+  indicator; a turn the reply does not name is not running.
+- `liveWork` is every tool, subagent and command of the whole conversation still running in this
+  epoch, whatever range the reply covers.
+- `ended` covers the items opened in the reply's range: the snapshot's tail facts, or a window's
+  `carried` facts plus the facts from `fromCursor` through `throughCursor` (the head when absent).
+  An item is listed when it ended only by derivation (its Gentd died), or when its ending fact lies
+  after the range (filed under a later turn, or a turnless `childTerminal`/`commandTerminal`), so
+  a page shows it ended without loading later pages. An item that ended inside the range is not
+  listed; its fact is in the range.
+
+`endedItem` is tagged by `kind`; `endCursor` is the projection cursor of the ending fact, or null
+when the end is derived:
+
+| `kind` | fields | derived end |
+|---|---|---|
+| `turn` | `runId, turnId, phase, cause, notice, endCursor` | `phase: interrupted`, `cause: gentdRestarted`, `notice` |
+| `tool` | `runId, turnId, toolUseId, phase, notice, endCursor` | `phase: failed`; a `background` command also carries `notice` |
+| `child` | `runId, turnId?, childId, phase, endCursor` | `phase: interrupted` |
+| `command` | `runId, turnId?, commandId, phase, endCursor` | `phase: interrupted` |
+| `decision` | `runId, turnId, decisionId, outcome, endCursor` | `outcome: cancelled` |
+| `steer` | `runId, turnId, messageId, receiptId, outcome: requeued\|rejected, reason` | a `requeued` prompt runs as its own next turn; `rejected` carries `reason: deliveryUnprovable` and the prompt is never sent again |
+| `linkedConversation` | `childConversationId, phase` | the linked chat's derived turn phase |
+
+`notice` is `{"failureCode": "gentdRestarted", "text"}`. Show `text` as the turn notice: "Gentd
+restarted while this turn was running. Send the prompt again to continue." for a turn and "Gentd
+restarted, which stopped a background command this turn had started." for a background command.
+Turn terminals and live reads also type such a turn `terminal{phase: interrupted, cause:
+gentdRestarted}`; `gentdRestarted` is a new `TurnTerminalCause`.
+
+`conversationWindowRequest{…, throughCursor?:{value}}` bounds a window used to page older history:
+`ended` then covers `fromCursor..throughCursor`, and items that end later are listed with their
+`endCursor`. Conversation summaries (`summary` deltas, `conversations` and detail reads) carry
+`liveTurn` with the same shape, so a list shows live state without loading the conversation.
+
+A side question a dead Gentd left pending reads `failed` with `failureCode: providerUnavailable`
+and no longer counts against the live-question limits. An automation run recorded `running`
+reads the status of its conversation's first turn (`success`, `error`, `cancelled`), so a run
+whose Gentd died never reads `running` again.
+
+A restart never moves `summary.updatedAtUnixMs`. It is the time of the conversation's last
 activity (its last projection fact, within seconds of its last transcript event), so a list can
 use it as the last-activity time of a conversation whose transcript it has not loaded. Every
 transcript event read (pages, windows, tails, follows, turn follows) carries `recordedAtUnixMs`;

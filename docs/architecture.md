@@ -36,6 +36,13 @@ the same upgrade transaction. Every open also creates any missing status index, 
 activity lookups by turn, by tool and by prompt message that recording a tool phase and admitting
 a prompt read, so a long conversation never rescans all of its activity.
 
+Startup writes only the epoch fence: `host_state.epoch` and `epoch_floor`, the last event cursor
+of the previous epoch. Nothing is settled on restart. `gent-store` `liveness.rs` owns the rule
+every reader and every dispatch step applies: work of an earlier epoch reads ended, an unlaunched
+claim reads pending, and a launch that may have reached the provider reads unprovable and is never
+sent again. Restore and window replies report the result as `liveness`, so startup and status
+reads cost the same however long the history is.
+
 The store's single shared connection guard bumps a commit watch whenever a write changed rows,
 and every follower wakes on it instead of polling. Conversation status is read from `turns.phase`
 and the pending-permission row (`gent-store` `run_live_status.rs`), and every turn, including one

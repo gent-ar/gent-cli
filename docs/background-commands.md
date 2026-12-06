@@ -41,8 +41,9 @@ provider sends it, and its end settles the sub-agent then.
 
 Every background command gets an end, whatever stops it. The store owns one rule
 (`gent-store` `background_tools`): a toolUseId whose latest `toolActivity` phase is `background` is
-open. Startup recovery ends every open one recorded by an earlier host epoch as `failed`, with a
-`gentdRestarted` notice on its turn, for every provider. A Gent local runtime that is stopped or
+open. One recorded before the current epoch's floor reads ended as `failed`, with the
+`gentdRestarted` notice, in every read's `liveness.ended` (nothing is written at startup), for
+every provider. A Gent local runtime that is stopped or
 replaced (a failed or interrupted turn, a drain failure, a relaunch for a new selection) ends its
 conversation's open ones at release: `interrupted` when a Stop caused it, otherwise `failed`. A
 Claude or Codex process ends its run's open ones the same way: `interrupted` when Gentd releases it

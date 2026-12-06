@@ -32,6 +32,12 @@ changes nothing. There is no `resyncRequired` projection delta and no `projectio
 error: a follow that cannot read the ledger itself ends with
 `{"type":"error","body":{"code":"projectionFollowFailed",…}}`.
 
+Send `followConversation{…, ownerEpoch}` with the `liveness.ownerEpoch` of the restore or window
+the follow continues. When the Gentd serving the follow has a different epoch (it restarted since
+that read), the follow ends at once, or as soon as the restart is seen, with
+`{"type":"error","body":{"code":"projectionOwnerRestarted",…}}`, even when no cursor moved:
+restore from pages, then follow again. Without `ownerEpoch` the follow pins the epoch it started in.
+
 Follows (`followConversation`, turn follow, subscriptions) are driven by ledger commits: Gentd
 wakes every follower when a write to its ledger connection commits, so a delta reaches the
 client as soon as the fact is durable, with no polling interval.
