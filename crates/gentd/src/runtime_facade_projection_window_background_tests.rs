@@ -58,6 +58,7 @@ async fn window(
             request_id: format!("window-{boundary}"),
             conversation_id: conversation.0.clone(),
             from_cursor: ProjectionCursor { value: boundary },
+            through_cursor: None,
         },
     )
     .await

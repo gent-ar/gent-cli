@@ -5,7 +5,7 @@ use super::super::queries::storage_error;
 
 pub(super) fn carry_undispatched_prompts(transaction: &Transaction<'_>) -> Result<(), LedgerError> {
     let stranded = transaction
-        .prepare("SELECT m.message_id, m.turn_id, (SELECT latest.run_id FROM runs latest JOIN agent_chat_run_selections selected ON selected.run_id = latest.run_id WHERE latest.conversation_id = m.conversation_id ORDER BY latest.rowid DESC LIMIT 1) AS current_run_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id WHERE d.state IN ('pending', 'awaiting_readiness') AND m.run_id <> current_run_id ORDER BY d.created_rowid")
+        .prepare(&format!("SELECT m.message_id, m.turn_id, (SELECT latest.run_id FROM runs latest JOIN agent_chat_run_selections selected ON selected.run_id = latest.run_id WHERE latest.conversation_id = m.conversation_id ORDER BY latest.rowid DESC LIMIT 1) AS current_run_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id WHERE d.state IN ('pending', 'awaiting_readiness', 'claimed') AND {} IN ('pending', 'awaiting_readiness') AND m.run_id <> current_run_id ORDER BY d.created_rowid", super::super::liveness::dispatch_state("d")))
         .map_err(storage_error)?
         .query_map([], |row| {
             Ok((

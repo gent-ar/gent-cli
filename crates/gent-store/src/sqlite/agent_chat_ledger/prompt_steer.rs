@@ -28,19 +28,32 @@ pub(super) fn claim_for_turn(
     if steered(&transaction, turn_id)? {
         return Ok(None);
     }
-    let oldest = transaction
-        .query_row(
-            "SELECT d.message_id, d.state FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id WHERE m.conversation_id = (SELECT conversation_id FROM runs WHERE run_id = ?1) AND d.state IN ('awaiting_readiness', 'provisioning', 'pending') AND NOT EXISTS (SELECT 1 FROM agent_chat_steer_targets s WHERE s.message_id = d.message_id AND s.state = 'rejected') ORDER BY d.created_rowid LIMIT 1",
-            [&run_id.0],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(storage_error)?;
-    let Some((message_id, state)) = oldest else {
-        return Ok(None);
+    let oldest = format!(
+        "SELECT d.message_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id WHERE m.conversation_id = (SELECT conversation_id FROM runs WHERE run_id = ?1) AND d.state IN ('awaiting_readiness', 'provisioning', 'pending', 'claimed') AND {} IN ('awaiting_readiness', 'provisioning', 'pending') AND NOT EXISTS (SELECT 1 FROM agent_chat_steer_targets s WHERE s.message_id = d.message_id AND s.state = 'rejected') ORDER BY d.created_rowid LIMIT 1",
+        super::super::super::liveness::dispatch_state("d")
+    );
+    let (message_id, state) = loop {
+        let Some(message_id) = transaction
+            .query_row(&oldest, [&run_id.0], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(storage_error)?
+        else {
+            transaction.commit().map_err(storage_error)?;
+            return Ok(None);
+        };
+        super::super::super::agent_chat_steer_target::settle_stale(
+            &transaction,
+            &message_id,
+            host_epoch,
+        )?;
+        let state = super::helpers::dispatch_state(&transaction, &message_id)?;
+        if state != "settled" {
+            break (message_id, state);
+        }
     };
     let mut prompt = saved(&transaction, &message_id)?;
     if state != "pending" || prompt.disposition != AgentChatPromptDisposition::Queue {
+        transaction.commit().map_err(storage_error)?;
         return Ok(None);
     }
     if prompt.message.run_id != run_id.0 {

@@ -104,6 +104,7 @@ async fn a_follower_matches_the_settled_fact_to_the_receipt_it_asked_with() {
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: 0 },
             bounded_through: None,
+            owner_epoch: None,
         },
     )
     .await

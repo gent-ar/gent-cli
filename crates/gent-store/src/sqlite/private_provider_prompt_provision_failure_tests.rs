@@ -241,5 +241,5 @@ fn dispatch_state(ledger: &SqliteLedger, message_id: &str) -> String {
         .unwrap()
 }
 
-#[path = "private_provider_prompt_provision_install_recovery_tests.rs"]
-mod install_recovery_tests;
+#[path = "private_provider_prompt_provision_install_crash_tests.rs"]
+mod install_crash_tests;

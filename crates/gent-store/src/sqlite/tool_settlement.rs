@@ -29,24 +29,6 @@ pub(super) fn settle_unfinished_turn(
     )
 }
 
-pub(super) fn settle_before_epoch(
-    transaction: &Transaction<'_>,
-    host_epoch: HostEpoch,
-) -> Result<(), LedgerError> {
-    let swept = super::restart_sweep::since(transaction)?;
-    let (tools, children) =
-        super::restart_sweep::open_activity(transaction, swept.projection_cursor, host_epoch)?;
-    settle(
-        transaction,
-        [tools, children],
-        ToolPhase::Interrupted,
-        host_epoch,
-        Placement::OutsideTurnWindow,
-    )?;
-    super::lifecycle_work_recovery::end_before_epoch(transaction, host_epoch, swept.event_cursor)?;
-    super::restart_sweep::mark(transaction, host_epoch)
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Placement {
     InTurn,

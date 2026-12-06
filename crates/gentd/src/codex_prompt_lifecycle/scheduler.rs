@@ -48,10 +48,6 @@ where
     D: super::CodexPromptExecution + Clone,
     R: PublicProviderResolver,
 {
-    pub(crate) fn recover(&self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
-        self.runtime.recover_prompts(host_epoch)
-    }
-
     #[must_use]
     pub(crate) fn active_len(&self) -> usize {
         self.active.len() + self.warm.len()

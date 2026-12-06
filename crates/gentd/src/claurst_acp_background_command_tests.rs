@@ -682,50 +682,33 @@ async fn a_runtime_release_ends_background_commands_and_until_then_they_are_live
 }
 
 #[tokio::test]
-async fn a_gentd_restart_fails_background_commands_of_earlier_epochs_with_a_typed_notice() {
-    use gent_ports::{AgentChatPromptDispatchLedger, AgentChatReadLedger, Ledger};
+async fn a_gentd_restart_reads_background_commands_of_earlier_epochs_failed_with_a_typed_notice() {
+    use gent_ports::Ledger;
     let mut harness = harness().await;
     let (launch, _) = harness.turn("launch", "ping in the background").await;
-    harness
-        .ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(1))
-        .unwrap();
-    assert_eq!(
-        harness.ping_phases(),
-        phases(&launch, &["started", "started", "background"])
-    );
+    let started = phases(&launch, &["started", "started", "background"]);
+    assert_eq!(harness.ping_phases(), started);
 
     harness.ledger.close_ingress(HostEpoch(1)).unwrap();
     harness.ledger.fence_and_open(HostEpoch(1)).unwrap();
-    harness
-        .ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
 
-    assert_eq!(
-        harness.ping_phases(),
-        phases(&launch, &["started", "started", "background", "failed"])
-    );
-    let notices = harness
+    assert_eq!(harness.ping_phases(), started);
+    let liveness = harness
         .ledger
-        .read_agent_chat_transcript(&harness.conversation.0, None, 50)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter(|event| {
-            event.kind == gent_types::NormalizedTranscriptKind::Notice
-                && event.turn_id == launch.message.turn_id
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(
-        notices[0].failure_code,
-        Some(gent_types::AgentChatFailureCode::GentdRestarted)
-    );
-    assert_eq!(
-        notices[0].text,
-        "Gentd restarted, which stopped a background command this turn had started."
-    );
+        .projection_liveness(&harness.conversation.0, 1, i64::MAX.unsigned_abs(), &[])
+        .unwrap();
+    assert!(liveness.live_work.is_empty());
+    assert!(liveness.ended.iter().any(|item| matches!(
+        item,
+        gent_types::EndedItem::Tool {
+            turn_id,
+            phase: gent_types::ToolPhase::Failed,
+            notice: Some(gent_types::EndNotice { failure_code: gent_types::AgentChatFailureCode::GentdRestarted, text }),
+            end_cursor: None,
+            ..
+        } if *turn_id == launch.message.turn_id
+            && text == gent_types::GENTD_RESTARTED_COMMAND_NOTICE
+    )));
 }
 
 #[tokio::test]

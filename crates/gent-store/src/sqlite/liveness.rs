@@ -1,5 +1,5 @@
 use gent_ports::LedgerError;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::queries::storage_error;
 
@@ -28,6 +28,24 @@ pub(super) fn turn_phase(turn: &str) -> String {
         "CASE WHEN {turn}.phase IN {TERMINAL} OR {} THEN {turn}.phase ELSE 'interrupted' END",
         turn_open(turn)
     )
+}
+
+pub(super) fn interrupted_by_restart(
+    connection: &Connection,
+    turn_id: &str,
+) -> Result<bool, LedgerError> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT NOT {} FROM turns t WHERE t.turn_id = ?1 AND t.phase NOT IN {TERMINAL}",
+                turn_open("t")
+            ),
+            [turn_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()
+        .map(|stale| stale.unwrap_or(false))
+        .map_err(storage_error)
 }
 
 pub(super) fn dispatch_state(dispatch: &str) -> String {

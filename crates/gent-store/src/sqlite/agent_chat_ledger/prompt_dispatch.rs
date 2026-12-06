@@ -242,12 +242,6 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
     ) -> Result<bool, LedgerError> {
         terminal::interrupt_unstarted(self, run_id, turn_id, host_epoch)
     }
-    fn recover_agent_chat_prompt_dispatches(
-        &self,
-        host_epoch: HostEpoch,
-    ) -> Result<(), LedgerError> {
-        prompt_dispatch_recovery::recover(self, host_epoch)
-    }
 }
 
 #[path = "prompt_dispatch_claim.rs"]
@@ -261,8 +255,6 @@ pub(crate) use helpers::saved as saved_prompt;
 mod awaiting;
 #[path = "prompt_dispatch_failure_notice.rs"]
 mod failure_notice;
-#[path = "prompt_dispatch_recovery.rs"]
-mod prompt_dispatch_recovery;
 #[path = "prompt_steer.rs"]
 mod steer;
 #[path = "prompt_dispatch_terminal.rs"]

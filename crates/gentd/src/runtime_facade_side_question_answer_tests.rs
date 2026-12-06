@@ -103,6 +103,7 @@ async fn settled_side_question(
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: 0 },
             bounded_through: None,
+            owner_epoch: None,
         },
     )
     .await

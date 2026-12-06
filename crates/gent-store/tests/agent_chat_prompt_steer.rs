@@ -458,9 +458,6 @@ fn a_joined_prompt_written_before_a_crash_is_never_replayed_by_the_successor() {
 
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
 
     assert!(
         ledger
@@ -474,7 +471,7 @@ fn a_joined_prompt_written_before_a_crash_is_never_replayed_by_the_successor() {
             .unwrap()
             .unwrap()
             .phase,
-        DurableTurnPhase::Failed
+        DurableTurnPhase::Interrupted
     );
 }
 

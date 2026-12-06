@@ -74,10 +74,6 @@ impl AgentChatPromptDispatchLedger for Ledger {
     ) -> Result<(), LedgerError> {
         unreachable!("observer test must not settle")
     }
-
-    fn recover_agent_chat_prompt_dispatches(&self, _: HostEpoch) -> Result<(), LedgerError> {
-        unreachable!("observer test must not recover")
-    }
 }
 
 #[test]

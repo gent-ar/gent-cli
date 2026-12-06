@@ -20,6 +20,18 @@ pub(super) fn stop(
 ) -> Result<Receipt, LedgerError> {
     let conflict = LedgerError::Invariant("interrupt receipt is bound to another command".into());
     receipted(ledger, command, conflict, |transaction| {
+        let written = messages(
+            transaction,
+            "SELECT s.message_id, 0 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.conversation_id = ?1 AND s.state = 'claimed'",
+            &conversation_id.0,
+        )?;
+        for (message_id, _) in &written {
+            super::agent_chat_steer_target::settle_stale(
+                transaction,
+                message_id,
+                command.host_epoch,
+            )?;
+        }
         let held = messages(
             transaction,
             &format!(
@@ -31,12 +43,12 @@ pub(super) fn stop(
         for (message_id, continuation) in held {
             retire(transaction, &message_id, command.host_epoch, continuation)?;
         }
-        let written = messages(
-            transaction,
-            "SELECT s.message_id, 0 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.conversation_id = ?1 AND s.state = 'claimed'",
-            &conversation_id.0,
-        )?;
         for (message_id, _) in written {
+            if super::agent_chat_steer_target::target(transaction, &message_id)?
+                .is_none_or(|(_, _, _, state)| state != "claimed")
+            {
+                continue;
+            }
             mark(
                 transaction,
                 OnReturn::Withdraw,
@@ -147,7 +159,7 @@ pub(super) fn canceled_written(
     run_id: &str,
 ) -> Result<Vec<String>, LedgerError> {
     let mut statement = connection
-        .prepare_cached("SELECT t.message_id FROM agent_chat_steer_targets t WHERE t.run_id = ?1 AND t.state = 'claimed' AND EXISTS(SELECT 1 FROM receipts r WHERE r.idempotency_key = ?2 || t.message_id)")
+        .prepare_cached("SELECT t.message_id FROM agent_chat_steer_targets t JOIN agent_chat_prompt_dispatches d ON d.message_id = t.message_id WHERE t.run_id = ?1 AND t.state = 'claimed' AND d.host_epoch = (SELECT epoch FROM host_state WHERE singleton = 1) AND EXISTS(SELECT 1 FROM receipts r WHERE r.idempotency_key = ?2 || t.message_id)")
         .map_err(storage_error)?;
     statement
         .query_map(params![run_id, CANCEL_ON_RETURN_KEY_PREFIX], |row| {

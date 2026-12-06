@@ -52,6 +52,7 @@ mod orchestration_tests;
 mod paths;
 mod permission_control;
 mod policies;
+mod projection_liveness;
 mod projection_window;
 mod prompt_templates;
 mod provider_auth;
@@ -211,6 +212,10 @@ pub use permission_control::*;
 pub use policies::{
     Containment, PermissionCategory, PermissionDenialReason, PermissionMode, PermissionRequest,
     PolicyRecord, PolicyScope, SandboxEnforcement,
+};
+pub use projection_liveness::{
+    EndNotice, EndedItem, GENTD_RESTARTED_COMMAND_NOTICE, GENTD_RESTARTED_TURN_NOTICE, LiveTurn,
+    LiveTurnState, LiveWork, LiveWorkKind, ProjectionLiveness, SteerEndOutcome,
 };
 pub use projection_window::{
     ConversationTurnCursor, ConversationTurnCursorPage, MAX_PROJECTION_WINDOW_BYTES,

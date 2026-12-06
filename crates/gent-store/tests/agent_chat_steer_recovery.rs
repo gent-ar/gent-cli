@@ -7,7 +7,7 @@ use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
     AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatProvider,
     AgentChatRequestId, AgentChatRunId, AgentChatSelection, DurableTurnPhase, HostEpoch, ReceiptId,
-    TurnTerminalCause, WorkspaceRecord,
+    WorkspaceRecord,
 };
 
 const DAEMON: &str = "daemon-a";
@@ -108,9 +108,6 @@ fn steer(
 fn restart(ledger: &SqliteLedger) {
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
 }
 
 #[test]
@@ -140,7 +137,7 @@ fn a_send_now_accepted_but_never_written_is_delivered_exactly_once_after_a_resta
 }
 
 #[test]
-fn a_possibly_delivered_joined_prompt_fails_with_a_typed_unprovable_delivery_cause() {
+fn a_possibly_delivered_joined_prompt_reads_interrupted_without_a_written_terminal() {
     let (ledger, conversation_id) = ledger();
     let send = active(&ledger, &conversation_id);
     let queued = prompt(
@@ -168,13 +165,10 @@ fn a_possibly_delivered_joined_prompt_fails_with_a_typed_unprovable_delivery_cau
             .unwrap()
             .unwrap()
             .phase,
-        DurableTurnPhase::Failed
+        DurableTurnPhase::Interrupted
     );
-    assert_eq!(
-        terminal_cause(&ledger, &queued),
-        RecordedTerminal::Caused(TurnTerminalCause::DeliveryUnprovable)
-    );
-    assert_eq!(terminal_cause(&ledger, &send), RecordedTerminal::Untyped);
+    assert_eq!(terminal_cause(&ledger, &queued), RecordedTerminal::Absent);
+    assert_eq!(terminal_cause(&ledger, &send), RecordedTerminal::Absent);
 }
 
 #[path = "support/terminal_cause.rs"]

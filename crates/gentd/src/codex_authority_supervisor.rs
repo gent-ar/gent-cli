@@ -155,7 +155,6 @@ where
     pub(crate) fn wake(&mut self) -> Result<PrivateCodexWake, RuntimeError> {
         match self.state {
             PrivateCodexSupervisorState::AwaitingRecovery => {
-                self.host.recover()?;
                 self.state = PrivateCodexSupervisorState::Running;
             }
             PrivateCodexSupervisorState::Stopped => return Ok(PrivateCodexWake::Stopped),

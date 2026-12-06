@@ -32,6 +32,8 @@ pub(super) fn close_ingress(
     })
 }
 
+pub(super) const FENCE: &str = "UPDATE host_state SET epoch = ?1, ingress = 'open', epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events) WHERE singleton = 1";
+
 pub(super) fn fence_and_open(
     ledger: &SqliteLedger,
     epoch: HostEpoch,
@@ -52,10 +54,7 @@ pub(super) fn fence_and_open(
             .ok_or_else(|| LedgerError::Invariant("host epoch overflow".into()))?,
     );
     transaction
-        .execute(
-            "UPDATE host_state SET epoch = ?1, ingress = 'open', epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events) WHERE singleton = 1",
-            [next.0],
-        )
+        .execute(FENCE, [next.0])
         .map_err(storage_error)?;
     transaction.commit().map_err(storage_error)?;
     Ok(HostIngress {

@@ -12,6 +12,7 @@ fn projection_frames_preserve_request_and_cursor_identity() {
         conversation_id: "conversation-1".into(),
         after_cursor: ProjectionCursor { value: 7 },
         bounded_through: None,
+        owner_epoch: None,
     };
     assert_eq!(AGENT_CHAT_PROJECTION_CAPABILITY, "agent-chat-projection-v1");
     assert_eq!(

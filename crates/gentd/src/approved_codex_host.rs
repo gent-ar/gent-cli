@@ -76,10 +76,6 @@ where
         self
     }
 
-    pub(crate) fn recover(&self) -> Result<(), RuntimeError> {
-        self.lifecycle.recover(self.host_epoch)
-    }
-
     #[must_use]
     pub(crate) fn active_len(&self) -> usize {
         self.lifecycle.active_len()

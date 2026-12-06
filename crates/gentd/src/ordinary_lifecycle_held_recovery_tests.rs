@@ -36,9 +36,7 @@ impl OrdinaryLifecycleHost for Host {
         AgentChatProvider::Codex
     }
     fn arm_authority_recovery(&mut self) -> Result<(), ()> {
-        self.ledger
-            .recover_agent_chat_prompt_dispatches(self.epoch)
-            .map_err(|_| ())
+        Ok(())
     }
     fn wake(&mut self) -> Result<(), ()> {
         Ok(())

@@ -7,8 +7,9 @@ use gent_types::{
     ActivityWorkKind, AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort,
     AgentChatMode, AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider,
     AgentChatRequestId, AgentChatRunId, AgentChatSelection, ConversationActivityFact,
-    ConversationActivityScope, HostEpoch, NormalizedLifecycleSignal, NormalizedSessionBatch,
-    NormalizedSessionLifecycle, ReceiptId, ToolActivity, ToolPhase, WorkPhase, WorkspaceRecord,
+    ConversationActivityScope, EndedItem, HostEpoch, LiveWorkKind, NormalizedLifecycleSignal,
+    NormalizedSessionBatch, NormalizedSessionLifecycle, ReceiptId, ToolActivity, ToolPhase,
+    WorkPhase, WorkspaceRecord,
 };
 
 pub(super) const OLD: i64 = 1_700_000_000_000;
@@ -177,20 +178,84 @@ pub(super) fn latest(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)>
     phases
 }
 
+pub(super) fn ended(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
+    let mut ended: Vec<(String, String)> = liveness(ledger, name)
+        .ended
+        .into_iter()
+        .filter_map(|item| match item {
+            EndedItem::Turn {
+                turn_id,
+                phase,
+                end_cursor: None,
+                ..
+            } => Some((turn_id, format!("{phase:?}"))),
+            EndedItem::Tool {
+                tool_use_id,
+                phase,
+                notice,
+                end_cursor: None,
+                ..
+            } => Some((
+                tool_use_id,
+                format!("{phase:?}{}", if notice.is_some() { "+notice" } else { "" }),
+            )),
+            EndedItem::Child {
+                child_id,
+                phase,
+                end_cursor: None,
+                ..
+            } => Some((child_id, format!("{phase:?}"))),
+            EndedItem::Command {
+                command_id,
+                phase,
+                end_cursor: None,
+                ..
+            } => Some((command_id, format!("{phase:?}"))),
+            _ => None,
+        })
+        .collect();
+    ended.sort();
+    ended
+}
+
+pub(super) fn live(ledger: &SqliteLedger, name: &str) -> Vec<(LiveWorkKind, String)> {
+    liveness(ledger, name)
+        .live_work
+        .into_iter()
+        .map(|work| (work.kind, work.work_id))
+        .collect()
+}
+
+pub(super) fn liveness(ledger: &SqliteLedger, name: &str) -> gent_types::ProjectionLiveness {
+    ledger
+        .projection_liveness(
+            &format!("conversation-{name}"),
+            1,
+            i64::MAX.unsigned_abs(),
+            &[],
+        )
+        .unwrap()
+}
+
+pub(super) fn written(path: &std::path::Path) -> (i64, i64, i64) {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    let count = |table: &str| -> i64 {
+        connection
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    (
+        count("events"),
+        count("conversation_activity_facts"),
+        count("agent_chat_projection_events"),
+    )
+}
+
 pub(super) fn recency(ledger: &SqliteLedger, name: &str) -> u64 {
     ledger
         .read_agent_chat_summary(&format!("conversation-{name}"))
         .unwrap()
         .updated_at_unix_ms
-}
-
-pub(super) fn facts(path: &std::path::Path) -> i64 {
-    rusqlite::Connection::open(path)
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM conversation_activity_facts",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap()
 }

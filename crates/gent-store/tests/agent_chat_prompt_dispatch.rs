@@ -361,9 +361,6 @@ fn successor_replays_only_known_prelaunch_work() {
         .unwrap();
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     assert_eq!(
         ledger
             .claim_agent_chat_prompt_dispatch("daemon-b", HostEpoch(2), AgentChatProvider::Codex)
@@ -413,9 +410,6 @@ fn successor_never_replays_an_ambiguous_launch() {
         .unwrap();
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     assert!(
         ledger
             .claim_agent_chat_prompt_dispatch("daemon-b", HostEpoch(2), AgentChatProvider::Codex)
@@ -428,7 +422,7 @@ fn successor_never_replays_an_ambiguous_launch() {
             .unwrap()
             .unwrap()
             .phase,
-        gent_types::DurableTurnPhase::Failed
+        gent_types::DurableTurnPhase::Interrupted
     );
     assert!(
         ledger
@@ -437,7 +431,7 @@ fn successor_never_replays_an_ambiguous_launch() {
             .is_none()
     );
     assert!(
-        ledger
+        !ledger
             .read_conversation_activity_page(&conversation_id.0, &send.run_id.0, 0, 16)
             .unwrap()
             .facts

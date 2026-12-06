@@ -1,6 +1,6 @@
 use gent_ports::{
-    AgentChatPromptDispatchLedger, AgentChatPromptLedger, AgentChatWorkspaceLedger,
-    ConversationActivityLedger, Ledger, PendingPermissionLedger,
+    AgentChatPromptLedger, AgentChatWorkspaceLedger, ConversationActivityLedger, Ledger,
+    PendingPermissionLedger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -77,15 +77,20 @@ fn settled(
     run: &AgentChatRunId,
 ) -> bool {
     ledger
-        .read_conversation_activity_page(&conversation.0, &run.0, 0, gent_ports::MAX_CONVERSATION_ACTIVITY_PAGE_FACTS)
+        .read_conversation_activity_page(
+            &conversation.0,
+            &run.0,
+            0,
+            gent_ports::MAX_CONVERSATION_ACTIVITY_PAGE_FACTS,
+        )
         .unwrap()
         .facts
         .iter()
-        .any(|fact| matches!(fact, ConversationActivityFact::DecisionSettled { scope, .. } if scope.host_epoch == HostEpoch(2)))
+        .any(|fact| matches!(fact, ConversationActivityFact::DecisionSettled { .. }))
 }
 
 #[test]
-fn startup_recovery_settles_every_stale_permission_it_can_and_never_wedges_on_a_bad_row() {
+fn a_restart_leaves_no_stale_permission_pending_and_writes_no_settlement_even_for_bad_rows() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -107,10 +112,6 @@ fn startup_recovery_settles_every_stale_permission_it_can_and_never_wedges_on_a_
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-
     for (conversation, run) in [
         (&first, &first_run),
         (&duplicate, &duplicate_run),
@@ -123,7 +124,7 @@ fn startup_recovery_settles_every_stale_permission_it_can_and_never_wedges_on_a_
                 .is_none()
         );
     }
-    assert!(settled(&ledger, &first, &first_run));
+    assert!(!settled(&ledger, &first, &first_run));
     assert!(!settled(&ledger, &duplicate, &duplicate_run));
     assert!(!settled(&ledger, &malformed, &malformed_run));
 }

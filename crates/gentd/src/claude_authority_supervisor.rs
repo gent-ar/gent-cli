@@ -108,7 +108,6 @@ where
     pub(crate) fn wake(&mut self) -> Result<PrivateClaudeWake, RuntimeError> {
         match self.state {
             PrivateClaudeSupervisorState::AwaitingRecovery => {
-                self.host.recover()?;
                 self.state = PrivateClaudeSupervisorState::Running;
             }
             PrivateClaudeSupervisorState::Stopped => return Ok(PrivateClaudeWake::Stopped),

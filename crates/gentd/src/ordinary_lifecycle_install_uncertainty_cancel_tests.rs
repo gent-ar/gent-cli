@@ -29,7 +29,6 @@ fn successor_cancels_exact_original_turn_after_uncertain_or_interrupted_install(
         drop(ledger);
         let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
         let epoch = ledger.fence_and_open(HostEpoch(1)).unwrap().epoch;
-        ledger.recover_agent_chat_prompt_dispatches(epoch).unwrap();
         let fresh = StandaloneReadiness::new_with_public_readiness(
             ledger.clone(),
             epoch,

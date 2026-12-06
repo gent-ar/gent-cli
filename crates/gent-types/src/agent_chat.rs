@@ -135,6 +135,8 @@ pub struct AgentChatConversationSummary {
     pub queue_delivery: Option<AgentChatQueueDelivery>,
     #[serde(default)]
     pub containment: crate::Containment,
+    #[serde(default)]
+    pub live_turn: Option<crate::LiveTurn>,
 }
 
 /// A run visible to a chat client without exposing a provider-native session.

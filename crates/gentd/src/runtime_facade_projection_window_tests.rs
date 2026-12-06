@@ -69,6 +69,7 @@ async fn follow(
             conversation_id: conversation.0.clone(),
             after_cursor: ProjectionCursor { value: after },
             bounded_through: None,
+            owner_epoch: None,
         },
     )
     .await
@@ -190,6 +191,7 @@ async fn a_window_at_a_turn_boundary_carries_the_turns_still_live_there_and_foll
             request_id: "window".into(),
             conversation_id: conversation.0.clone(),
             from_cursor: ProjectionCursor { value: boundary },
+            through_cursor: None,
         },
     )
     .await

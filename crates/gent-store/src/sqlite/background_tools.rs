@@ -10,11 +10,7 @@ const RUN: &str = " AND f.conversation_id = (SELECT r.conversation_id FROM runs 
 pub(super) enum Scope<'a> {
     Run(&'a str),
     Conversation(&'a str),
-    BeforeEpoch(HostEpoch),
 }
-
-pub(crate) const RESTARTED_NOTICE: &str =
-    "Gentd restarted, which stopped a background command this turn had started.";
 
 fn open(
     connection: &Connection,
@@ -30,11 +26,6 @@ fn open(
             " AND f.conversation_id = ?1 AND f.cursor > ?2",
             Value::from((*conversation_id).to_owned()),
             super::liveness::floor(connection)?,
-        ),
-        Scope::BeforeEpoch(epoch) => (
-            " AND f.host_epoch < ?1 AND f.rowid > ?2",
-            Value::from(i64::try_from(epoch.0).map_err(queries::storage_error)?),
-            super::restart_sweep::since(connection)?.activity_rowid,
         ),
     };
     let since = Value::from(i64::try_from(since).map_err(queries::storage_error)?);
@@ -111,31 +102,6 @@ pub(super) fn end(
         }
     }
     Ok(turns)
-}
-
-pub(super) fn end_after_restart(
-    transaction: &Transaction<'_>,
-    host_epoch: HostEpoch,
-) -> Result<(), LedgerError> {
-    let ended = end(
-        transaction,
-        &Scope::BeforeEpoch(host_epoch),
-        &ToolPhase::Failed,
-        Some(host_epoch),
-    )?;
-    for turn_id in ended {
-        super::turn_terminal::append_failure_notice(
-            transaction,
-            &turn_id,
-            &format!(
-                "{}background:{}:{turn_id}",
-                gent_types::AgentChatFailureCode::GentdRestarted.event_prefix(),
-                host_epoch.0
-            ),
-            RESTARTED_NOTICE,
-        )?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

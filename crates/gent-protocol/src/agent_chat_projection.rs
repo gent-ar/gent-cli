@@ -1,7 +1,7 @@
 use gent_types::{
     AgentChatConversationDetail, AgentChatConversationSummary, ConversationActivityFact,
-    ConversationTurnCursor, GoalRecord, NormalizedSessionLifecycle, NormalizedTranscriptEvent,
-    TurnRecord,
+    ConversationTurnCursor, GoalRecord, HostEpoch, NormalizedSessionLifecycle,
+    NormalizedTranscriptEvent, ProjectionLiveness, TurnRecord,
 };
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +43,7 @@ pub struct AgentChatProjectionSnapshot {
     pub transcript_truncated: bool,
     pub activity_truncated: bool,
     pub unreadable: Vec<UnreadableProjectionRecord>,
+    pub liveness: ProjectionLiveness,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -139,6 +140,8 @@ pub enum AgentChatProjectionFrame {
         after_cursor: ProjectionCursor,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bounded_through: Option<ProjectionCursor>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner_epoch: Option<HostEpoch>,
     },
     Delta {
         request_id: String,
@@ -165,6 +168,8 @@ pub enum AgentChatProjectionFrame {
         request_id: String,
         conversation_id: String,
         from_cursor: ProjectionCursor,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        through_cursor: Option<ProjectionCursor>,
     },
     ConversationWindow {
         request_id: String,
@@ -172,6 +177,7 @@ pub enum AgentChatProjectionFrame {
         from_cursor: ProjectionCursor,
         last_turn: Option<TurnRecord>,
         carried: Vec<AgentChatProjectionDelta>,
+        liveness: ProjectionLiveness,
     },
     ToolOutputRequest {
         request_id: String,

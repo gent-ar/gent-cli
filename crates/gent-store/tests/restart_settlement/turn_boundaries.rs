@@ -1,10 +1,10 @@
-use gent_ports::{AgentChatProjectionLedger, AgentChatPromptDispatchLedger, Ledger};
+use gent_ports::{AgentChatProjectionLedger, Ledger};
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationId, ConversationActivityFact, HostEpoch, ToolPhase, TurnPhase,
 };
 
-use super::support::{child, conversation, prompt_turn, record, scope, tool};
+use super::support::{child, conversation, ended, prompt_turn, record, scope, tool};
 
 fn window_end(path: &std::path::Path, turn: &str) -> u64 {
     rusqlite::Connection::open(path)
@@ -50,7 +50,7 @@ fn closed_after(ledger: &SqliteLedger, after: u64) -> Vec<(String, String, Strin
 }
 
 #[test]
-fn restart_closes_old_rows_by_their_turn_without_moving_the_turn_window_end() {
+fn restart_derives_old_row_ends_by_their_turn_without_writing_or_moving_the_window_end() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -75,16 +75,13 @@ fn restart_closes_old_rows_by_their_turn_without_moving_the_turn_window_end() {
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-
     assert_eq!(window_end(&path, &turn), end);
+    assert!(closed_after(&ledger, end).is_empty());
     assert_eq!(
-        closed_after(&ledger, end),
+        ended(&ledger, "old"),
         [
-            ("agent".to_owned(), "interrupted".to_owned(), turn.clone()),
-            ("command".to_owned(), "interrupted".to_owned(), turn.clone()),
+            ("agent".to_owned(), "Interrupted".to_owned()),
+            ("command".to_owned(), "Failed".to_owned()),
         ]
     );
 }

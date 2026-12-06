@@ -404,9 +404,6 @@ fn a_steer_claimed_but_never_written_is_back_in_the_queue_after_a_restart() {
         .unwrap();
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     let next = ledger
         .claim_agent_chat_prompt_dispatch(
             "new-owner",

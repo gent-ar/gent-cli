@@ -21,14 +21,13 @@ pub(super) enum WorkKind {
 }
 
 #[derive(Debug)]
-struct Work {
-    phase: WorkPhase,
-    at: u64,
-    epoch: HostEpoch,
-    turns: BTreeSet<String>,
+pub(super) struct Work {
+    pub(super) phase: WorkPhase,
+    pub(super) at: u64,
+    pub(super) turns: BTreeSet<String>,
 }
 
-type OpenWork = BTreeMap<(WorkKind, String), Work>;
+pub(super) type OpenWork = BTreeMap<(WorkKind, String), Work>;
 
 #[derive(Debug, Default)]
 struct RootState {
@@ -192,20 +191,11 @@ pub(super) fn open_work_turns(
     )
 }
 
-pub(super) fn work_left_open_before(
+pub(super) fn work(
     connection: &Connection,
     run_id: &str,
     after_cursor: u64,
-    host_epoch: HostEpoch,
-) -> Result<Vec<(WorkKind, String)>, LedgerError> {
-    Ok(work(connection, run_id, after_cursor)?
-        .into_iter()
-        .filter(|(_, work)| work.phase.is_live() && work.epoch < host_epoch)
-        .map(|(key, _)| key)
-        .collect())
-}
-
-fn work(connection: &Connection, run_id: &str, after_cursor: u64) -> Result<OpenWork, LedgerError> {
+) -> Result<OpenWork, LedgerError> {
     let mut statement = connection
         .prepare_cached(WORK_FACTS)
         .map_err(storage_error)?;
@@ -244,7 +234,6 @@ fn work(connection: &Connection, run_id: &str, after_cursor: u64) -> Result<Open
                 Work {
                     phase,
                     at: fact.cursor,
-                    epoch: fact.host_epoch,
                     turns,
                 },
             );

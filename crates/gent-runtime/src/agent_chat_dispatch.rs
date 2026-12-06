@@ -205,17 +205,6 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         }
         Ok(())
     }
-
-    /// Recovers only known-prelaunch work after a successor has fenced the old epoch.
-    /// # Errors
-    /// Returns an error when the supplied epoch is not an open successor epoch.
-    pub fn recover(&self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
-        if self.authority == AgentChatPromptDispatchAuthority::Approved {
-            self.ledger
-                .recover_agent_chat_prompt_dispatches(host_epoch)?;
-        }
-        Ok(())
-    }
 }
 
 #[path = "agent_chat_dispatch_terminal.rs"]

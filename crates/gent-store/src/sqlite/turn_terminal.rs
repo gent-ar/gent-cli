@@ -189,6 +189,9 @@ fn cause(
     turn_id: &str,
     phase: DurableTurnPhase,
 ) -> Result<Option<TurnTerminalCause>, LedgerError> {
+    if super::liveness::interrupted_by_restart(transaction, turn_id)? {
+        return Ok(Some(TurnTerminalCause::GentdRestarted));
+    }
     if phase == DurableTurnPhase::Failed && provider_session_unavailable(transaction, turn_id)? {
         return Ok(Some(TurnTerminalCause::ProviderSessionUnavailable));
     }

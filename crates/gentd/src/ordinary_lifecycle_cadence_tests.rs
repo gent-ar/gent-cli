@@ -297,6 +297,7 @@ fn summary(provider: AgentChatProvider) -> AgentChatConversationSummary {
         selection_applies_next_turn: false,
         queue_delivery: None,
         containment: gent_types::Containment::Unsandboxed,
+        live_turn: None,
     }
 }
 

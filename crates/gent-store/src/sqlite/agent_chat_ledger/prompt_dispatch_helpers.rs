@@ -130,6 +130,19 @@ pub(super) fn begin_turn(
         .map_err(storage_error)
 }
 
+pub(super) fn dispatch_state(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+) -> Result<String, LedgerError> {
+    transaction
+        .query_row(
+            "SELECT state FROM agent_chat_prompt_dispatches WHERE message_id = ?1",
+            [message_id],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)
+}
+
 pub(super) fn has_pending(
     ledger: &SqliteLedger,
     provider: AgentChatProvider,
@@ -137,7 +150,9 @@ pub(super) fn has_pending(
     let connection = ledger.lock()?;
     connection
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_run_selections s ON s.run_id = m.run_id WHERE s.provider = ?1 AND d.state = 'pending' AND m.run_id = (SELECT current.run_id FROM runs current JOIN agent_chat_run_selections selected ON selected.run_id = current.run_id WHERE current.conversation_id = m.conversation_id ORDER BY current.rowid DESC LIMIT 1))",
+            &format!("SELECT EXISTS(SELECT 1 FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_run_selections s ON s.run_id = m.run_id WHERE s.provider = ?1 AND d.state IN ('pending', 'claimed') AND {} = 'pending' AND m.run_id = (SELECT current.run_id FROM runs current JOIN agent_chat_run_selections selected ON selected.run_id = current.run_id WHERE current.conversation_id = m.conversation_id ORDER BY current.rowid DESC LIMIT 1))",
+                super::super::super::liveness::dispatch_state("d")
+            ),
             params![provider_name(provider)],
             |row| row.get::<_, bool>(0),
         )

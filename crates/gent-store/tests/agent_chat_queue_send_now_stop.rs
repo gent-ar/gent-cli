@@ -177,9 +177,6 @@ fn stop_withdraws_a_prompt_written_into_the_turn_once_the_provider_returns_it() 
     );
     ledger.close_ingress(EPOCH).unwrap();
     ledger.fence_and_open(EPOCH).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     assert!(
         ledger
             .claim_agent_chat_prompt_dispatch("daemon-b", HostEpoch(2), AgentChatProvider::Claude)

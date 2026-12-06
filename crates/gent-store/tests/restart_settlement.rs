@@ -1,6 +1,6 @@
-use gent_ports::{AgentChatPromptDispatchLedger, Ledger, NormalizedSessionBatchLedger};
+use gent_ports::{Ledger, NormalizedSessionBatchLedger};
 use gent_store::SqliteLedger;
-use gent_types::{ConversationActivityFact, HostEpoch, ToolPhase, TurnPhase};
+use gent_types::{ConversationActivityFact, HostEpoch, LiveWorkKind, ToolPhase, TurnPhase};
 
 #[path = "restart_settlement/support.rs"]
 mod support;
@@ -11,35 +11,35 @@ mod lifecycle_work;
 #[path = "restart_settlement/turn_boundaries.rs"]
 mod turn_boundaries;
 use support::{
-    OLD, child, child_done, conversation, facts, latest, lease, prompt_turn, recency, record,
-    scope, tool,
+    OLD, child, child_done, conversation, ended, latest, lease, live, prompt_turn, recency, record,
+    scope, tool, written,
 };
 
 #[test]
-fn restart_closes_the_work_a_previous_gentd_left_open_without_touching_live_work_or_recency() {
+fn restart_writes_nothing_and_derives_the_end_of_the_work_a_previous_gentd_left_open() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
     conversation(&ledger, "ended", 1);
-    let ended = prompt_turn(&ledger, "ended");
+    let first = prompt_turn(&ledger, "ended");
     record(
         &ledger,
         "ended",
-        &ended,
+        &first,
         1,
         vec![
-            tool("ended", &ended, 1, "command", ToolPhase::Started),
-            tool("ended", &ended, 1, "asking", ToolPhase::WaitingPermission),
-            tool("ended", &ended, 1, "finished", ToolPhase::Started),
-            tool("ended", &ended, 1, "finished", ToolPhase::Completed),
-            tool("ended", &ended, 1, "server", ToolPhase::Background),
-            tool("ended", &ended, 1, "exec", ToolPhase::Background),
-            child("ended", &ended, "child"),
-            child("ended", &ended, "child"),
-            child("ended", &ended, "returned"),
-            child_done("ended", &ended, "returned"),
+            tool("ended", &first, 1, "command", ToolPhase::Started),
+            tool("ended", &first, 1, "asking", ToolPhase::WaitingPermission),
+            tool("ended", &first, 1, "finished", ToolPhase::Started),
+            tool("ended", &first, 1, "finished", ToolPhase::Completed),
+            tool("ended", &first, 1, "server", ToolPhase::Background),
+            tool("ended", &first, 1, "exec", ToolPhase::Background),
+            child("ended", &first, "child"),
+            child("ended", &first, "child"),
+            child("ended", &first, "returned"),
+            child_done("ended", &first, "returned"),
             ConversationActivityFact::Terminal {
-                scope: scope("ended", &ended, 1),
+                scope: scope("ended", &first, 1),
                 phase: TurnPhase::Ready,
                 cause: None,
             },
@@ -87,28 +87,27 @@ fn restart_closes_the_work_a_previous_gentd_left_open_without_touching_live_work
         [OLD],
     )
     .unwrap();
+    let before = written(&path);
+    let open = latest(&ledger, "ended");
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-
+    assert_eq!(written(&path), before);
+    assert_eq!(latest(&ledger, "ended"), open);
     assert_eq!(
-        latest(&ledger, "ended"),
+        ended(&ledger, "ended"),
         [
-            ("asking".into(), "Interrupted".into()),
+            ("asking".into(), "Failed".into()),
             ("child".into(), "Interrupted".into()),
-            ("command".into(), "Interrupted".into()),
-            ("exec".into(), "Interrupted".into()),
-            ("finished".into(), "Completed".into()),
-            ("returned".into(), "Done".into()),
-            ("server".into(), "Failed".into()),
+            ("server".into(), "Failed+notice".into()),
         ]
     );
     assert_eq!(
-        latest(&ledger, "unprompted"),
-        [("command".to_owned(), "Failed".to_owned())]
+        ended(&ledger, "unprompted"),
+        [
+            ("command".to_owned(), "Failed".to_owned()),
+            (unprompted.clone(), "Interrupted".to_owned()),
+        ]
     );
     let phase: String = raw
         .query_row(
@@ -117,35 +116,32 @@ fn restart_closes_the_work_a_previous_gentd_left_open_without_touching_live_work
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(phase, "failed");
+    assert_eq!(phase, "active");
     for name in ["ended", "unprompted", "live"] {
         assert_eq!(recency(&ledger, name), OLD as u64, "{name}");
+        assert!(live(&ledger, name).is_empty(), "{name}");
     }
 
     lease(&ledger, "live", 2);
-    let live = ledger
+    let live_turn = ledger
         .start_provider_turn("conversation-live", "run-live", HostEpoch(2))
         .unwrap();
     record(
         &ledger,
         "live",
-        &live,
+        &live_turn,
         2,
         vec![
-            tool("live", &live, 2, "command", ToolPhase::Started),
-            tool("live", &live, 2, "watch", ToolPhase::Background),
+            tool("live", &live_turn, 2, "command", ToolPhase::Started),
+            tool("live", &live_turn, 2, "watch", ToolPhase::Background),
         ],
     );
-    let before = facts(&path);
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-    assert_eq!(facts(&path), before);
+    assert!(ended(&ledger, "live").is_empty());
     assert_eq!(
-        latest(&ledger, "live"),
+        live(&ledger, "live"),
         [
-            ("command".to_owned(), "Started".to_owned()),
-            ("watch".to_owned(), "Background".to_owned())
+            (LiveWorkKind::Tool, "command".to_owned()),
+            (LiveWorkKind::Tool, "watch".to_owned())
         ]
     );
 }

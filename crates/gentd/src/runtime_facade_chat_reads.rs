@@ -88,6 +88,16 @@ pub(super) fn projection(
     let tail = reads
         .projection_tail(&conversation_id, transcript_limit, activity_limit)
         .map_err(AgentChatIntentError::from)?;
+    let tail_cursors = tail
+        .transcript
+        .iter()
+        .chain(&tail.activity)
+        .map(|event| event.cursor)
+        .collect::<Vec<_>>();
+    let liveness = facade
+        .transcript_import_ledger
+        .projection_liveness(&conversation_id, 1, 0, &tail_cursors)
+        .map_err(|error| error.to_string())?;
     let (transcript, mut unreadable) = readable_and_unreadable(
         tail.transcript,
         ProjectionRecordKind::Transcript,
@@ -116,6 +126,7 @@ pub(super) fn projection(
             },
             transcript_truncated: tail.transcript_truncated,
             activity_truncated: tail.activity_truncated,
+            liveness,
         }),
     })
 }

@@ -1,13 +1,11 @@
-use gent_ports::{
-    AgentChatPromptDispatchLedger, Ledger, NormalizedSessionBatchLedger, RunLifecycleFactLedger,
-};
+use gent_ports::{Ledger, NormalizedSessionBatchLedger, RunLifecycleFactLedger};
 use gent_store::SqliteLedger;
 use gent_types::{
     ConversationWorkStatus, HostEpoch, NormalizedLifecycleSignal, NormalizedProviderEvent,
     NormalizedSessionBatch, NormalizedSessionLifecycle, WorkPhase,
 };
 
-use super::support::{OLD, conversation, lease, prompt_turn, recency};
+use super::support::{OLD, conversation, ended, lease, live, prompt_turn, recency, written};
 
 fn lifecycle(
     ledger: &SqliteLedger,
@@ -51,13 +49,6 @@ fn work(ledger: &SqliteLedger, name: &str) -> (ConversationWorkStatus, Conversat
     (status.subagent_work, status.command_work)
 }
 
-fn events(path: &std::path::Path) -> i64 {
-    rusqlite::Connection::open(path)
-        .unwrap()
-        .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
-        .unwrap()
-}
-
 fn interrupted_terminals(ledger: &SqliteLedger, name: &str) -> Vec<(String, u64)> {
     ledger
         .read_run_lifecycle_fact_page(&format!("run-{name}"), 0, 128)
@@ -82,7 +73,7 @@ fn interrupted_terminals(ledger: &SqliteLedger, name: &str) -> Vec<(String, u64)
 }
 
 #[test]
-fn restart_ends_lifecycle_work_a_previous_gentd_left_running_once_and_never_live_work() {
+fn restart_derives_the_end_of_lifecycle_work_a_previous_gentd_left_running_and_never_live_work() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -139,38 +130,37 @@ fn restart_ends_lifecycle_work_a_previous_gentd_left_running_once_and_never_live
         .unwrap();
     assert_ne!(work(&ledger, "stale").0, ConversationWorkStatus::None);
     assert_ne!(work(&ledger, "stale").1, ConversationWorkStatus::None);
+    let before = written(&path);
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-
+    assert_eq!(written(&path), before);
     assert_eq!(
         work(&ledger, "stale"),
         (ConversationWorkStatus::None, ConversationWorkStatus::None)
     );
+    assert!(interrupted_terminals(&ledger, "stale").is_empty());
     assert_eq!(
-        interrupted_terminals(&ledger, "stale"),
-        [("agent".to_owned(), 2), ("watch".to_owned(), 2)]
+        ended(&ledger, "stale"),
+        [
+            ("agent".to_owned(), "Interrupted".to_owned()),
+            ("watch".to_owned(), "Interrupted".to_owned()),
+        ]
     );
     for name in ["stale", "live"] {
         assert_eq!(recency(&ledger, name), OLD as u64, "{name}");
+        assert!(live(&ledger, name).is_empty(), "{name}");
     }
 
     lease(&ledger, "live", 2);
-    let live = ledger
+    let live_turn = ledger
         .start_provider_turn("conversation-live", "run-live", HostEpoch(2))
         .unwrap();
-    lifecycle(&ledger, "live", &live, 2, "a", child_started("helper"));
-    let before = events(&path);
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-    assert_eq!(events(&path), before);
+    lifecycle(&ledger, "live", &live_turn, 2, "a", child_started("helper"));
     assert_ne!(work(&ledger, "live").0, ConversationWorkStatus::None);
+    assert!(ended(&ledger, "live").is_empty());
     assert_eq!(
-        interrupted_terminals(&ledger, "live"),
-        Vec::<(String, u64)>::new()
+        live(&ledger, "live"),
+        [(gent_types::LiveWorkKind::Child, "helper".to_owned())]
     );
 }

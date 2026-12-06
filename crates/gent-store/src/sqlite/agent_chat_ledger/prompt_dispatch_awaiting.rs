@@ -1,8 +1,15 @@
+use gent_ports::IngressMode;
 use gent_ports::LedgerError;
 use gent_types::AgentChatPromptSaved;
-use rusqlite::params;
+use rusqlite::{TransactionBehavior, params};
 
-use super::super::super::{SqliteLedger, queries::storage_error};
+use super::super::super::{
+    SqliteLedger,
+    queries::{host_ingress, storage_error},
+};
+
+#[path = "prompt_dispatch_install_recovery.rs"]
+mod install_recovery;
 
 pub(super) fn read(
     ledger: &SqliteLedger,
@@ -14,7 +21,13 @@ pub(super) fn read(
         return Err(LedgerError::Invariant("held prompt page is invalid".into()));
     }
     let mut connection = ledger.lock()?;
-    let transaction = connection.transaction().map_err(storage_error)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage_error)?;
+    let ingress = host_ingress(&transaction)?;
+    if ingress.mode == IngressMode::Open {
+        install_recovery::reopen_interrupted(&transaction, ingress.epoch)?;
+    }
     let messages = {
         let mut statement = transaction.prepare(
             "SELECT m.message_id FROM agent_chat_prompt_dispatches d
@@ -43,7 +56,11 @@ pub(super) fn read(
     messages
         .iter()
         .map(|message| super::helpers::saved(&transaction, message))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .and_then(|prompts| {
+            transaction.commit().map_err(storage_error)?;
+            Ok(prompts)
+        })
 }
 
 #[cfg(test)]

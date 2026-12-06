@@ -5,7 +5,7 @@ use gent_protocol::{
     AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AgentChatProjectionDelta, AgentChatProjectionFrame,
     ProjectionCursor, encode_json_frame, read_json_frame, write_json_frame,
 };
-use gent_types::CapabilitySet;
+use gent_types::{CapabilitySet, HostEpoch};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
@@ -25,12 +25,17 @@ pub(crate) async fn serve<S, R>(
     conversation_id: String,
     after_cursor: ProjectionCursor,
     bounded_through: Option<ProjectionCursor>,
+    owner_epoch: Option<HostEpoch>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     R: ProjectionFollowPort,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
+    let owner = match runtime.host_epoch() {
+        Ok(current) => owner_epoch.unwrap_or(current),
+        Err(message) => return write_error(&mut writer, "projectionFollowFailed", &message).await,
+    };
     let mut bounded =
         bounded_through.map(|through| BoundedOutput::new(after_cursor.value, through.value));
     let mut commits = runtime.commits();
@@ -39,6 +44,14 @@ where
     let mut cursor = after_cursor;
     loop {
         commits.borrow_and_update();
+        if runtime.host_epoch().ok() != Some(owner) {
+            return write_error(
+                &mut writer,
+                "projectionOwnerRestarted",
+                "the Gentd that owned this conversation restarted; restore from pages",
+            )
+            .await;
+        }
         let (conversation, after, state) =
             (conversation_id.clone(), cursor.clone(), bounded.take());
         let before = cursor.value;
@@ -110,6 +123,7 @@ where
 
 pub(crate) trait ProjectionFollowPort: Clone + Send + Sync + 'static {
     fn commits(&self) -> tokio::sync::watch::Receiver<u64>;
+    fn host_epoch(&self) -> Result<HostEpoch, String>;
     fn command_catalogs(&self) -> tokio::sync::watch::Receiver<u64> {
         crate::runtime_facade::model_catalog::command_changes::subscribe()
     }
@@ -124,6 +138,10 @@ pub(crate) trait ProjectionFollowPort: Clone + Send + Sync + 'static {
 impl<R: RuntimeApi> ProjectionFollowPort for R {
     fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
         self.ledger_commits()
+    }
+
+    fn host_epoch(&self) -> Result<HostEpoch, String> {
+        self.status().map(|status| status.host_epoch)
     }
 
     fn projection_deltas(
@@ -214,3 +232,7 @@ fn delta_cursor(delta: &AgentChatProjectionDelta) -> ProjectionCursor {
 #[cfg(test)]
 #[path = "agent_chat_projection_transport_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_chat_projection_owner_tests.rs"]
+mod owner_tests;

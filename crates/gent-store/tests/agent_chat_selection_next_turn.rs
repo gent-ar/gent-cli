@@ -530,9 +530,6 @@ fn a_parent_prompt_claimed_when_the_daemon_crashed_recovers_onto_the_new_selecti
     ledger.close_ingress(EPOCH).unwrap();
     ledger.fence_and_open(EPOCH).unwrap();
     let restarted = HostEpoch(2);
-    ledger
-        .recover_agent_chat_prompt_dispatches(restarted)
-        .unwrap();
     let next = ledger
         .claim_agent_chat_prompt_dispatch("daemon-b", restarted, AgentChatProvider::Codex)
         .unwrap()

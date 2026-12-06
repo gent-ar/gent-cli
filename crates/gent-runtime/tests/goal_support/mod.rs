@@ -96,9 +96,6 @@ impl Harness {
         self.ledger.close_ingress(previous).unwrap();
         self.epoch = self.ledger.fence_and_open(previous).unwrap().epoch;
         self.ledger = SqliteLedger::open(self.directory.path().join("gent.db")).unwrap();
-        self.ledger
-            .recover_agent_chat_prompt_dispatches(self.epoch)
-            .unwrap();
         self.goals = GoalService::new(self.ledger.clone(), GoalAuthority::Approved);
         self.pursuit = GoalPursuitService::new(self.ledger.clone());
     }

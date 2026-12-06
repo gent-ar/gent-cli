@@ -77,6 +77,7 @@ fn summary(
         } else {
             gent_types::Containment::Unsandboxed
         },
+        live_turn: super::projection_liveness::live_turn(&connection, conversation_id)?,
     })
 }
 

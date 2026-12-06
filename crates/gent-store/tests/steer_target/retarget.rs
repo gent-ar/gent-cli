@@ -92,16 +92,13 @@ fn published_terminal_rejects_acceptance_and_claim_before_dispatch_phase_catches
 }
 
 #[test]
-fn host_epoch_recovery_rejects_an_ambiguous_target_without_replay() {
+fn a_restart_never_replays_an_ambiguous_target_and_leaves_it_cancellable() {
     let (ledger, conversation) = ledger();
     let original = active(&ledger, &conversation);
-    prompt(&ledger, &conversation, "queued", Disposition::Queue);
+    let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
     claim(&ledger, &original).unwrap();
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     assert!(
         ledger
             .claim_steered_agent_chat_prompt_for_turn(
@@ -113,6 +110,24 @@ fn host_epoch_recovery_rejects_an_ambiguous_target_without_replay() {
             .unwrap()
             .is_none()
     );
+    assert!(
+        ledger
+            .claim_agent_chat_prompt_dispatch(
+                "new-owner",
+                HostEpoch(2),
+                gent_types::AgentChatProvider::Codex
+            )
+            .unwrap()
+            .is_none()
+    );
+    ledger
+        .cancel_queued_agent_chat_prompt(
+            &ReceiptId("cancel-after-restart".into()),
+            HostEpoch(2),
+            &conversation,
+            &queued.message.message_id,
+        )
+        .unwrap();
     let facts = ledger
         .read_conversation_activity_page(&conversation.0, &original.run_id.0, 0, 50)
         .unwrap()

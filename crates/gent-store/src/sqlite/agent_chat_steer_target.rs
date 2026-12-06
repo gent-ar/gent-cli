@@ -33,6 +33,7 @@ pub(super) fn request(
     command.payload["expectedRunId"] = run.0.clone().into();
     command.payload["expectedTurnId"] = turn.into();
     let receipt = queue::receipted(ledger, &command, rejected(), |tx| {
+        settle_stale(tx, message, epoch)?;
         queue::steerable_prompt(tx, conversation, message)?.ok_or_else(rejected)?;
         if !live(tx, &conversation.0, &run.0, turn, epoch)? {
             return Err(rejected());
@@ -211,26 +212,40 @@ pub(super) fn reject(db: &Connection, message: &str, epoch: HostEpoch) -> Result
     expire(db, message, epoch, "deliveryRejected")
 }
 
-pub(super) fn release_stale(db: &Connection, epoch: HostEpoch) -> Result<(), LedgerError> {
-    db.execute(
-        "DELETE FROM agent_chat_steer_targets WHERE state='claimed' AND message_id IN (SELECT message_id FROM agent_chat_prompt_dispatches WHERE state='claimed' AND host_epoch < ?1)",
-        [epoch.0],
-    )
-    .map(|_| ())
-    .map_err(storage_error)
+pub(super) fn expire_unprovable(
+    db: &Connection,
+    message: &str,
+    epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    expire(db, message, epoch, "deliveryUnprovable")
 }
 
-pub(super) fn expire_unprovable(db: &Connection, epoch: HostEpoch) -> Result<(), LedgerError> {
-    let mut statement = db.prepare("SELECT s.message_id FROM agent_chat_steer_targets s JOIN agent_chat_prompt_dispatches d ON d.message_id=s.message_id WHERE s.state='claimed' AND d.state='unprovable'").map_err(storage_error)?;
-    let messages = statement
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(storage_error)?
-        .collect::<Result<Vec<_>, _>>()
+pub(super) fn settle_stale(
+    db: &rusqlite::Transaction<'_>,
+    message: &str,
+    epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let stale = db
+        .query_row(
+            "SELECT state FROM agent_chat_prompt_dispatches WHERE message_id=?1 AND state IN ('claimed','launching','started') AND host_epoch<?2",
+            params![message, epoch.0],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
         .map_err(storage_error)?;
-    for message in messages {
-        expire(db, &message, epoch, "deliveryUnprovable")?;
+    match stale.as_deref() {
+        Some("claimed") => {
+            release(db, message)?;
+            db.execute(
+                "UPDATE agent_chat_prompt_dispatches SET state='pending', coordinator_id=NULL, host_epoch=NULL WHERE message_id=?1",
+                [message],
+            )
+            .map_err(storage_error)?;
+            super::agent_chat_stop::withdraw_if_marked(db, message, epoch)
+        }
+        Some(_) => expire_unprovable(db, message, epoch),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(test)]

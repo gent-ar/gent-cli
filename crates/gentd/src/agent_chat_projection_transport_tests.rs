@@ -164,6 +164,7 @@ async fn follow(
             conversation_id: conversation_id.0.clone(),
             after_cursor,
             bounded_through: None,
+            owner_epoch: None,
         },
     )
     .await
@@ -206,6 +207,10 @@ impl super::ProjectionFollowPort for ScriptedFollow {
         self.1.subscribe()
     }
 
+    fn host_epoch(&self) -> Result<gent_types::HostEpoch, String> {
+        Ok(gent_types::HostEpoch(1))
+    }
+
     fn command_catalogs(&self) -> tokio::sync::watch::Receiver<u64> {
         self.2.subscribe()
     }
@@ -245,6 +250,7 @@ fn scripted_with_catalogs(
         "follow".into(),
         "conversation".into(),
         ProjectionCursor { value: after },
+        None,
         None,
     ));
     client

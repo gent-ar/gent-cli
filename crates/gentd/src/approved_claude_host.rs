@@ -74,10 +74,6 @@ where
         }
     }
 
-    pub(crate) fn recover(&self) -> Result<(), RuntimeError> {
-        self.lifecycle.recover(self.host_epoch)
-    }
-
     /// Returns the number of owned processes requiring explicit drain on shutdown.
     #[must_use]
     pub(crate) fn active_len(&self) -> usize {

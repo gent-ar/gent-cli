@@ -156,6 +156,7 @@ where
                 conversation_id,
                 after_cursor,
                 bounded_through,
+                owner_epoch,
             }) = serde_json::from_value(raw.clone())
             {
                 let bounded = extensions
@@ -169,6 +170,7 @@ where
                     conversation_id,
                     after_cursor,
                     bounded,
+                    owner_epoch,
                 )
                 .await;
             }

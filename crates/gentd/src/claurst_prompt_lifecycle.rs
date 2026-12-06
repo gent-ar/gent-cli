@@ -236,7 +236,6 @@ where
         Ok(())
     }
     async fn activate_recovery(&mut self) -> Result<(), String> {
-        self.dispatches.recover(self.host_epoch).map_err(display)?;
         self.recovery_complete = true;
         Ok(())
     }

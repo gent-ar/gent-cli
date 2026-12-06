@@ -249,9 +249,6 @@ fn a_launch_that_never_reached_the_provider_fails_with_its_notice_and_is_not_res
     );
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
     assert!(
         ledger
             .claim_agent_chat_prompt_dispatch("daemon-b", HostEpoch(2), AgentChatProvider::Codex)
@@ -283,25 +280,37 @@ fn an_unprovable_launch_settles_with_a_terminal_fact_rather_than_a_bare_turn_row
 }
 
 #[test]
-fn epoch_recovery_settles_an_abandoned_turn_with_a_terminal_fact() {
+fn an_abandoned_turn_reads_interrupted_by_restart_without_a_written_terminal() {
     let ledger = ledger();
     let saved = prompt(&ledger, "abandoned", AgentChatPromptDisposition::Send);
     start(&ledger, &saved);
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
-    assert_settled(
-        &ledger,
-        &saved.message.turn_id,
-        DurableTurnPhase::Failed,
-        TurnPhase::Failed,
+    assert_eq!(
+        ledger
+            .find_turn(&saved.message.turn_id)
+            .unwrap()
+            .unwrap()
+            .phase,
+        DurableTurnPhase::Interrupted
     );
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
+    assert!(restored_terminals(&ledger, &saved.message.turn_id).is_empty());
+    assert!(live_terminals(&ledger, &saved.message.turn_id).is_empty());
+    let liveness = ledger
+        .projection_liveness(CONVERSATION, 1, i64::MAX.unsigned_abs(), &[])
         .unwrap();
-    assert_eq!(restored_terminals(&ledger, &saved.message.turn_id).len(), 1);
+    assert!(liveness.live_turn.is_none());
+    assert!(liveness.ended.iter().any(|item| matches!(
+        item,
+        gent_types::EndedItem::Turn {
+            turn_id,
+            phase: TurnPhase::Interrupted,
+            cause: Some(gent_types::TurnTerminalCause::GentdRestarted),
+            notice: Some(_),
+            end_cursor: None,
+            ..
+        } if turn_id == &saved.message.turn_id
+    )));
 }
 
 #[test]

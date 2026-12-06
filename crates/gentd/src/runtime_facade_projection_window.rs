@@ -45,6 +45,7 @@ pub(super) fn read(
             request_id,
             conversation_id,
             from_cursor,
+            through_cursor,
         } => {
             let summary = || {
                 reads
@@ -62,6 +63,20 @@ pub(super) fn read(
                     }
                     error => error.to_string().into(),
                 })?;
+            let carried_cursors = carry
+                .events
+                .iter()
+                .map(|event| event.cursor)
+                .collect::<Vec<_>>();
+            let liveness = facade
+                .transcript_import_ledger
+                .projection_liveness(
+                    &conversation_id,
+                    from_cursor.value,
+                    through_cursor.map_or(i64::MAX.unsigned_abs(), |cursor| cursor.value),
+                    &carried_cursors,
+                )
+                .map_err(|error| error.to_string())?;
             let carried =
                 super::coalesce::coalesce_streamed_output(deltas(carry.events, &summary)?);
             Ok(AgentChatProjectionFrame::ConversationWindow {
@@ -70,6 +85,7 @@ pub(super) fn read(
                 from_cursor,
                 last_turn: carry.last_turn,
                 carried,
+                liveness,
             })
         }
         AgentChatProjectionFrame::ToolOutputRequest {

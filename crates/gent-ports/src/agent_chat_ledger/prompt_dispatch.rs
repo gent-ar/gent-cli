@@ -257,9 +257,4 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
             "unstarted agent chat prompt interruption is unavailable".into(),
         ))
     }
-
-    fn recover_agent_chat_prompt_dispatches(
-        &self,
-        host_epoch: HostEpoch,
-    ) -> Result<(), LedgerError>;
 }

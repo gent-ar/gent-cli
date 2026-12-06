@@ -75,6 +75,7 @@ pub(super) fn claim_excluding_runs(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     require_open(&transaction, host_epoch)?;
+    super::super::switch_queue::carry_undispatched_prompts(&transaction)?;
     let excluded = (!excluded_run_ids.is_empty()).then(|| {
         format!(
             " AND m.run_id NOT IN ({})",
@@ -84,7 +85,8 @@ pub(super) fn claim_excluding_runs(
         )
     });
     let query = format!(
-        "SELECT d.message_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_run_selections s ON s.run_id = m.run_id WHERE s.provider = ?1 AND d.state = 'pending' AND NOT EXISTS(SELECT 1 FROM runs earlier_run JOIN turns earlier ON earlier.run_id = earlier_run.run_id WHERE earlier_run.conversation_id = m.conversation_id AND earlier_run.run_id <> m.run_id AND {}) AND m.run_id = (SELECT current.run_id FROM runs current JOIN agent_chat_run_selections selected ON selected.run_id = current.run_id WHERE current.conversation_id = m.conversation_id ORDER BY current.rowid DESC LIMIT 1){} ORDER BY EXISTS(SELECT 1 FROM conversation_activity_facts steer WHERE steer.conversation_id = m.conversation_id AND json_extract(steer.payload, '$.type') = 'promptSteerRequested' AND json_extract(steer.payload, '$.messageId') = d.message_id) DESC, d.created_rowid LIMIT 1",
+        "SELECT d.message_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_run_selections s ON s.run_id = m.run_id WHERE s.provider = ?1 AND d.state IN ('pending', 'claimed') AND {} = 'pending' AND NOT EXISTS(SELECT 1 FROM runs earlier_run JOIN turns earlier ON earlier.run_id = earlier_run.run_id WHERE earlier_run.conversation_id = m.conversation_id AND earlier_run.run_id <> m.run_id AND {}) AND m.run_id = (SELECT current.run_id FROM runs current JOIN agent_chat_run_selections selected ON selected.run_id = current.run_id WHERE current.conversation_id = m.conversation_id ORDER BY current.rowid DESC LIMIT 1){} ORDER BY EXISTS(SELECT 1 FROM conversation_activity_facts steer WHERE steer.conversation_id = m.conversation_id AND json_extract(steer.payload, '$.type') = 'promptSteerRequested' AND json_extract(steer.payload, '$.messageId') = d.message_id) DESC, d.created_rowid LIMIT 1",
+        super::super::super::liveness::dispatch_state("d"),
         super::super::super::liveness::turn_open("earlier"),
         excluded.unwrap_or_default(),
     );
@@ -102,10 +104,18 @@ pub(super) fn claim_excluding_runs(
             })
             .optional()
             .map_err(storage_error)?;
-        match candidate {
-            Some(message_id)
-                if cancel_inactive_continuation(&transaction, &message_id, host_epoch)? => {}
-            candidate => break candidate,
+        let Some(message_id) = candidate else {
+            break None;
+        };
+        super::super::super::agent_chat_steer_target::settle_stale(
+            &transaction,
+            &message_id,
+            host_epoch,
+        )?;
+        if helpers::dispatch_state(&transaction, &message_id)? == "pending"
+            && !cancel_inactive_continuation(&transaction, &message_id, host_epoch)?
+        {
+            break Some(message_id);
         }
     };
     let Some(message_id) = message_id else {

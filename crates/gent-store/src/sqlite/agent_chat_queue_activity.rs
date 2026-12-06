@@ -51,6 +51,7 @@ impl AgentChatQueuedPromptLedger for SqliteLedger {
         let conflict =
             LedgerError::Invariant("queued prompt receipt is bound to another prompt".into());
         receipted(self, &command, conflict, |transaction| {
+            super::agent_chat_steer_target::settle_stale(transaction, message_id, host_epoch)?;
             if super::agent_chat_stop::cancel_when_returned(
                 transaction,
                 conversation_id,
@@ -102,6 +103,7 @@ impl AgentChatQueuedPromptLedger for SqliteLedger {
         let not_steerable = || LedgerError::Rejected(AgentChatRejection::QueuedPromptNotSteerable);
         let mut target = None;
         let receipt = receipted(self, &command, not_steerable(), |transaction| {
+            super::agent_chat_steer_target::settle_stale(transaction, message_id, host_epoch)?;
             let (run_id, turn_id) = steerable_prompt(transaction, conversation_id, message_id)?
                 .ok_or_else(not_steerable)?;
             let live = super::agent_chat_steer_target::live_turn(
@@ -175,13 +177,17 @@ fn remove_queued_turn(
     let Some((run_id, turn_id)) = queued_prompt(connection, conversation_id, message_id)? else {
         return connection
             .query_row(
-                "SELECT m.run_id, m.turn_id FROM conversation_messages m
+                &format!(
+                    "SELECT m.run_id, m.turn_id FROM conversation_messages m
                  JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id
                  JOIN agent_chat_prompt_receipts p ON p.message_id = m.message_id
                  JOIN agent_chat_steer_targets s ON s.message_id = m.message_id
                  JOIN turns t ON t.turn_id = m.turn_id
                  WHERE m.message_id = ?1 AND m.conversation_id = ?2 AND p.disposition = 'queue'
-                   AND d.state = 'unprovable' AND s.state = 'rejected' AND t.phase = 'failed'",
+                   AND {} = 'unprovable' AND s.state = 'rejected' AND NOT {}",
+                    super::liveness::dispatch_state("d"),
+                    super::liveness::turn_open("t")
+                ),
                 params![message_id, conversation_id.0],
                 |row| Ok((row.get(0)?, row.get(1)?, true)),
             )

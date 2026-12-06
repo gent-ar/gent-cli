@@ -113,9 +113,4 @@ where
         self.dispatches
             .settle_terminal(message_id, coordinator_id, host_epoch, phase)
     }
-
-    /// Recovers only pre-launch work after a successor daemon has fenced the previous epoch.
-    pub(crate) fn recover_prompts(&self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
-        self.dispatches.recover(host_epoch)
-    }
 }

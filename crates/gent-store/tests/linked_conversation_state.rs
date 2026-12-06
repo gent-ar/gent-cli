@@ -1,6 +1,5 @@
 use gent_ports::{
-    AgentChatPromptDispatchLedger, AgentChatPromptLedger, ConversationLinkLedger, Ledger,
-    NormalizedSessionBatchLedger,
+    AgentChatPromptLedger, ConversationLinkLedger, Ledger, NormalizedSessionBatchLedger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -180,7 +179,7 @@ fn the_window_carry_holds_only_the_latest_state_of_each_child() {
 }
 
 #[test]
-fn restart_settles_the_state_of_an_unfinished_child_turn() {
+fn restart_derives_the_end_of_an_unfinished_child_turn_without_recording_it() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -197,13 +196,23 @@ fn restart_settles_the_state_of_an_unfinished_child_turn() {
     );
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
-    ledger
-        .recover_agent_chat_prompt_dispatches(HostEpoch(2))
-        .unwrap();
 
-    let settled = states(&path);
-    assert_eq!(settled.len(), 2, "{settled:?}");
-    assert_ne!(settled[1].1, "active");
+    let recorded = states(&path);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let ended = ledger
+        .projection_liveness("conversation-parent", 1, i64::MAX.unsigned_abs(), &[])
+        .unwrap()
+        .ended;
+    assert!(
+        ended.iter().any(|item| matches!(
+            item,
+            gent_types::EndedItem::LinkedConversation {
+                child_conversation_id,
+                phase: gent_types::DurableTurnPhase::Interrupted,
+            } if child_conversation_id == "conversation-child"
+        )),
+        "{ended:?}"
+    );
 }
 
 #[test]
