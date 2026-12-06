@@ -155,6 +155,15 @@ impl CodexTurnOptions {
         }
     }
 
+    pub(super) fn retarget(&mut self, next: &Self) -> Result<(), CodexSessionError> {
+        if next.model.is_none() {
+            return Err(CodexSessionError::ProviderDefaultUnavailable);
+        }
+        self.model.clone_from(&next.model);
+        self.effort = next.effort;
+        Ok(())
+    }
+
     pub(super) fn bind_external_sandbox(&mut self) {
         self.sandbox = CodexSandboxPolicy::ExternalSandbox;
     }
@@ -193,6 +202,7 @@ pub enum CodexSessionIngress {
     ProviderTurnStarted,
     Ignored,
     Steer(super::CodexSteerOutcome),
+    Settings(super::CodexSettingsOutcome),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]

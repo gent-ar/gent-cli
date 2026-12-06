@@ -69,6 +69,9 @@ where
                 CodexRunnerEffect::SessionState { idle } => {
                     self.session_reported(run_id, host_epoch, idle)?;
                 }
+                CodexRunnerEffect::Settings(outcome) => {
+                    self.settings_settled(run_id, host_epoch, outcome)?;
+                }
                 CodexRunnerEffect::Steer(outcome) => {
                     self.resolve_steer(run_id, host_epoch, outcome)?;
                     facts = facts.saturating_add(1);

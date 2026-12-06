@@ -71,6 +71,14 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   (`usageLimitExceeded`/`rateLimitExceeded`) carries `resetsAt` from the exhausted window
   (`secondary` when only it is at 100%, otherwise `primary`).
 
+- Live selection: a model or effort change while a turn runs is
+  `turn/settings/update{threadId, turnId, model, effort}` (experimental, schema only with
+  `generate-json-schema --experimental`; present in 0.170.0). `{"status":"applied"}` is the
+  applied fact; `targetUnavailable` or an error is `nextTurn` with that reason
+  (`D:codex_session/settings.rs`). The session's turn options take the new values either way,
+  so the next `turn/start` carries them. A mode change relaunches at the next prompt
+  (`G:codex_prompt_lifecycle/selection.rs`).
+
 ## If X changes in a new Codex version…
 
 | Trigger | Edit | Run |

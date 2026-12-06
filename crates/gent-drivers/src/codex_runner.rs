@@ -38,6 +38,7 @@ pub enum CodexRunnerEffect {
     Fact(PublicWireFact),
     ControlRequest(CodexControlRequest),
     Steer(crate::codex_session::CodexSteerOutcome),
+    Settings(crate::codex_session::CodexSettingsOutcome),
     RequestResolved { request_key: String },
     ProviderTurnStarted,
     SessionState { idle: bool },
@@ -166,6 +167,19 @@ where
             &run.process,
             run.turn.steer(message_id, prompt, attachments)?,
         )
+    }
+
+    pub fn update_settings(
+        &mut self,
+        run_id: &str,
+        options: &crate::codex_session::CodexTurnOptions,
+    ) -> Result<bool, CodexRunnerError> {
+        let run = self.run_mut(run_id)?;
+        let Some(effect) = run.turn.update_settings(options)? else {
+            return Ok(false);
+        };
+        write(&run.process, effect)?;
+        Ok(true)
     }
 
     #[must_use]

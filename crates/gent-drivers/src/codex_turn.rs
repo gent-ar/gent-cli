@@ -9,7 +9,7 @@ use crate::codex_client_request::{
 use crate::codex_control::{CodexControlRequest, parse as parse_control};
 use crate::codex_session::{
     CodexAppServerSession, CodexSessionConfig, CodexSessionError, CodexSessionIngress,
-    CodexSteerOutcome,
+    CodexSettingsOutcome, CodexSteerOutcome, CodexTurnOptions,
 };
 use crate::goal_projection::project_prompt;
 use crate::public_protocol::PublicWireFact;
@@ -26,6 +26,7 @@ pub enum CodexTurnEffect {
     Fact(PublicWireFact),
     ControlRequest(CodexControlRequest),
     Steer(CodexSteerOutcome),
+    Settings(CodexSettingsOutcome),
     ProviderTurnStarted,
     SessionState { idle: bool },
 }
@@ -182,6 +183,9 @@ impl CodexTurnDriver {
             Ok(CodexSessionIngress::Steer(outcome)) => {
                 effects.push(CodexTurnEffect::Steer(outcome))
             }
+            Ok(CodexSessionIngress::Settings(outcome)) => {
+                effects.push(CodexTurnEffect::Settings(outcome))
+            }
             Ok(CodexSessionIngress::TurnEnded) => effects.extend(
                 self.session
                     .unconsumed_steers()
@@ -242,6 +246,16 @@ impl CodexTurnDriver {
             prompt,
             attachments,
         )?))
+    }
+
+    pub fn update_settings(
+        &mut self,
+        options: &CodexTurnOptions,
+    ) -> Result<Option<CodexTurnEffect>, CodexTurnError> {
+        Ok(self
+            .session
+            .update_turn_settings(options)?
+            .map(CodexTurnEffect::Write))
     }
 
     pub fn approval_answered(&mut self, tool_use_id: &str) {

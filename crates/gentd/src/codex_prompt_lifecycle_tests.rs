@@ -40,6 +40,8 @@ pub(crate) struct State {
     pub(crate) releases: Vec<String>,
     pub(crate) fail_starts: usize,
     pub(crate) controls: Vec<(String, gent_drivers::codex_control::CodexControlDecision)>,
+    pub(crate) settings: Vec<(String, CodexTurnOptions)>,
+    pub(crate) settings_live: bool,
 }
 impl PublicProviderRunner for Runner {
     fn start(&self, run_id: &str, lock: &RunVersionLock) -> Result<(), PublicProviderRunError> {
@@ -155,6 +157,16 @@ impl CodexPromptExecution for Runner {
 
     fn refresh_codex_mcp_config(&self, _: &str) -> Result<bool, PublicProviderRunError> {
         Ok(false)
+    }
+
+    fn update_codex_settings(
+        &self,
+        run_id: &str,
+        options: &CodexTurnOptions,
+    ) -> Result<bool, PublicProviderRunError> {
+        let mut state = self.state.lock().unwrap();
+        state.settings.push((run_id.into(), options.clone()));
+        Ok(state.settings_live)
     }
 
     fn submit_codex_prompt(

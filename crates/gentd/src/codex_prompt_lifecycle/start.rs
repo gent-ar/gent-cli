@@ -78,6 +78,7 @@ where
                 runtime.mark_prompt_unprovable(&message_id, coordinator_id, host_epoch)?;
                 return Err(error);
             }
+            let applied = runtime.selection_for_run(&prompt.message.conversation_id, &run_id)?;
             active.insert(
                 run_id.clone(),
                 Binding {
@@ -93,6 +94,9 @@ where
                     permission,
                     reconsidered_revision: None,
                     queued_permissions: std::collections::VecDeque::new(),
+                    selection: crate::provider_run_state::live_selection::LiveSelection::new(
+                        applied,
+                    ),
                 },
             );
             Ok(CodexPromptDispatchOutcome::Started { run_id })

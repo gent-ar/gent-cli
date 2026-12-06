@@ -1,6 +1,8 @@
 use crate::approved_codex_host::ApprovedCodexHost;
 #[path = "codex_human_approval_tests.rs"]
 mod human_approval;
+#[path = "codex_live_selection_tests.rs"]
+mod live_selection;
 #[path = "codex_read_only_permission_tests.rs"]
 mod read_only_permission;
 #[path = "codex_targeted_steer_tests.rs"]

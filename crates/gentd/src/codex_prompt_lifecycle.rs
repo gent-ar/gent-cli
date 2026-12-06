@@ -23,6 +23,7 @@ mod provider_turn;
 mod record;
 mod recovery;
 mod scheduler;
+mod selection;
 mod start;
 mod steer;
 mod summary;
@@ -57,6 +58,7 @@ pub(super) struct Binding {
     reconsidered_revision: Option<u64>,
     queued_permissions:
         std::collections::VecDeque<gent_drivers::codex_control::CodexControlRequest>,
+    selection: crate::provider_run_state::live_selection::LiveSelection,
 }
 impl Binding {
     fn liveness(&self) -> crate::provider_run_state::RunLiveness {
@@ -81,6 +83,7 @@ pub(crate) struct CodexPromptLifecycle<L, D, R> {
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
+    selection_requests: u64,
 }
 impl<L, D, R> CodexPromptLifecycle<L, D, R>
 where
@@ -117,6 +120,7 @@ where
             compaction_notices: std::collections::BTreeSet::new(),
             warm_capacity: 1,
             dispatches: 0,
+            selection_requests: 0,
         }
     }
 

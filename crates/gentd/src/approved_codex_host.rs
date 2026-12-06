@@ -132,6 +132,7 @@ where
             .lifecycle
             .poll_active(self.host_epoch, self.max_active)?;
         self.lifecycle.steer_active(self.host_epoch)?;
+        self.lifecycle.apply_selections(self.host_epoch)?;
         let dispatch = (self.lifecycle.active_len() < self.max_active
             || self.lifecycle.has_settled_session())
         .then(|| self.lifecycle.dispatch_next(self.host_epoch))

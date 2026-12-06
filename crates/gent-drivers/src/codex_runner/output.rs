@@ -28,6 +28,9 @@ pub(super) fn drain<P: ProviderProcess>(
                 CodexTurnEffect::Write(frame) => run.process.write_frame(&frame)?,
                 CodexTurnEffect::Fact(fact) => effects.push(CodexRunnerEffect::Fact(fact)),
                 CodexTurnEffect::Steer(outcome) => effects.push(CodexRunnerEffect::Steer(outcome)),
+                CodexTurnEffect::Settings(outcome) => {
+                    effects.push(CodexRunnerEffect::Settings(outcome));
+                }
                 CodexTurnEffect::ProviderTurnStarted => {
                     effects.push(CodexRunnerEffect::ProviderTurnStarted);
                 }
@@ -58,6 +61,7 @@ pub(super) fn write<P: ProviderProcess>(
         CodexTurnEffect::Fact(_)
         | CodexTurnEffect::ControlRequest(_)
         | CodexTurnEffect::Steer(_)
+        | CodexTurnEffect::Settings(_)
         | CodexTurnEffect::ProviderTurnStarted
         | CodexTurnEffect::SessionState { .. } => {}
     }

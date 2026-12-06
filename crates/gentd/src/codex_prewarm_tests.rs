@@ -160,7 +160,7 @@ fn a_warm_up_during_an_active_turn_changes_nothing() {
 }
 
 #[test]
-fn a_model_switch_stops_the_warm_process_and_warms_only_the_new_run() {
+fn a_model_switch_rewarms_the_run_with_the_new_model() {
     let mut pool = Pool::new(4);
     let conversation = pool.conversation("a");
     let now = Instant::now();
@@ -171,12 +171,12 @@ fn a_model_switch_stops_the_warm_process_and_warms_only_the_new_run() {
 
     assert_eq!(
         warm_run(&mut pool, &conversation, "run-a", now),
-        ProviderWarmOutcome::Superseded
+        ProviderWarmOutcome::Warming
     );
     assert_eq!(releases(&pool), ["run-a"]);
     assert_eq!(
         warm(&mut pool, &conversation, now),
-        ProviderWarmOutcome::Warming
+        ProviderWarmOutcome::AlreadyWarm
     );
     pool.send(&conversation, "on the new model");
     assert_eq!(starts(&pool), 2);
@@ -217,7 +217,7 @@ fn a_switch_immediately_after_a_warm_up_never_reuses_the_unready_process() {
 
     let run_id = pool.send(&conversation, "after the switch");
 
-    assert_eq!(run_id, "run-a-child");
+    assert_eq!(run_id, "run-a");
     assert_eq!(releases(&pool), ["run-a"]);
     assert_eq!(starts(&pool), 2);
     assert!(

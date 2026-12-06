@@ -41,11 +41,12 @@ where
                 (
                     binding.prompt.message.conversation_id.clone(),
                     binding.permission.clone(),
+                    binding.selection.respawn(),
                 )
             });
         let policy_changed = match launched {
-            Some((conversation_id, permission)) => {
-                self.runtime.run_policy(&conversation_id, run_id)? != permission
+            Some((conversation_id, permission, respawn)) => {
+                respawn || self.runtime.run_policy(&conversation_id, run_id)? != permission
             }
             None => false,
         };

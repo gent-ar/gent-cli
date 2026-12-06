@@ -181,7 +181,8 @@ where
                     | CodexRunnerEffect::RequestResolved { .. }
                     | CodexRunnerEffect::ProviderTurnStarted
                     | CodexRunnerEffect::SessionState { .. }
-                    | CodexRunnerEffect::Steer(_) => {}
+                    | CodexRunnerEffect::Steer(_)
+                    | CodexRunnerEffect::Settings(_) => {}
                 }
             }
         } else {

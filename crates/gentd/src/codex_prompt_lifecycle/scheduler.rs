@@ -112,9 +112,10 @@ where
         &mut self,
         host_epoch: HostEpoch,
     ) -> Result<CodexLifecycleTick, RuntimeError> {
-        let dispatch = self.dispatch_next(host_epoch)?;
         let batch = self.poll_active(host_epoch, MAX_POLLS_PER_TICK)?;
         self.steer_active(host_epoch)?;
+        self.apply_selections(host_epoch)?;
+        let dispatch = self.dispatch_next(host_epoch)?;
         Ok(CodexLifecycleTick {
             dispatch,
             polled_runs: batch.polled_runs,

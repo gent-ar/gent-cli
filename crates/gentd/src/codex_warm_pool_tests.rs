@@ -9,9 +9,9 @@ use gent_runtime::Coordinator;
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatPromptCreate,
-    AgentChatPromptDisposition, AgentChatRequestId, AgentChatRunId, AgentChatSelectionSwitch,
-    CapabilitySet, ContextPolicy, HostEpoch, NormalizedLifecycleSignal, ReceiptId, TurnPhase,
-    WorkspaceRecord,
+    AgentChatPromptDisposition, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
+    AgentChatSelectionSwitch, CapabilitySet, ContextPolicy, HostEpoch, NormalizedLifecycleSignal,
+    ReceiptId, TurnPhase, WorkspaceRecord,
 };
 
 pub(crate) struct Pool {
@@ -167,15 +167,7 @@ fn a_full_pool_stops_only_the_least_recently_used_idle_process() {
     assert_eq!(submitted, ["a2", "a3"]);
 }
 
-#[test]
-fn a_selection_switch_stops_the_superseded_run_but_not_other_conversations() {
-    let mut pool = Pool::new(4);
-    let first = pool.conversation("a");
-    let second = pool.conversation("b");
-    pool.complete_turn(&first, "a1");
-    pool.complete_turn(&second, "b1");
-    let mut switched = selection();
-    switched.model = "gpt-5.6-terra".into();
+fn switch_first(pool: &Pool, first: &AgentChatConversationId, switched: AgentChatSelection) {
     pool.ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
             receipt_id: ReceiptId("switch-receipt".into()),
@@ -188,12 +180,49 @@ fn a_selection_switch_stops_the_superseded_run_but_not_other_conversations() {
             context_policy: ContextPolicy::Preserve,
         })
         .unwrap();
+}
 
-    assert_eq!(pool.complete_turn(&first, "a2"), "run-a-child");
+#[test]
+fn a_model_change_between_turns_retargets_the_live_codex_session_without_a_relaunch() {
+    let mut pool = Pool::new(4);
+    let first = pool.conversation("a");
+    let second = pool.conversation("b");
+    pool.complete_turn(&first, "a1");
+    pool.complete_turn(&second, "b1");
+    let mut switched = selection();
+    switched.model = "gpt-5.6-terra".into();
+    switch_first(&pool, &first, switched);
+
+    assert_eq!(pool.complete_turn(&first, "a2"), "run-a");
+    pool.complete_turn(&second, "b2");
+
+    let (starts, releases, submitted) = pool.counts();
+    assert!(releases.is_empty());
+    assert_eq!(starts, 2);
+    assert_eq!(submitted, ["a2", "b2"]);
+    let settings = pool.runner.state.lock().unwrap().settings.clone();
+    assert_eq!(settings.len(), 1);
+    assert_eq!(settings[0].0, "run-a");
+    assert!(format!("{:?}", settings[0].1).contains("gpt-5.6-terra"));
+}
+
+#[test]
+fn a_mode_change_between_turns_relaunches_only_that_conversation() {
+    let mut pool = Pool::new(4);
+    let first = pool.conversation("a");
+    let second = pool.conversation("b");
+    pool.complete_turn(&first, "a1");
+    pool.complete_turn(&second, "b1");
+    let mut switched = selection();
+    switched.mode = gent_types::AgentChatMode::Plan;
+    switch_first(&pool, &first, switched);
+
+    assert_eq!(pool.complete_turn(&first, "a2"), "run-a");
     pool.complete_turn(&second, "b2");
 
     let (starts, releases, submitted) = pool.counts();
     assert_eq!(releases, ["run-a"]);
-    assert_eq!(starts, 3);
+    assert_eq!(starts, 2);
+    assert_eq!(pool.runner.state.lock().unwrap().resumes, 1);
     assert_eq!(submitted, ["b2"]);
 }

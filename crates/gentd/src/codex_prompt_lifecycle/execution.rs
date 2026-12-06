@@ -72,6 +72,11 @@ pub(crate) trait CodexPromptExecution: PublicProviderRunner {
         prompt: &str,
         attachments: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError>;
+    fn update_codex_settings(
+        &self,
+        run_id: &str,
+        options: &gent_drivers::codex_session::CodexTurnOptions,
+    ) -> Result<bool, PublicProviderRunError>;
     fn respond_codex_control(
         &self,
         run_id: &str,
@@ -205,6 +210,14 @@ where
         attachments: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
         self.steer_turn(run_id, message_id, prompt, attachments)
+    }
+
+    fn update_codex_settings(
+        &self,
+        run_id: &str,
+        options: &gent_drivers::codex_session::CodexTurnOptions,
+    ) -> Result<bool, PublicProviderRunError> {
+        self.update_settings(run_id, options)
     }
 
     fn respond_codex_control(

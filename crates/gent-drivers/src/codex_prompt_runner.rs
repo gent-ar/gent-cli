@@ -161,6 +161,16 @@ where
             .map_err(map_error)
     }
 
+    pub fn update_settings(
+        &self,
+        run_id: &str,
+        options: &crate::codex_session::CodexTurnOptions,
+    ) -> Result<bool, PublicProviderRunError> {
+        lock(&self.runner)
+            .update_settings(run_id, options)
+            .map_err(map_error)
+    }
+
     pub fn interrupt_turn(&self, run_id: &str) -> Result<(), PublicProviderRunError> {
         lock(&self.runner).interrupt_turn(run_id).map_err(map_error)
     }

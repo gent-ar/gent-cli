@@ -73,9 +73,16 @@ where
         if !self.is_current(conversation_id, run_id)? {
             return Ok(ProviderWarmOutcome::Superseded);
         }
-        if let Some(warm) = self.warm.get_mut(run_id) {
-            warm.since = now;
-            return Ok(ProviderWarmOutcome::AlreadyWarm);
+        if let Some(warm) = self.warm.get(run_id) {
+            let current = LaunchSetup::read(&self.runtime, conversation_id, run_id, &[])
+                .and_then(|setup| setup.key(&self.runtime, conversation_id));
+            if current.is_ok_and(|key| key == warm.key) {
+                if let Some(warm) = self.warm.get_mut(run_id) {
+                    warm.since = now;
+                }
+                return Ok(ProviderWarmOutcome::AlreadyWarm);
+            }
+            self.release_owned(run_id)?;
         }
         if self.warm_failures.backing_off(run_id, now) {
             return Ok(ProviderWarmOutcome::Unavailable);
@@ -170,6 +177,9 @@ where
             self.release_owned(run_id)?;
             return key.map(|_| Vec::new());
         }
+        let applied = self
+            .runtime
+            .selection_for_run(&prompt.message.conversation_id, run_id)?;
         self.active.insert(
             run_id.clone(),
             Binding {
@@ -185,6 +195,7 @@ where
                 permission: warm.key.1,
                 reconsidered_revision: None,
                 queued_permissions: std::collections::VecDeque::new(),
+                selection: crate::provider_run_state::live_selection::LiveSelection::new(applied),
             },
         );
         Ok(warm.held)

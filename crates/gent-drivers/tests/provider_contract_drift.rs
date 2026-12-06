@@ -19,6 +19,10 @@ const CODEX_METHODS_OUTSIDE_SCHEMA: &[(&str, &str)] = &[
         "thread/backgroundTerminals/clean",
         "experimental: generated only by `app-server generate-json-schema --experimental`",
     ),
+    (
+        "turn/settings/update",
+        "experimental: generated only by `app-server generate-json-schema --experimental`",
+    ),
 ];
 
 fn workspace() -> PathBuf {

@@ -6,9 +6,11 @@ mod interrupt;
 mod notifications;
 mod phase;
 mod responses;
+mod settings;
 mod steer;
 mod types;
 mod wire;
+pub use settings::CodexSettingsOutcome;
 pub use steer::CodexSteerOutcome;
 pub use types::{
     CodexSandboxPolicy, CodexSessionConfig, CodexSessionError, CodexSessionIngress,
@@ -27,6 +29,7 @@ pub struct CodexAppServerSession {
     phase: CodexSessionPhase,
     next_request_id: u64,
     steers: steer::CodexSteers,
+    settings_requests: std::collections::BTreeSet<u64>,
     terminal_cleans: std::collections::BTreeSet<u64>,
 }
 impl CodexAppServerSession {
@@ -38,6 +41,7 @@ impl CodexAppServerSession {
                 phase: CodexSessionPhase::AwaitInitialize { request_id, config },
                 next_request_id: 2,
                 steers: steer::CodexSteers::default(),
+                settings_requests: std::collections::BTreeSet::new(),
                 terminal_cleans: std::collections::BTreeSet::new(),
             },
             encode(&codex_initialize_request(request_id))?,
@@ -155,6 +159,9 @@ impl CodexAppServerSession {
             .ok_or(CodexSessionError::MalformedResponse)?;
         if self.terminal_cleans.remove(&response_id) {
             return Ok(CodexSessionIngress::Ignored);
+        }
+        if let Some(outcome) = settings::outcome(&mut self.settings_requests, response_id, frame) {
+            return Ok(CodexSessionIngress::Settings(outcome));
         }
         match self.steers.response(&self.phase, response_id, frame) {
             steer::CodexSteerResponse::Unrelated => self.response(response_id, frame),
