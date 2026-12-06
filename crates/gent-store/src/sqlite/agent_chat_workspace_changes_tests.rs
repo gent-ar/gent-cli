@@ -68,8 +68,9 @@ fn each_terminal_after_the_cursor_carries_its_workspace_and_baseline_and_records
         .unwrap();
     terminal(&ledger, "turn-1");
 
-    let turns = ledger.workspace_change_turns(head, 16).unwrap();
+    let (turns, next) = ledger.workspace_change_turns(head, 16).unwrap();
     assert_eq!(turns.len(), 1);
+    assert_eq!(next, ledger.agent_chat_projection_head().unwrap());
     let turn = &turns[0];
     assert_eq!(
         (
@@ -107,6 +108,28 @@ fn each_terminal_after_the_cursor_carries_its_workspace_and_baseline_and_records
         ledger
             .workspace_change_turns(turn.projection_cursor, 16)
             .unwrap()
+            .0
             .is_empty()
     );
+}
+
+#[test]
+fn a_full_page_continues_after_its_last_terminal_and_a_short_page_jumps_to_the_head() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    conversation(&ledger);
+    let head = ledger.agent_chat_projection_head().unwrap();
+    for turn in ["turn-1", "turn-2", "turn-3"] {
+        terminal(&ledger, turn);
+    }
+    let (first, next) = ledger.workspace_change_turns(head, 2).unwrap();
+    assert_eq!(first.len(), 2);
+    assert_eq!(next, first[1].projection_cursor);
+    let (rest, last) = ledger.workspace_change_turns(next, 2).unwrap();
+    assert_eq!(
+        rest.iter()
+            .map(|turn| turn.turn_id.as_str())
+            .collect::<Vec<_>>(),
+        ["turn-3"]
+    );
+    assert_eq!(last, ledger.agent_chat_projection_head().unwrap());
 }

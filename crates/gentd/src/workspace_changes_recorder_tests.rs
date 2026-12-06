@@ -150,5 +150,45 @@ fn a_finished_turn_records_the_files_a_shell_wrote_since_the_first_prompt() {
     );
     assert_eq!(recorded[0]["truncated"], false);
     assert!(workspace_changes(&ledger, &unversioned).is_empty());
+    let settled = record_after(&ledger, cursor).unwrap();
+    assert_eq!(record_after(&ledger, settled).unwrap(), settled);
+    assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);
+}
+
+#[test]
+fn commits_without_a_terminal_advance_to_the_head_and_a_later_terminal_records_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
+    let repository = tempfile::tempdir().unwrap();
+    let workspace = repository.path().canonicalize().unwrap();
+    git(&workspace, &["init", "--quiet"]);
+    let conversation_id = conversation(&ledger, "git", &workspace);
+    let start = ledger.agent_chat_projection_head().unwrap();
+    capture_baseline(&ledger, &conversation_id.0, HostEpoch(1)).unwrap();
+    ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("request-waiting".into()),
+            receipt_id: ReceiptId("receipt-waiting".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation_id.clone(),
+            disposition: AgentChatPromptDisposition::Queue,
+            text: "later".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap();
+    let head = ledger.agent_chat_projection_head().unwrap();
+    assert!(head > start);
+
+    let cursor = record_after(&ledger, start).unwrap();
+    assert_eq!(cursor, head);
+
+    fs::write(workspace.join("written.txt"), "one\n").unwrap();
+    finished_turn(&ledger, &conversation_id, "git");
+    let cursor = record_after(&ledger, cursor).unwrap();
+    assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);
+    let cursor = record_after(&ledger, cursor).unwrap();
+    assert_eq!(cursor, ledger.agent_chat_projection_head().unwrap());
     assert_eq!(record_after(&ledger, cursor).unwrap(), cursor);
+    assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);
 }

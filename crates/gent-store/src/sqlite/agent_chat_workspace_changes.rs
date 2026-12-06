@@ -86,14 +86,21 @@ impl SqliteLedger {
         &self,
         after_cursor: u64,
         limit: usize,
-    ) -> Result<Vec<WorkspaceChangeTurn>, LedgerError> {
+    ) -> Result<(Vec<WorkspaceChangeTurn>, u64), LedgerError> {
         let connection = self.lock()?;
-        let mut statement = connection
-            .prepare("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), w.canonical_path, json_extract(b.payload, '$.tree') FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN events b ON b.event_id = 'agent-chat-workspace-baseline:' || p.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 ORDER BY p.cursor LIMIT ?2")
+        let head: u64 = connection
+            .query_row(
+                "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
+                [],
+                |row| row.get(0),
+            )
             .map_err(storage_error)?;
-        statement
+        let mut statement = connection
+            .prepare_cached("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), w.canonical_path, json_extract(b.payload, '$.tree') FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN events b ON b.event_id = 'agent-chat-workspace-baseline:' || p.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 AND p.cursor <= ?2 ORDER BY p.cursor LIMIT ?3")
+            .map_err(storage_error)?;
+        let turns = statement
             .query_map(
-                params![after_cursor, i64::try_from(limit).unwrap_or(i64::MAX)],
+                params![after_cursor, head, i64::try_from(limit).unwrap_or(i64::MAX)],
                 |row| {
                     Ok(WorkspaceChangeTurn {
                         projection_cursor: row.get(0)?,
@@ -108,7 +115,12 @@ impl SqliteLedger {
             )
             .map_err(storage_error)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)
+            .map_err(storage_error)?;
+        let next = match turns.last() {
+            Some(last) if turns.len() >= limit => last.projection_cursor,
+            _ => head.max(after_cursor),
+        };
+        Ok((turns, next))
     }
 
     pub fn record_workspace_changes(

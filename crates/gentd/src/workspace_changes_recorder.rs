@@ -33,16 +33,14 @@ pub(crate) fn capture_baseline(
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn record_after(ledger: &SqliteLedger, mut cursor: u64) -> Result<u64, String> {
+pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, String> {
+    let mut cursor = cursor;
     loop {
-        let turns = ledger
+        let (turns, next) = ledger
             .workspace_change_turns(cursor, TURN_PAGE)
             .map_err(|error| error.to_string())?;
-        if turns.is_empty() {
-            return Ok(cursor);
-        }
+        let full = turns.len() >= TURN_PAGE;
         for turn in turns {
-            cursor = turn.projection_cursor;
             let Some(baseline) = &turn.baseline_tree else {
                 continue;
             };
@@ -59,6 +57,10 @@ pub(crate) fn record_after(ledger: &SqliteLedger, mut cursor: u64) -> Result<u64
                     turn.turn_id
                 );
             }
+        }
+        cursor = next;
+        if !full {
+            return Ok(cursor);
         }
     }
 }
