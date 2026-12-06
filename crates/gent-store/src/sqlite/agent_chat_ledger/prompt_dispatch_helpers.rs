@@ -203,6 +203,19 @@ pub(super) fn transition(
     host_epoch: HostEpoch,
     step: DispatchTransition,
 ) -> Result<(), LedgerError> {
+    transition_with(ledger, message_id, coordinator_id, host_epoch, step, |_| {
+        Ok(())
+    })
+}
+
+pub(super) fn transition_with(
+    ledger: &SqliteLedger,
+    message_id: &str,
+    coordinator_id: &str,
+    host_epoch: HostEpoch,
+    step: DispatchTransition,
+    record: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), LedgerError>,
+) -> Result<(), LedgerError> {
     let DispatchTransition {
         expected,
         state,
@@ -236,6 +249,7 @@ pub(super) fn transition(
             "agent chat dispatch is not owned by this coordinator".into(),
         ));
     }
+    record(&transaction)?;
     if rejected {
         super::super::super::agent_chat_steer_target::reject(&transaction, message_id, host_epoch)?;
     } else if state == "pending" {

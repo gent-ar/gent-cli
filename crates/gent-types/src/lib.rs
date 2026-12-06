@@ -110,7 +110,8 @@ pub use agent_chat_intent::{
 pub use agent_chat_ledger::{AgentChatConversationCreate, AgentChatConversationCreated};
 pub use agent_chat_prompt::{
     AgentChatPromptCreate, AgentChatPromptDelivery, AgentChatPromptDisposition,
-    AgentChatPromptError, AgentChatPromptSaved, PromptHoldReason, validate_tool_source_ids,
+    AgentChatPromptError, AgentChatPromptSaved, AgentChatSteerReturn, AgentChatSteerReturnReason,
+    PromptHoldReason, validate_tool_source_ids,
 };
 pub use agent_chat_prompt_origin::AgentChatPromptOrigin;
 pub use agent_chat_rejection::AgentChatRejection;

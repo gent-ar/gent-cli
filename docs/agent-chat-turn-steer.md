@@ -8,8 +8,9 @@ render the facts below.
 A queued prompt is delivered as soon as possible, in queue order:
 
 - Claude and Codex take mid-turn input. While a turn runs, the provider lifecycle claims the
-  oldest queued prompt of the conversation into that turn (`claim_for_turn` in
-  `prompt_steer.rs`) and writes it: Claude as a stream-json user message with its own uuid,
+  oldest waiting prompt of the conversation into that turn (`claim_for_turn` in
+  `prompt_steer.rs`), whether it was queued or sent while the turn ran, so a sent prompt never
+  holds back the queue behind it, and writes it: Claude as a stream-json user message with its own uuid,
   Codex as `turn/steer` with `expectedTurnId` and `clientUserMessageId`. It runs under the
   running turn's run, selection and permission policy. Gentd records `promptSteered`, scoped to
   that turn, only when the provider confirms consumption (Claude `command_lifecycle started` or
@@ -18,6 +19,12 @@ A queued prompt is delivered as soon as possible, in queue order:
   rejected or unconfirmed steer, or a turn that ends first) goes back to the head of the queue
   and runs next. Claude may instead run a written prompt as its own next turn; Gentd then
   records `promptReleased` and opens that turn without resending.
+- A Codex steer is never returned silently. When Codex answers `turn/steer` with an error while
+  the turn still runs, Gentd records `promptSteerRejected` with reason `providerRejected` and
+  Codex's error text in `providerMessage` (once per prompt and turn), keeps the prompt at the head
+  of the queue and writes it again a second later, for as long as that turn runs. A steer still
+  unconsumed when the turn ends records `promptSteerRejected` with reason `providerUnconfirmed`
+  and runs as the next turn.
 - Claurst has no mid-turn input; its queued prompts run as the next turn.
 - A write that fails is rejected once (`promptSteerRejected`, `deliveryRejected`) and never
   claimed into a turn again; it runs as the next turn.
@@ -99,6 +106,8 @@ the provider cannot deliver while a turn is still open keeps the generic `agentC
  "hostEpoch":1,"cursor":43}
 ```
 
-`promptSteerRejected` has scope, `messageId`, `receiptId` and `reason`
-(`deliveryRejected`, or `deliveryUnprovable` after a daemon restart left a written prompt
-unconfirmed). Older ledgers may also hold `targetExpired` and `selectionSwitched`.
+`promptSteerRejected` has scope, `messageId`, `receiptId`, `reason` and, for
+`providerRejected`, `providerMessage`. Reasons: `deliveryRejected` (the write failed; it runs as
+the next turn), `deliveryUnprovable` (a daemon restart left a written prompt unconfirmed),
+`providerRejected` (Codex refused it for now; it stays queued and is retried in the same turn) and
+`providerUnconfirmed` (the turn ended before Codex took it; it runs as the next turn). Older ledgers may also hold `targetExpired` and `selectionSwitched`.

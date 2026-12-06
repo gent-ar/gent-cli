@@ -66,6 +66,7 @@ fn an_unconfirmed_steer_remains_available_to_remove() {
             message_id: "unconfirmed".into(),
             receipt_id: "steer-receipt".into(),
             reason: "deliveryUnprovable".into(),
+            provider_message: None,
         },
     ];
     let queue = queued_prompts(&facts);
@@ -94,6 +95,7 @@ fn rejected(cursor: u64, receipt: &str) -> ConversationActivityFact {
         message_id: "B".into(),
         receipt_id: receipt.into(),
         reason: "deliveryRejected".into(),
+        provider_message: None,
     }
 }
 
@@ -145,6 +147,7 @@ fn outstanding_receipts_are_distinct_from_unproven_delivery() {
             message_id: "unconfirmed".into(),
             receipt_id: "unknown".into(),
             reason: "deliveryUnprovable".into(),
+            provider_message: None,
         },
     ];
     let queue = queued_prompts(&facts);

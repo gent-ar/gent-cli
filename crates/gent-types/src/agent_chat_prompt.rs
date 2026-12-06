@@ -118,3 +118,26 @@ mod tests {
         );
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentChatSteerReturnReason {
+    ProviderRejected,
+    ProviderUnconfirmed,
+}
+
+impl AgentChatSteerReturnReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ProviderRejected => "providerRejected",
+            Self::ProviderUnconfirmed => "providerUnconfirmed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AgentChatSteerReturn {
+    pub turn_id: String,
+    pub reason: AgentChatSteerReturnReason,
+    pub provider_message: Option<String>,
+}

@@ -48,6 +48,7 @@ pub(super) struct Binding {
     sequence: u64,
     turns: crate::provider_run_state::RunTurns,
     steers: Vec<AgentChatPromptSaved>,
+    steer_retry_at: Option<std::time::Instant>,
     upgraded: bool,
     last_dispatch: u64,
     idle_since: Option<std::time::Instant>,

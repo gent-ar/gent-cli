@@ -177,6 +177,7 @@ where
                 sequence: 0,
                 turns: crate::provider_run_state::RunTurns::settled(),
                 steers: Vec::new(),
+                steer_retry_at: None,
                 upgraded: warm.upgraded,
                 last_dispatch: warm.last_dispatch,
                 idle_since: None,

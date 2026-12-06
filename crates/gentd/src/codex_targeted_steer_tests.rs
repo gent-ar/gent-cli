@@ -126,6 +126,7 @@ fn a_joined_prompt_is_steered_when_consumed_and_otherwise_runs_as_the_next_turn(
                 terminal,
                 CodexRunnerEffect::Steer(CodexSteerOutcome::Rejected {
                     message_id: queued.message.message_id.clone(),
+                    error: "turn ended".into(),
                 }),
             ],
             _ => vec![terminal],
@@ -148,10 +149,9 @@ fn a_joined_prompt_is_steered_when_consumed_and_otherwise_runs_as_the_next_turn(
             facts.iter().any(|fact| matches!(fact,ConversationActivityFact::PromptSteered {scope,message_id,receipt_id,..} if scope.turn_id==original && message_id==&queued.message.message_id && receipt_id=="queued-receipt")),
             "{ordering}"
         );
-        assert!(
-            !facts
-                .iter()
-                .any(|fact| matches!(fact, ConversationActivityFact::PromptSteerRejected { .. })),
+        assert_eq!(
+            facts.iter().any(|fact| matches!(fact, ConversationActivityFact::PromptSteerRejected { scope, reason, .. } if scope.turn_id == original && reason == if ordering == "rejected" { "providerRejected" } else { "providerUnconfirmed" })),
+            !joined,
             "{ordering}"
         );
         let phase = ledger
@@ -175,4 +175,72 @@ fn a_joined_prompt_is_steered_when_consumed_and_otherwise_runs_as_the_next_turn(
         );
         assert_eq!(runner.state.lock().unwrap().starts, 1);
     }
+}
+
+#[test]
+fn a_steer_codex_refuses_mid_turn_is_projected_with_its_error_and_retried_in_the_same_turn() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let conversation = setup_conversation(&ledger);
+    save(&ledger, &conversation, "active", "first");
+    let original = ledger.list_run_turns("run-a").unwrap()[0].turn_id.clone();
+    let queued = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("queued".into()),
+            receipt_id: ReceiptId("queued-receipt".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation.clone(),
+            disposition: AgentChatPromptDisposition::Queue,
+            text: "later".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap();
+    crate::readiness_test_support::release(&ledger, &queued);
+    let runner = Runner::default();
+    let mut host = host(&ledger, runner.clone());
+    host.tick().unwrap();
+    runner
+        .state
+        .lock()
+        .unwrap()
+        .effects
+        .push_back(vec![CodexRunnerEffect::Fact(
+            PublicWireFact::SessionStarted {
+                provider_session_id: "native-thread".into(),
+            },
+        )]);
+    host.tick().unwrap();
+    assert_eq!(runner.state.lock().unwrap().steers.len(), 1);
+    for _ in 0..2 {
+        runner
+            .state
+            .lock()
+            .unwrap()
+            .effects
+            .push_back(vec![CodexRunnerEffect::Steer(
+                CodexSteerOutcome::Rejected {
+                    message_id: queued.message.message_id.clone(),
+                    error: "cannot steer a review turn".into(),
+                },
+            )]);
+        host.tick().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        host.tick().unwrap();
+    }
+    assert_eq!(runner.state.lock().unwrap().steers.len(), 3);
+    assert_eq!(runner.state.lock().unwrap().submitted.len(), 0);
+    let facts = ledger
+        .read_conversation_activity_page(&conversation.0, "run-a", 0, 50)
+        .unwrap()
+        .facts;
+    let rejections = facts
+        .iter()
+        .filter(|fact| matches!(fact, ConversationActivityFact::PromptSteerRejected { scope, reason, provider_message, message_id, .. } if scope.turn_id == original && reason == "providerRejected" && provider_message.as_deref() == Some("cannot steer a review turn") && message_id == &queued.message.message_id))
+        .count();
+    assert_eq!(rejections, 1, "{facts:?}");
+    assert!(
+        !facts
+            .iter()
+            .any(|fact| matches!(fact, ConversationActivityFact::PromptReleased { .. }))
+    );
 }

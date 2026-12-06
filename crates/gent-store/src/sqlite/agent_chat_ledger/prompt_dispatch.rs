@@ -178,6 +178,15 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
     ) -> Result<Vec<String>, LedgerError> {
         super::super::agent_chat_stop::canceled_written(&*self.lock()?, &run_id.0)
     }
+    fn return_steered_agent_chat_prompt(
+        &self,
+        message_id: &str,
+        coordinator_id: &str,
+        host_epoch: HostEpoch,
+        returned: &gent_types::AgentChatSteerReturn,
+    ) -> Result<(), LedgerError> {
+        steer::return_unconsumed(self, message_id, coordinator_id, host_epoch, returned)
+    }
     fn deliver_steered_agent_chat_prompt(
         &self,
         message_id: &str,

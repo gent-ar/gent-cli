@@ -198,6 +198,18 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         ))
     }
 
+    fn return_steered_agent_chat_prompt(
+        &self,
+        _: &str,
+        _: &str,
+        _: HostEpoch,
+        _: &gent_types::AgentChatSteerReturn,
+    ) -> Result<(), LedgerError> {
+        Err(LedgerError::Invariant(
+            "agent chat steered prompt return is unavailable".into(),
+        ))
+    }
+
     fn deliver_steered_agent_chat_prompt(
         &self,
         _: &str,

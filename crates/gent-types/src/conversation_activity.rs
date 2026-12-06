@@ -178,6 +178,8 @@ pub enum ConversationActivityFact {
         message_id: String,
         receipt_id: String,
         reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider_message: Option<String>,
     },
     PromptSteered {
         #[serde(flatten)]

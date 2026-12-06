@@ -1,6 +1,6 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatRunId, ConversationActivityFact,
+    AgentChatPromptSaved, AgentChatRunId, AgentChatSteerReturn, ConversationActivityFact,
     ConversationActivityScope, HostEpoch,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
@@ -52,7 +52,7 @@ pub(super) fn claim_for_turn(
         }
     };
     let mut prompt = saved(&transaction, &message_id)?;
-    if state != "pending" || prompt.disposition != AgentChatPromptDisposition::Queue {
+    if state != "pending" {
         transaction.commit().map_err(storage_error)?;
         return Ok(None);
     }
@@ -178,6 +178,51 @@ fn settle(
         },
     )?;
     transaction.commit().map_err(storage_error)
+}
+
+pub(super) fn return_unconsumed(
+    ledger: &SqliteLedger,
+    message_id: &str,
+    coordinator_id: &str,
+    host_epoch: HostEpoch,
+    returned: &AgentChatSteerReturn,
+) -> Result<(), LedgerError> {
+    super::helpers::transition_with(
+        ledger,
+        message_id,
+        coordinator_id,
+        host_epoch,
+        super::helpers::DispatchTransition::RELEASE_UNSTARTED,
+        |transaction| {
+            let event_id = format!(
+                "agent-chat-steer:{message_id}:{}:{}",
+                returned.turn_id,
+                returned.reason.as_str()
+            );
+            if super::super::super::queries::find_event(transaction, &event_id)?.is_some() {
+                return Ok(());
+            }
+            let prompt = saved(transaction, message_id)?;
+            append(
+                transaction,
+                event_id,
+                prompt.receipt.receipt_id.clone(),
+                ConversationActivityFact::PromptSteerRejected {
+                    scope: ConversationActivityScope {
+                        conversation_id: prompt.message.conversation_id.clone(),
+                        run_id: prompt.message.run_id.clone(),
+                        turn_id: returned.turn_id.clone(),
+                        host_epoch,
+                        cursor: 0,
+                    },
+                    message_id: message_id.into(),
+                    receipt_id: prompt.receipt.receipt_id.0,
+                    reason: returned.reason.as_str().into(),
+                    provider_message: returned.provider_message.clone(),
+                },
+            )
+        },
+    )
 }
 
 fn retire_queued_turn(

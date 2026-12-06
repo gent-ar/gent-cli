@@ -191,6 +191,7 @@ fn expire(
             message_id: message.into(),
             receipt_id: receipt,
             reason: reason.into(),
+            provider_message: None,
         },
     )
 }

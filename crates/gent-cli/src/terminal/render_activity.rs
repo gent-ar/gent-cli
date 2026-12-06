@@ -149,6 +149,25 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
                 Color::Yellow,
             )
         }
+        ConversationActivityFact::PromptSteerRejected {
+            reason,
+            provider_message,
+            ..
+        } if reason == "providerRejected" => (
+            format!(
+                "Provider refused the prompt for now ({}); retrying while the turn runs",
+                provider_message.as_deref().unwrap_or("no reason given")
+            ),
+            Color::Yellow,
+        ),
+        ConversationActivityFact::PromptSteerRejected { reason, .. }
+            if reason == "providerUnconfirmed" =>
+        {
+            (
+                "Prompt was not taken into the turn; it runs next".into(),
+                Color::Yellow,
+            )
+        }
         ConversationActivityFact::PromptSteerRejected { .. } => (
             "Steer rejected; prompt remains queued".into(),
             Color::Yellow,

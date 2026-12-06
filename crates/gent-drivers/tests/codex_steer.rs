@@ -166,7 +166,8 @@ fn a_rejected_steer_is_reported_without_failing_the_session() {
             json!({"id": 4, "error": {"code": -32600, "message": "no active turn to steer"}})
         ),
         [CodexSteerOutcome::Rejected {
-            message_id: "message-1".into()
+            message_id: "message-1".into(),
+            error: "no active turn to steer".into(),
         }]
     );
     driver

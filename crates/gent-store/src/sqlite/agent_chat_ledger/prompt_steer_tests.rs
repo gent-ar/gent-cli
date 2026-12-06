@@ -14,6 +14,14 @@ const EPOCH: HostEpoch = HostEpoch(1);
 const COORDINATOR: &str = "gentd-1";
 
 fn queued(ledger: &SqliteLedger, request_id: &str) -> gent_types::AgentChatPromptSaved {
+    pending(ledger, request_id, AgentChatPromptDisposition::Queue)
+}
+
+fn pending(
+    ledger: &SqliteLedger,
+    request_id: &str,
+    disposition: AgentChatPromptDisposition,
+) -> gent_types::AgentChatPromptSaved {
     let saved = ledger
         .save_agent_chat_prompt_with_origin(
             &AgentChatPromptCreate {
@@ -21,7 +29,7 @@ fn queued(ledger: &SqliteLedger, request_id: &str) -> gent_types::AgentChatPromp
                 receipt_id: ReceiptId(request_id.into()),
                 host_epoch: EPOCH,
                 conversation_id: AgentChatConversationId("conversation-1".into()),
-                disposition: AgentChatPromptDisposition::Queue,
+                disposition,
                 text: request_id.into(),
                 attachment_ids: vec![],
                 tool_source_ids: vec![],
@@ -166,4 +174,29 @@ fn send_now_stops_further_prompts_from_joining_the_turn_it_interrupts() {
     assert_eq!(turn, root.message.turn_id);
     queued(&ledger, "later");
     assert_eq!(claim(&ledger, &root), None);
+}
+
+#[test]
+fn a_prompt_sent_while_the_turn_runs_joins_it_and_never_holds_back_the_queue_behind_it() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let root = root_turn(&ledger);
+    let sent = pending(&ledger, "sent", AgentChatPromptDisposition::Send);
+    let queued_after = queued(&ledger, "queued-after");
+
+    assert_eq!(claim(&ledger, &root), Some(sent.message.message_id.clone()));
+    ledger
+        .begin_agent_chat_prompt_launch(&sent.message.message_id, COORDINATOR, EPOCH)
+        .unwrap();
+    ledger
+        .deliver_steered_agent_chat_prompt(
+            &sent.message.message_id,
+            COORDINATOR,
+            EPOCH,
+            &root.message.turn_id,
+        )
+        .unwrap();
+    assert_eq!(
+        claim(&ledger, &root),
+        Some(queued_after.message.message_id.clone())
+    );
 }

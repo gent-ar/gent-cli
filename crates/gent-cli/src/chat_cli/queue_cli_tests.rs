@@ -194,6 +194,7 @@ async fn explicit_steer_rejects_unproven_delivery() {
                 message_id: "queued-message".into(),
                 receipt_id: "receipt".into(),
                 reason: "deliveryUnprovable".into(),
+                provider_message: None,
             },
         ],
         "could not be proven",

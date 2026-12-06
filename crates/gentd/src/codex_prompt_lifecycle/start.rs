@@ -85,6 +85,7 @@ where
                     sequence: 0,
                     turns: crate::provider_run_state::RunTurns::prompt_started(),
                     steers: Vec::new(),
+                    steer_retry_at: None,
                     upgraded,
                     last_dispatch: 0,
                     idle_since: None,

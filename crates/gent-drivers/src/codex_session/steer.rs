@@ -7,7 +7,7 @@ use super::{CodexSessionError, CodexSessionPhase, MAX_PROMPT_BYTES, wire::encode
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CodexSteerOutcome {
     Consumed { message_id: String },
-    Rejected { message_id: String },
+    Rejected { message_id: String, error: String },
     Unconfirmed { message_id: String },
 }
 
@@ -118,10 +118,15 @@ impl CodexSteers {
             return CodexSteerResponse::Accepted;
         }
         self.forget(&message_id);
-        CodexSteerResponse::Outcome(if frame.get("error").is_some() {
-            CodexSteerOutcome::Rejected { message_id }
-        } else {
-            CodexSteerOutcome::Unconfirmed { message_id }
+        CodexSteerResponse::Outcome(match frame.get("error") {
+            Some(error) => CodexSteerOutcome::Rejected {
+                message_id,
+                error: error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| error.to_string(), str::to_owned),
+            },
+            None => CodexSteerOutcome::Unconfirmed { message_id },
         })
     }
 
