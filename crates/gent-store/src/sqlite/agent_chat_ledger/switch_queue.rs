@@ -30,7 +30,10 @@ pub(super) fn carry_to_selected_run(
     carry_undispatched_prompts(transaction)?;
     transaction
         .execute(
-            "UPDATE agent_chat_prompt_dispatches SET state = 'awaiting_readiness' WHERE state = 'pending' AND message_id IN (SELECT message_id FROM conversation_messages WHERE run_id = ?1) AND NOT EXISTS (SELECT 1 FROM agent_chat_prompt_dispatches running JOIN conversation_messages m ON m.message_id = running.message_id WHERE m.conversation_id = (SELECT conversation_id FROM runs WHERE run_id = ?1) AND running.state IN ('claimed', 'launching', 'started'))",
+            &format!(
+                "UPDATE agent_chat_prompt_dispatches SET state = 'awaiting_readiness' WHERE state = 'pending' AND message_id IN (SELECT message_id FROM conversation_messages WHERE run_id = ?1) AND NOT EXISTS (SELECT 1 FROM agent_chat_prompt_dispatches running JOIN conversation_messages m ON m.message_id = running.message_id WHERE m.conversation_id = (SELECT conversation_id FROM runs WHERE run_id = ?1) AND {} IN ('claimed', 'launching', 'started'))",
+                super::super::liveness::dispatch_state("running")
+            ),
             [run_id],
         )
         .map_err(storage_error)?;

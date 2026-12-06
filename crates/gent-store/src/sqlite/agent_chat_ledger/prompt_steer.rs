@@ -58,6 +58,7 @@ pub(super) fn claim_for_turn(
             params![coordinator_id, host_epoch.0, message_id],
         )
         .map_err(storage_error)?;
+    super::helpers::begin_turn(&transaction, &prompt.message.turn_id, host_epoch)?;
     transaction
         .execute(
             "INSERT INTO agent_chat_steer_targets(message_id, receipt_id, run_id, turn_id, state) VALUES (?1, ?2, ?3, ?4, 'claimed') ON CONFLICT(message_id) DO UPDATE SET receipt_id = excluded.receipt_id, run_id = excluded.run_id, turn_id = excluded.turn_id, state = 'claimed'",

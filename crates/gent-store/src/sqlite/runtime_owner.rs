@@ -17,7 +17,11 @@ impl SqliteLedger {
             return Err(LedgerError::IngressClosed { epoch });
         }
         let busy: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_chat_prompt_dispatches WHERE state IN ('provisioning', 'claimed', 'launching', 'started')) OR EXISTS(SELECT 1 FROM pending_provider_permissions)",
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM agent_chat_prompt_dispatches d WHERE {} IN ('provisioning', 'claimed', 'launching', 'started')) OR EXISTS(SELECT 1 FROM pending_provider_permissions p WHERE {})",
+                super::liveness::dispatch_state("d"),
+                super::liveness::permission_live("p")
+            ),
             [], |row| row.get(0),
         ).map_err(storage_error)?;
         if busy {
@@ -91,9 +95,23 @@ mod tests {
     fn unresolved_permission_blocks_repair_even_if_dispatch_is_settled() {
         let ledger = ledger("settled");
         ledger.lock().unwrap().execute(
-            "INSERT INTO pending_provider_permissions(decision_id,conversation_id,run_id,binding_json,request_json) VALUES ('decision','conversation','run','{}','{}')", [],
+            "INSERT INTO pending_provider_permissions(decision_id,conversation_id,run_id,binding_json,request_json) VALUES ('decision','conversation','run','{\"hostEpoch\":1}','{}')", [],
         ).unwrap();
         assert!(ledger.quiesce_idle_owner(HostEpoch(1)).is_err());
         assert_eq!(ledger.host_ingress().unwrap().mode, IngressMode::Open);
+    }
+
+    #[test]
+    fn work_left_by_an_earlier_gentd_does_not_keep_the_owner_busy() {
+        for state in ["claimed", "launching", "started"] {
+            let ledger = ledger(state);
+            ledger.lock().unwrap().execute_batch(
+                "UPDATE agent_chat_prompt_dispatches SET host_epoch = 1;
+                 UPDATE host_state SET epoch = 2;
+                 INSERT INTO pending_provider_permissions(decision_id,conversation_id,run_id,binding_json,request_json) VALUES ('decision','conversation','run','{\"hostEpoch\":1}','{}');",
+            ).unwrap();
+            ledger.quiesce_idle_owner(HostEpoch(2)).unwrap();
+            assert_eq!(ledger.host_ingress().unwrap().mode, IngressMode::Closed);
+        }
     }
 }

@@ -97,7 +97,8 @@ pub(super) fn queue_delivery(
     let running = db
         .query_row(
             &format!(
-                "SELECT t.turn_id, s.provider FROM turns t JOIN agent_chat_run_selections s ON s.run_id=t.run_id WHERE t.conversation_id=?1 AND t.phase IN ('active','waitingPermission','waitingQuestion') AND (t.turn_id IN (SELECT m.turn_id {LIVE_DISPATCHED_TURN}) OR NOT EXISTS(SELECT 1 FROM conversation_messages m WHERE m.turn_id=t.turn_id)) ORDER BY t.rowid DESC LIMIT 1"
+                "SELECT t.turn_id, s.provider FROM turns t JOIN agent_chat_run_selections s ON s.run_id=t.run_id WHERE t.conversation_id=?1 AND {} AND (t.turn_id IN (SELECT m.turn_id {LIVE_DISPATCHED_TURN}) OR NOT EXISTS(SELECT 1 FROM conversation_messages m WHERE m.turn_id=t.turn_id)) ORDER BY t.rowid DESC LIMIT 1",
+                super::liveness::turn_open("t")
             ),
             params![conversation, None::<&str>, epoch.0],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),

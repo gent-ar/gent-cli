@@ -58,6 +58,7 @@ mod historical_tool_output;
 mod host_mcp_journal;
 mod leases;
 mod lifecycle_work_recovery;
+mod liveness;
 mod mcp_connector_ledger;
 mod mcp_connectors;
 mod normalized_session_activity;

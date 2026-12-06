@@ -27,7 +27,8 @@ confirmation persists Bypass without a launch flag; Autonomous/Bypass fail close
 A policy revision may also carry command grants (`allowedCommands`: a tool name, literal leading
 words and whether further arguments are allowed), appended by an `approveCommandPattern` decision
 under `agent-chat-permission-command-grants-v1`; a compound or expanding shell command never
-matches a grant. The ledger schema is `gent-fresh-schema-v36`; opening an older ledger adds the
+matches a grant. The ledger schema is `gent-fresh-schema-v37`; opening a v36 ledger only adds
+`turns.host_epoch` and `host_state.epoch_floor` without rewriting history, and opening an older ledger adds the
 missing pieces (`policies.allowed_commands`, `agent_chat_side_questions.failure_code` with
 `providerFailed` for earlier failures, `agent_chat_transcript_events.recorded_at_unix_ms`,
 the status indexes, the `agent_chat_projection_turns` turn-boundary index and its backfill) in
@@ -40,6 +41,16 @@ and every follower wakes on it instead of polling. Conversation status is read f
 and the pending-permission row (`gent-store` `run_live_status.rs`), and every turn, including one
 a provider starts on its own, becomes terminal through one settlement (`turn_terminal::settle`),
 so a repeated settle records no second terminal or decision fact.
+
+Liveness is derived when read, by one rule in `gent-store` `liveness.rs`. A turn is stamped with
+the host epoch that began it (claim, steer claim or provider start). An open turn is running only
+when that epoch is current or its prompt has not begun (held, provisioning, pending, or claimed in
+an earlier epoch); otherwise it reads `interrupted`. An earlier epoch's `claimed` dispatch reads
+`pending` and its `launching`/`started` dispatch reads `unprovable`. Activity, lifecycle work and
+background tools count only after `host_state.epoch_floor`, the last event cursor when the epoch
+was fenced, and a pending permission counts only when its binding names the current epoch. Every
+serving mode fences a reopened ledger at startup, except a runtime-update successor, which opens
+its epoch after binding IPC.
 
 The agent-chat domains are `gent-adapters`, `gent-drivers`, `gent-git`,
 `gent-mcp`, the private external-provider bridge port, and the durable

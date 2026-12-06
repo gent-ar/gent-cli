@@ -53,7 +53,7 @@ pub(super) fn fence_and_open(
     );
     transaction
         .execute(
-            "UPDATE host_state SET epoch = ?1, ingress = 'open' WHERE singleton = 1",
+            "UPDATE host_state SET epoch = ?1, ingress = 'open', epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events) WHERE singleton = 1",
             [next.0],
         )
         .map_err(storage_error)?;

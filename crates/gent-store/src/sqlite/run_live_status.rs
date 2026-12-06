@@ -60,7 +60,7 @@ pub(super) fn read(
         RootState::default()
     };
     let generating = root.activity.is_some_and(RootActivity::is_generating);
-    let work = work(connection, run_id, 0)?;
+    let work = work(connection, run_id, super::liveness::floor(connection)?)?;
     let failed_work = work
         .values()
         .any(|work| work.phase == WorkPhase::Failed && work.at > root.started_after);
@@ -107,7 +107,8 @@ pub(super) fn latest_turn(
     connection
         .query_row(
             &format!(
-                "SELECT t.turn_id, t.phase FROM turns t WHERE t.run_id = ?1 AND NOT {} ORDER BY t.sequence DESC LIMIT 1",
+                "SELECT t.turn_id, {} FROM turns t WHERE t.run_id = ?1 AND NOT {} ORDER BY t.sequence DESC LIMIT 1",
+                super::liveness::turn_phase("t"),
                 super::agent_chat_queue_commands::turn_not_begun()
             ),
             [run_id],
@@ -132,7 +133,10 @@ fn latest_phase(
 fn pending_permission(connection: &Connection, run_id: &str) -> Result<bool, LedgerError> {
     connection
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM runs r JOIN pending_provider_permissions p ON p.conversation_id = r.conversation_id AND p.run_id = r.run_id WHERE r.run_id = ?1)",
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM runs r JOIN pending_provider_permissions p ON p.conversation_id = r.conversation_id AND p.run_id = r.run_id WHERE r.run_id = ?1 AND {})",
+                super::liveness::permission_live("p")
+            ),
             [run_id],
             |row| row.get(0),
         )
@@ -179,11 +183,13 @@ pub(super) fn open_work_turns(
     connection: &Connection,
     run_id: &str,
 ) -> Result<BTreeSet<String>, LedgerError> {
-    Ok(work(connection, run_id, 0)?
-        .into_values()
-        .filter(|work| work.phase.is_live())
-        .flat_map(|work| work.turns)
-        .collect())
+    Ok(
+        work(connection, run_id, super::liveness::floor(connection)?)?
+            .into_values()
+            .filter(|work| work.phase.is_live())
+            .flat_map(|work| work.turns)
+            .collect(),
+    )
 }
 
 pub(super) fn work_left_open_before(

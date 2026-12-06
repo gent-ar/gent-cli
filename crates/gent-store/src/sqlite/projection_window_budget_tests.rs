@@ -25,7 +25,7 @@ fn seed_with_open(ledger: &SqliteLedger, turns: &[(u64, usize)], open: usize) {
         };
         connection
             .execute(
-                "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES (?1, 'conversation', 'run', ?2, ?3)",
+                "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, 'conversation', 'run', ?2, ?3, 1)",
                 params![turn, index + 1, phase],
             )
             .unwrap();

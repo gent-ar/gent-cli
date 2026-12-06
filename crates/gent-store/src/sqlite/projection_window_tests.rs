@@ -1,8 +1,8 @@
 use rusqlite::{Connection, StatementStatus, params};
 
 use super::{
-    CARRIED_TURNS, CONVERSATION_RUNS, LATEST_ACTIVITY, LATEST_SUMMARY, TURN_CURSOR_PAGE,
-    TURN_FACTS, WINDOW_BUDGET,
+    CONVERSATION_RUNS, LATEST_ACTIVITY, LATEST_SUMMARY, TURN_CURSOR_PAGE, TURN_FACTS,
+    WINDOW_BUDGET, carried_turns_queries,
 };
 use crate::SqliteLedger;
 use crate::sqlite::agent_chat_projection_ledger::COLUMNS;
@@ -48,7 +48,7 @@ fn seed(ledger: &SqliteLedger, turns: u64, child_turn: Option<u64>) {
         let phase = if turn == turns { "active" } else { "completed" };
         connection
             .execute(
-                "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES (?1, 'conversation', 'run', ?2, ?3)",
+                "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, 'conversation', 'run', ?2, ?3, 1)",
                 params![format!("turn-{turn}"), turn, phase],
             )
             .unwrap();
@@ -108,13 +108,11 @@ fn window_reads(connection: &Connection, from: u64) -> Vec<(String, (i32, i32))>
     let facts = format!("{COLUMNS} {TURN_FACTS}");
     let latest = format!("{COLUMNS} {LATEST_ACTIVITY}");
     let summary = format!("{COLUMNS} {LATEST_SUMMARY}");
-    let mut reads = CARRIED_TURNS
-        .iter()
+    let mut reads = carried_turns_queries()
+        .into_iter()
         .map(|query| {
-            (
-                (*query).to_owned(),
-                steps(connection, query, params!["conversation", from]),
-            )
+            let cost = steps(connection, &query, params!["conversation", from]);
+            (query, cost)
         })
         .collect::<Vec<_>>();
     reads.push((
@@ -156,9 +154,10 @@ fn window_reads(connection: &Connection, from: u64) -> Vec<(String, (i32, i32))>
 fn every_window_read_searches_an_index() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let connection = ledger.lock().unwrap();
-    let mut plans = CARRIED_TURNS
+    let mut plans = carried_turns_queries()
         .iter()
         .flat_map(|query| plan(&connection, query, params!["conversation", 9]))
+        .filter(|step| !step.ends_with(" SUBQUERY") && !step.contains(" SUBQUERY "))
         .collect::<Vec<_>>();
     plans.extend(plan(
         &connection,

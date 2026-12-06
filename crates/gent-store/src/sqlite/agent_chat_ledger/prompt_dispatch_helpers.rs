@@ -116,6 +116,20 @@ pub(crate) fn saved(
         .map_err(storage_error)
 }
 
+pub(super) fn begin_turn(
+    transaction: &Transaction<'_>,
+    turn_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    transaction
+        .execute(
+            "UPDATE turns SET host_epoch = ?1 WHERE turn_id = ?2",
+            params![host_epoch.0, turn_id],
+        )
+        .map(|_| ())
+        .map_err(storage_error)
+}
+
 pub(super) fn has_pending(
     ledger: &SqliteLedger,
     provider: AgentChatProvider,

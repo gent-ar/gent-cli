@@ -4,7 +4,8 @@ use rusqlite::{Connection, Transaction, params_from_iter, types::Value};
 
 use super::{conversation_activity_ledger, queries};
 
-const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_tool WHERE f.rowid > ?2 AND json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
+const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_tool WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
+const RUN: &str = " AND f.conversation_id = (SELECT r.conversation_id FROM runs r WHERE r.run_id = ?1) AND f.run_id = ?1 AND f.cursor > ?2";
 
 pub(super) enum Scope<'a> {
     Run(&'a str),
@@ -19,21 +20,24 @@ fn open(
     connection: &Connection,
     scope: &Scope<'_>,
 ) -> Result<Vec<(u64, ConversationActivityFact)>, LedgerError> {
-    let (filter, parameter) = match scope {
-        Scope::Run(run_id) => (" AND f.run_id = ?1", Value::from((*run_id).to_owned())),
+    let (filter, parameter, since) = match scope {
+        Scope::Run(run_id) => (
+            RUN,
+            Value::from((*run_id).to_owned()),
+            super::liveness::floor(connection)?,
+        ),
         Scope::Conversation(conversation_id) => (
-            " AND f.conversation_id = ?1",
+            " AND f.conversation_id = ?1 AND f.cursor > ?2",
             Value::from((*conversation_id).to_owned()),
+            super::liveness::floor(connection)?,
         ),
         Scope::BeforeEpoch(epoch) => (
-            " AND f.host_epoch < ?1",
+            " AND f.host_epoch < ?1 AND f.rowid > ?2",
             Value::from(i64::try_from(epoch.0).map_err(queries::storage_error)?),
+            super::restart_sweep::since(connection)?.activity_rowid,
         ),
     };
-    let since = Value::from(
-        i64::try_from(super::restart_sweep::since(connection)?.activity_rowid)
-            .map_err(queries::storage_error)?,
-    );
+    let since = Value::from(i64::try_from(since).map_err(queries::storage_error)?);
     let mut statement = connection
         .prepare_cached(&format!("{OPEN}{filter} ORDER BY f.cursor"))
         .map_err(queries::storage_error)?;
@@ -133,3 +137,7 @@ pub(super) fn end_after_restart(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "background_tools_plan_tests.rs"]
+mod plan_tests;

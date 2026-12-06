@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gent_ports::{IngressMode, Ledger};
 use gent_runtime::Coordinator;
 use gent_runtime::catalog::{RuntimeCapabilityProfile, declared_capabilities_with_profiles};
 use gent_store::SqliteLedger;
@@ -76,6 +77,16 @@ impl DaemonCompositionState {
     pub(crate) fn compatibility(&self) -> &CompatibilityAssessment {
         &self.compatibility
     }
+}
+
+pub(crate) fn fence_open_predecessor(data_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let ledger = SqliteLedger::open(data_dir.join("gent.db"))?;
+    let ingress = ledger.host_ingress()?;
+    if ingress.mode == IngressMode::Open {
+        ledger.close_ingress(ingress.epoch)?;
+        ledger.fence_and_open(ingress.epoch)?;
+    }
+    Ok(())
 }
 
 /// Builds the current observer-only daemon composition.

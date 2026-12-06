@@ -24,8 +24,8 @@ pub(super) fn observe(
     after_ordinal: u64,
 ) -> Result<Vec<GoalTurnObservation>, LedgerError> {
     let mut statement = connection
-        .prepare(
-            "SELECT o.ordinal, m.message_id, m.turn_id, m.run_id, COALESCE(r.receipt_id, ''), t.phase, COALESCE(d.state, 'settled'), te.origin_json, \
+        .prepare(&format!(
+            "SELECT o.ordinal, m.message_id, m.turn_id, m.run_id, COALESCE(r.receipt_id, ''), {}, COALESCE({}, 'settled'), te.origin_json, \
              EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') = 'promptHeld' AND json_extract(f.payload, '$.messageId') = m.message_id) \
              AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') IN ('promptReleased', 'promptCanceled') AND json_extract(f.payload, '$.messageId') = m.message_id) \
              FROM conversation_message_ordinals o \
@@ -36,7 +36,9 @@ pub(super) fn observe(
              LEFT JOIN receipts r ON r.idempotency_key = p.idempotency_key \
              LEFT JOIN agent_chat_transcript_events te ON te.event_id = 'user:' || m.message_id \
              WHERE o.conversation_id = ?1 AND o.ordinal > ?2 ORDER BY o.ordinal ASC LIMIT ?3",
-        )
+            super::super::liveness::turn_phase("t"),
+            super::super::liveness::dispatch_state("d")
+        ))
         .map_err(storage_error)?;
     let rows = statement
         .query_map(

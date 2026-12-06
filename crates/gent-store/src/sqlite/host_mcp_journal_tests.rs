@@ -31,7 +31,7 @@ fn host_mcp_schema_v26_and_v27_upgrade_without_resetting_existing_turns() {
             .unwrap()
             .query_row("SELECT identity FROM gent_schema", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(identity, "gent-fresh-schema-v36");
+        assert_eq!(identity, "gent-fresh-schema-v37");
     }
 }
 
@@ -65,7 +65,7 @@ fn seed(ledger: &SqliteLedger) -> HostMcpScope {
         INSERT INTO runs(run_id,provider,conversation_id) VALUES('run','claude','conversation');
         INSERT INTO workspaces(workspace_id,canonical_path) VALUES('workspace','C:/fixture');
         INSERT INTO agent_chat_conversations(conversation_id,root_run_id,provider,model,effort,mode,workspace_id) VALUES('conversation','run','claude','default','default','autonomous','workspace');
-        INSERT INTO turns VALUES('turn','conversation','run',1,'active');
+        INSERT INTO turns VALUES('turn','conversation','run',1,'active',1);
         INSERT INTO run_leases VALUES('run','owner',1);
         INSERT INTO policies(policy_id,workspace_id,scope,revision,allowed_tools) VALUES('policy','workspace','providerPermissions',1,'[]');").unwrap();
     HostMcpScope {

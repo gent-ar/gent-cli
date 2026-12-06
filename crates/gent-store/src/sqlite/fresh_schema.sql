@@ -2,11 +2,12 @@ CREATE TABLE gent_schema (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     identity TEXT NOT NULL
 );
-INSERT INTO gent_schema (singleton, identity) VALUES (1, 'gent-fresh-schema-v36');
+INSERT INTO gent_schema (singleton, identity) VALUES (1, 'gent-fresh-schema-v37');
 CREATE TABLE host_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     epoch INTEGER NOT NULL,
-    ingress TEXT NOT NULL DEFAULT 'open'
+    ingress TEXT NOT NULL DEFAULT 'open',
+    epoch_floor INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO host_state (singleton, epoch, ingress) VALUES (1, 1, 'open');
 CREATE TABLE receipts (
@@ -100,6 +101,7 @@ CREATE TABLE turns (
     run_id TEXT NOT NULL REFERENCES runs(run_id),
     sequence INTEGER NOT NULL CHECK (sequence > 0),
     phase TEXT NOT NULL,
+    host_epoch INTEGER,
     UNIQUE (run_id, sequence)
 );
 CREATE INDEX turns_by_run_sequence ON turns (run_id, sequence);

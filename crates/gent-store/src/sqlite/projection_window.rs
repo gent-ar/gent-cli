@@ -11,11 +11,19 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::agent_chat_projection_ledger::{COLUMNS, event};
 use super::{SqliteLedger, queries::storage_error};
 
-pub(super) const CARRIED_TURNS: [&str; 3] = [
-    "SELECT turn_id FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND last_projection_cursor >= ?2 AND first_projection_cursor < ?2",
-    "SELECT turn_id FROM turns WHERE conversation_id = ?1 AND phase NOT IN ('completed', 'interrupted', 'cancelled', 'failed') AND ?2 > 0",
-    "SELECT json_extract(binding_json, '$.turnId') FROM pending_provider_permissions WHERE conversation_id = ?1 AND ?2 > 0",
-];
+pub(super) fn carried_turns_queries() -> [String; 3] {
+    [
+        "SELECT turn_id FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND last_projection_cursor >= ?2 AND first_projection_cursor < ?2".into(),
+        format!(
+            "SELECT t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND {} AND ?2 > 0",
+            super::liveness::turn_open("t")
+        ),
+        format!(
+            "SELECT json_extract(p.binding_json, '$.turnId') FROM pending_provider_permissions p WHERE p.conversation_id = ?1 AND {} AND ?2 > 0",
+            super::liveness::permission_live("p")
+        ),
+    ]
+}
 pub(super) const CONVERSATION_RUNS: &str =
     "SELECT run_id FROM runs WHERE conversation_id = ?1 AND ?2 > 0";
 pub(super) const TURN_CURSOR_PAGE: &str = "SELECT turn_id, run_id, first_projection_cursor, first_transcript_cursor, first_activity_cursor FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND first_projection_cursor < ?2 ORDER BY first_projection_cursor DESC LIMIT ?3";
@@ -148,8 +156,8 @@ fn carried_turns(
     from_cursor: u64,
 ) -> Result<BTreeSet<String>, LedgerError> {
     let mut turns = BTreeSet::new();
-    for query in CARRIED_TURNS {
-        let mut statement = connection.prepare_cached(query).map_err(storage_error)?;
+    for query in carried_turns_queries() {
+        let mut statement = connection.prepare_cached(&query).map_err(storage_error)?;
         let rows = statement
             .query_map(params![conversation_id, from_cursor], |row| {
                 row.get::<_, Option<String>>(0)
@@ -254,17 +262,12 @@ fn last_turn(
 ) -> Result<Option<TurnRecord>, LedgerError> {
     connection
         .query_row(
-            "SELECT t.turn_id, t.conversation_id, t.run_id, t.sequence, t.phase FROM agent_chat_projection_turns b JOIN turns t ON t.turn_id = b.turn_id WHERE b.conversation_id = ?1 AND b.first_projection_cursor < ?2 ORDER BY b.first_projection_cursor DESC LIMIT 1",
+            &format!(
+                "{} JOIN agent_chat_projection_turns b ON b.turn_id = t.turn_id WHERE b.conversation_id = ?1 AND b.first_projection_cursor < ?2 ORDER BY b.first_projection_cursor DESC LIMIT 1",
+                super::conversations::turn_select("t")
+            ),
             params![conversation_id, from_cursor],
-            |row| {
-                Ok(TurnRecord {
-                    turn_id: row.get(0)?,
-                    conversation_id: row.get(1)?,
-                    run_id: row.get(2)?,
-                    sequence: row.get(3)?,
-                    phase: super::conversations::decode_phase(&row.get::<_, String>(4)?)?,
-                })
-            },
+            super::conversations::decode_turn,
         )
         .optional()
         .map_err(storage_error)

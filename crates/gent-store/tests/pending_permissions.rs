@@ -136,7 +136,7 @@ fn v17_pending_requests_survive_the_composite_identity_migration() {
                 |row| row.get::<_, String>(0),
             )
             .unwrap(),
-        "gent-fresh-schema-v36"
+        "gent-fresh-schema-v37"
     );
     assert_eq!(
         connection

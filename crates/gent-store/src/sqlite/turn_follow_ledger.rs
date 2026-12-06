@@ -1,7 +1,7 @@
 //! `SQLite` read-only implementation for exact durable turn following.
 
 use gent_ports::{LedgerError, TurnFollowPage, TurnFollowReader};
-use gent_types::{HostEpoch, TurnRecord};
+use gent_types::HostEpoch;
 use rusqlite::{OptionalExtension, params};
 
 use super::{
@@ -34,8 +34,12 @@ impl TurnFollowReader for SqliteLedger {
         let connection = self.lock()?;
         let turn = connection
             .query_row(
-                "SELECT turn_id, conversation_id, run_id, sequence, phase FROM turns WHERE conversation_id = ?1 AND run_id = ?2 AND turn_id = ?3",
-                params![conversation_id, run_id, turn_id], decode_turn,
+                &format!(
+                    "{} WHERE t.conversation_id = ?1 AND t.run_id = ?2 AND t.turn_id = ?3",
+                    super::conversations::turn_select("t")
+                ),
+                params![conversation_id, run_id, turn_id],
+                super::conversations::decode_turn,
             )
             .optional()
             .map_err(storage_error)?
@@ -68,14 +72,4 @@ impl TurnFollowReader for SqliteLedger {
             events,
         })
     }
-}
-
-fn decode_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<TurnRecord> {
-    Ok(TurnRecord {
-        turn_id: row.get(0)?,
-        conversation_id: row.get(1)?,
-        run_id: row.get(2)?,
-        sequence: row.get(3)?,
-        phase: super::conversations::decode_phase(&row.get::<_, String>(4)?)?,
-    })
 }

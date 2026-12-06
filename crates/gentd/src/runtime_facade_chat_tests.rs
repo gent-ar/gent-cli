@@ -162,6 +162,12 @@ fn selection_switch_mid_turn_is_accepted_and_applies_from_the_next_turn() {
             [],
         )
         .unwrap();
+    database
+        .execute(
+            "UPDATE turns SET host_epoch = 1 WHERE turn_id = (SELECT turn_id FROM conversation_messages WHERE text = 'running')",
+            [],
+        )
+        .unwrap();
     let policies = |database: &rusqlite::Connection| {
         database
             .query_row(

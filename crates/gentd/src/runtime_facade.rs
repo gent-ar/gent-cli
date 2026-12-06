@@ -69,7 +69,9 @@ pub(crate) use model_catalog::transport::ModelCatalogPort;
 
 #[cfg(test)]
 pub(crate) use composition::build_runtime;
-pub(crate) use composition::{DaemonCompositionState, build_runtime_with_update_checks};
+pub(crate) use composition::{
+    DaemonCompositionState, build_runtime_with_update_checks, fence_open_predecessor,
+};
 
 #[derive(Clone)]
 pub(crate) struct RuntimeFacade {

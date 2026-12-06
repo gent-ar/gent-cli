@@ -1,6 +1,42 @@
-use super::{has_column, has_table, has_tables};
+use super::{has_table, has_tables};
 use crate::sqlite::queries::storage_error;
 use gent_ports::LedgerError;
+use rusqlite::{Connection, OptionalExtension};
+
+pub(super) fn has_column(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+) -> Result<bool, LedgerError> {
+    connection
+        .query_row(
+            "SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2 LIMIT 1",
+            [table, column],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|row| row.is_some())
+        .map_err(storage_error)
+}
+
+pub(super) fn add_liveness(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    if has_table(transaction, "turns")? && !has_column(transaction, "turns", "host_epoch")? {
+        transaction
+            .execute("ALTER TABLE turns ADD COLUMN host_epoch INTEGER", [])
+            .map_err(storage_error)?;
+    }
+    if !has_tables(transaction, &["host_state", "events"])?
+        || has_column(transaction, "host_state", "epoch_floor")?
+    {
+        return Ok(());
+    }
+    transaction
+        .execute_batch(
+            "ALTER TABLE host_state ADD COLUMN epoch_floor INTEGER NOT NULL DEFAULT 0;
+             UPDATE host_state SET epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events);",
+        )
+        .map_err(storage_error)
+}
 
 pub(super) fn add_conversation_containment(
     transaction: &rusqlite::Transaction<'_>,

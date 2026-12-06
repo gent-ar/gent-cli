@@ -81,7 +81,7 @@ pub(super) fn create_turn(ledger: &SqliteLedger, turn: &TurnRecord) -> Result<()
     }
     connection
         .execute(
-            "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES (?1, ?2, ?3, ?4, ?5)",
+            &format!("INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, ?2, ?3, ?4, ?5, {})", super::liveness::EPOCH),
             params![turn.turn_id, turn.conversation_id, turn.run_id, turn.sequence, encode_phase(turn.phase)],
         )
         .map(|_| ())
@@ -182,9 +182,7 @@ fn read_turn<P: rusqlite::Params>(
     values: P,
 ) -> Result<Vec<TurnRecord>, LedgerError> {
     let mut statement = connection
-        .prepare(&format!(
-            "SELECT turn_id, conversation_id, run_id, sequence, phase FROM turns {clause}"
-        ))
+        .prepare(&format!("{} {clause}", turn_select("t")))
         .map_err(storage_error)?;
     let rows = statement
         .query_map(values, decode_turn)
@@ -200,7 +198,14 @@ fn decode_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     })
 }
 
-fn decode_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<TurnRecord> {
+pub(super) fn turn_select(turn: &str) -> String {
+    format!(
+        "SELECT {turn}.turn_id, {turn}.conversation_id, {turn}.run_id, {turn}.sequence, {} FROM turns {turn}",
+        super::liveness::turn_phase(turn)
+    )
+}
+
+pub(super) fn decode_turn(row: &rusqlite::Row<'_>) -> rusqlite::Result<TurnRecord> {
     Ok(TurnRecord {
         turn_id: row.get(0)?,
         conversation_id: row.get(1)?,

@@ -220,7 +220,10 @@ pub(super) fn thread_state(
     };
     let latest = connection
         .query_row(
-            "SELECT turn_id, run_id, phase FROM turns WHERE conversation_id = ?1 ORDER BY rowid DESC LIMIT 1",
+            &format!(
+                "SELECT t.turn_id, t.run_id, {} FROM turns t WHERE t.conversation_id = ?1 ORDER BY t.rowid DESC LIMIT 1",
+                super::liveness::turn_phase("t")
+            ),
             [conversation_id],
             |row| {
                 Ok((
@@ -232,7 +235,8 @@ pub(super) fn thread_state(
         )
         .optional()
         .map_err(storage_error)?;
-    let last_assistant_text = last_assistant_text(connection, conversation_id)?;
+    let last_assistant_text =
+        super::transcript_settlement::last_assistant_text(connection, conversation_id)?;
     Ok(Some(ConversationThreadState {
         conversation_id: conversation_id.to_owned(),
         run_id: latest
@@ -244,20 +248,6 @@ pub(super) fn thread_state(
         last_assistant_text,
         last_activity_unix_seconds: updated_at_unix_ms / 1000,
     }))
-}
-
-pub(super) fn last_assistant_text(
-    connection: &Connection,
-    conversation_id: &str,
-) -> Result<Option<String>, LedgerError> {
-    connection
-        .query_row(
-            "SELECT text FROM agent_chat_transcript_events WHERE conversation_id = ?1 AND kind = 'assistantMessage' AND is_partial = 0 ORDER BY cursor DESC LIMIT 1",
-            [conversation_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(storage_error)
 }
 
 fn read_parent(

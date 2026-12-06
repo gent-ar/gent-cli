@@ -25,8 +25,8 @@ pub(super) fn start(
     let turn_id = format!("{run_id}:provider:{sequence}");
     transaction
         .execute(
-            "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) SELECT ?1, ?2, ?3, ?4, 'active' WHERE EXISTS (SELECT 1 FROM runs WHERE run_id = ?3 AND conversation_id = ?2)",
-            params![turn_id, conversation_id, run_id, sequence],
+            "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) SELECT ?1, ?2, ?3, ?4, 'active', ?5 WHERE EXISTS (SELECT 1 FROM runs WHERE run_id = ?3 AND conversation_id = ?2)",
+            params![turn_id, conversation_id, run_id, sequence, host_epoch.0],
         )
         .map_err(storage_error)?
         .eq(&1)

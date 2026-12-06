@@ -5,12 +5,12 @@ use gent_types::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::conversation_link_ledger::{last_assistant_text, publish};
+use super::conversation_link_ledger::publish;
 use super::queries::storage_error;
 use super::tool_settlement::Placement;
+use super::transcript_settlement::last_assistant_text;
 
 const PARENT: &str = "SELECT l.parent_conversation_id, l.created_run_id, l.created_turn_id FROM agent_chat_conversation_links l JOIN runs r ON r.run_id = l.created_run_id AND r.conversation_id = l.parent_conversation_id WHERE l.child_conversation_id = ?1";
-const PHASE: &str = "SELECT phase FROM turns WHERE conversation_id = ?1 ORDER BY phase NOT IN ('completed', 'interrupted', 'cancelled', 'failed') DESC, rowid DESC LIMIT 1";
 pub(super) const REPORTED: &str = "SELECT cursor, json_extract(payload, '$.activity.phase'), json_extract(payload, '$.activity.excerpt') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'linkedConversationState' AND json_extract(payload, '$.activity.childConversationId') = ?2 ORDER BY cursor DESC LIMIT 1";
 const RECENCY: &str =
     "SELECT updated_at_unix_ms FROM agent_chat_conversations WHERE conversation_id = ?1";
@@ -35,10 +35,13 @@ pub(super) fn report(
     else {
         return Ok(());
     };
+    let phase = super::liveness::turn_phase("t");
     let Some(phase) = connection
-        .query_row(PHASE, [child_conversation_id], |row| {
-            super::conversations::decode_phase(&row.get::<_, String>(0)?)
-        })
+        .query_row(
+            &format!("SELECT {phase} FROM turns t WHERE t.conversation_id = ?1 ORDER BY {phase} NOT IN ('completed', 'interrupted', 'cancelled', 'failed') DESC, t.rowid DESC LIMIT 1"),
+            [child_conversation_id],
+            |row| super::conversations::decode_phase(&row.get::<_, String>(0)?),
+        )
         .optional()
         .map_err(storage_error)?
     else {

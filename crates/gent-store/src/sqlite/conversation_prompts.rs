@@ -37,7 +37,7 @@ pub(super) fn save(
     }
     let sequence = next_sequence(&transaction, &prompt.run_id)?;
     transaction.execute(
-        "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES (?1, ?2, ?3, ?4, 'active')",
+        &format!("INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, ?2, ?3, ?4, 'active', {})", super::liveness::EPOCH),
         params![prompt.turn_id, prompt.conversation_id, prompt.run_id, sequence],
     ).map_err(storage_error)?;
     let message = message(prompt, u64::try_from(sequence).map_err(storage_error)?);

@@ -23,7 +23,8 @@ pub(super) fn stop(
         let held = messages(
             transaction,
             &format!(
-                "SELECT d.message_id, {GOAL_CONTINUATION} FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.conversation_id = ?1 AND p.disposition = 'queue' AND d.state IN ('awaiting_readiness', 'provisioning', 'pending') ORDER BY d.created_rowid"
+                "SELECT d.message_id, {GOAL_CONTINUATION} FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.conversation_id = ?1 AND p.disposition = 'queue' AND {} IN ('awaiting_readiness', 'provisioning', 'pending') ORDER BY d.created_rowid",
+                super::liveness::dispatch_state("d")
             ),
             &conversation_id.0,
         )?;
@@ -53,7 +54,7 @@ fn request_interrupts(
     conversation_id: &AgentChatConversationId,
 ) -> Result<(), LedgerError> {
     let mut statement = transaction
-        .prepare("SELECT t.run_id, t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND t.phase IN ('active', 'waitingPermission', 'waitingQuestion') AND NOT EXISTS(SELECT 1 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.turn_id = t.turn_id AND s.state = 'claimed') ORDER BY t.rowid")
+        .prepare(&format!("SELECT t.run_id, t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND {} AND NOT EXISTS(SELECT 1 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.turn_id = t.turn_id AND s.state = 'claimed') ORDER BY t.rowid", super::liveness::turn_open("t")))
         .map_err(storage_error)?;
     let turns = statement
         .query_map([&conversation_id.0], |row| Ok((row.get(0)?, row.get(1)?)))

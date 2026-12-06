@@ -1,10 +1,12 @@
 use super::queries::storage_error;
 use gent_ports::LedgerError;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-const SCHEMA_ID: &str = "gent-fresh-schema-v36";
+const SCHEMA_ID: &str = "gent-fresh-schema-v37";
+const V36_SCHEMA_ID: &str = "gent-fresh-schema-v36";
 const V35_SCHEMA_ID: &str = "gent-fresh-schema-v35";
 #[path = "fresh_schema_containment.rs"]
 mod containment;
+use containment::has_column;
 const V26_SCHEMA_ID: &str = "gent-fresh-schema-v26";
 const V25_SCHEMA_ID: &str = "gent-fresh-schema-v25";
 const V24_SCHEMA_ID: &str = "gent-fresh-schema-v24";
@@ -53,17 +55,19 @@ pub(super) fn apply(connection: &mut Connection) -> Result<(), LedgerError> {
         if identity == SCHEMA_ID {
             return containment::ensure_status_indexes(transaction);
         }
-        upgrade(&transaction, &identity)?;
-        containment::add_conversation_containment(&transaction)?;
-        containment::reapply_idempotent_schema(&transaction)?;
+        if identity != V36_SCHEMA_ID {
+            upgrade(&transaction, &identity)?;
+            containment::add_conversation_containment(&transaction)?;
+            containment::reapply_idempotent_schema(&transaction)?;
+        }
+        containment::add_liveness(&transaction)?;
         transaction
             .execute(
                 "UPDATE gent_schema SET identity = ?1 WHERE singleton = 1",
                 [SCHEMA_ID],
             )
             .map_err(storage_error)?;
-        transaction.commit().map_err(storage_error)?;
-        return Ok(());
+        return containment::ensure_status_indexes(transaction);
     }
     if has_user_tables(&transaction)? {
         return Err(LedgerError::Invariant(
@@ -273,18 +277,6 @@ fn has_tables(connection: &Connection, tables: &[&str]) -> Result<bool, LedgerEr
         }
     }
     Ok(true)
-}
-
-fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool, LedgerError> {
-    connection
-        .query_row(
-            "SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2 LIMIT 1",
-            [table, column],
-            |_| Ok(()),
-        )
-        .optional()
-        .map(|row| row.is_some())
-        .map_err(storage_error)
 }
 
 #[cfg(test)]

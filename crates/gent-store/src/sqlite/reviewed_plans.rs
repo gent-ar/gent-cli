@@ -241,15 +241,12 @@ fn current_parent(
         .ok_or(LedgerError::Rejected(
             gent_types::AgentChatRejection::PlanApprovalParentNotCurrent,
         ))?;
-    let active = tx
-        .query_row(
-            "SELECT 1 FROM turns WHERE run_id = ?1 AND phase IN ('active', 'waitingPermission', 'waitingQuestion') LIMIT 1",
-            [&request.parent_run_id.0],
-            |_| Ok(()),
-        )
-        .optional()
+    let open = super::liveness::turn_open("t");
+    let active = format!("SELECT EXISTS(SELECT 1 FROM turns t WHERE t.run_id = ?1 AND {open})");
+    let active: bool = tx
+        .query_row(&active, [&request.parent_run_id.0], |row| row.get(0))
         .map_err(storage_error)?;
-    active.is_none().then_some(()).ok_or(LedgerError::Rejected(
+    (!active).then_some(()).ok_or(LedgerError::Rejected(
         gent_types::AgentChatRejection::PlanApprovalBlockedByActiveTurn,
     ))
 }

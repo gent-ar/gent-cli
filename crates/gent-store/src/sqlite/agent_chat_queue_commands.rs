@@ -87,7 +87,8 @@ const PROMPTS: &str = "agent_chat_prompt_dispatches d JOIN agent_chat_prompt_rec
 
 pub(super) fn turn_not_begun() -> String {
     format!(
-        "EXISTS(SELECT 1 FROM {PROMPTS} LEFT JOIN agent_chat_steer_targets s ON s.message_id = m.message_id WHERE m.turn_id = t.turn_id AND (({QUEUED}) OR s.state IN ('requested', 'claimed')))"
+        "EXISTS(SELECT 1 FROM {PROMPTS} LEFT JOIN agent_chat_steer_targets s ON s.message_id = m.message_id WHERE m.turn_id = t.turn_id AND ((p.disposition = 'queue' AND {} IN ('awaiting_readiness', 'pending')) OR s.state IN ('requested', 'claimed')))",
+        super::liveness::dispatch_state("d")
     )
 }
 

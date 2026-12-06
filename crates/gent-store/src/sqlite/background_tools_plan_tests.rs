@@ -1,0 +1,25 @@
+use crate::SqliteLedger;
+
+#[test]
+fn a_run_reads_only_its_conversation_tool_facts_since_the_last_restart() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let connection = ledger.lock().unwrap();
+    let mut statement = connection
+        .prepare(&format!("EXPLAIN QUERY PLAN {}{}", super::OPEN, super::RUN))
+        .unwrap();
+    let plan = statement
+        .query_map(rusqlite::params!["run", 0], |row| row.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(
+        plan.iter().any(|step| step.starts_with(
+            "SEARCH f USING INDEX conversation_activity_facts_by_tool (conversation_id=?)"
+        )),
+        "{plan:?}"
+    );
+    assert!(
+        !plan.iter().any(|step| step.starts_with("SCAN")),
+        "{plan:?}"
+    );
+}

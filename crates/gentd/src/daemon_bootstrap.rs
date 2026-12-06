@@ -156,6 +156,12 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let host_lock = host_lock::acquire(&data_dir)?;
     crate::runtime_owner_identity::initialize(&host_lock)?;
     let _provider_groups = stop_provider_groups_left_behind(&data_dir)?;
+    if data_dir.join("gent.db").is_file()
+        && !args.runtime_update_plan_authority
+        && !args.runtime_update_recover_authority
+    {
+        crate::runtime_facade::fence_open_predecessor(&data_dir)?;
+    }
     let update_checks = updates::configure_update_checks(&args)?;
     let capability_profile = RuntimeCapabilityProfile::new(
         [

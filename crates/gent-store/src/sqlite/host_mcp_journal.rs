@@ -42,7 +42,7 @@ fn fence(tx: &Transaction<'_>, scope: &HostMcpScope) -> Result<(), LedgerError> 
         return Err(invalid());
     }
     let owned: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM turns t JOIN runs r ON r.run_id=t.run_id JOIN run_leases l ON l.run_id=r.run_id JOIN agent_chat_conversations c ON c.conversation_id=t.conversation_id JOIN policies p ON p.workspace_id=c.workspace_id WHERE t.turn_id=?1 AND t.conversation_id=?2 AND t.run_id=?3 AND r.conversation_id=?2 AND t.phase IN ('active','waitingPermission') AND l.coordinator_id=?4 AND l.host_epoch=?5 AND p.policy_id=?6 AND p.scope='providerPermissions' AND p.revision=(SELECT MAX(p2.revision) FROM policies p2 WHERE p2.workspace_id=p.workspace_id AND p2.scope=p.scope))",
+        &format!("SELECT EXISTS(SELECT 1 FROM turns t JOIN runs r ON r.run_id=t.run_id JOIN run_leases l ON l.run_id=r.run_id JOIN agent_chat_conversations c ON c.conversation_id=t.conversation_id JOIN policies p ON p.workspace_id=c.workspace_id WHERE t.turn_id=?1 AND t.conversation_id=?2 AND t.run_id=?3 AND r.conversation_id=?2 AND t.phase IN ('active','waitingPermission') AND {} AND l.coordinator_id=?4 AND l.host_epoch=?5 AND p.policy_id=?6 AND p.scope='providerPermissions' AND p.revision=(SELECT MAX(p2.revision) FROM policies p2 WHERE p2.workspace_id=p.workspace_id AND p2.scope=p.scope))", super::liveness::turn_open("t")),
         params![scope.turn_id, scope.conversation_id, scope.run_id, scope.coordinator_id, scope.host_epoch.0, scope.policy_id], |row| row.get(0)).map_err(storage_error)?;
     if !owned {
         return Err(invalid());

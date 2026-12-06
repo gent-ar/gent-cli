@@ -1,6 +1,6 @@
 use gent_ports::LedgerError;
 use gent_types::{INTERRUPTED_REPLY_EVENT_PREFIX, MAX_TRANSCRIPT_TEXT_BYTES};
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::queries::storage_error;
 
@@ -48,12 +48,41 @@ pub(super) fn supersede_unfinished_reply(
     Ok(())
 }
 
+pub(super) fn last_assistant_text(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<String>, LedgerError> {
+    let latest = connection
+        .query_row(
+            &format!(
+                "SELECT e.text, e.is_partial, e.turn_id FROM agent_chat_transcript_events e JOIN turns t ON t.turn_id = e.turn_id WHERE e.conversation_id = ?1 AND e.kind = 'assistantMessage' AND (e.is_partial = 0 OR NOT {}) ORDER BY e.cursor DESC LIMIT 1",
+                super::liveness::turn_open("t")
+            ),
+            [conversation_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, String>(2)?)),
+        )
+        .optional()
+        .map_err(storage_error)?;
+    let Some((text, partial, turn_id)) = latest else {
+        return Ok(None);
+    };
+    if !partial {
+        return Ok(Some(text));
+    }
+    Ok(Some(
+        trailing_partials(connection, &turn_id, "assistantMessage")?
+            .iter()
+            .map(|partial| partial.text.as_str())
+            .collect(),
+    ))
+}
+
 fn trailing_partials(
-    transaction: &Transaction<'_>,
+    connection: &Connection,
     turn_id: &str,
     kind: &str,
 ) -> Result<Vec<Unfinished>, LedgerError> {
-    let mut statement = transaction
+    let mut statement = connection
         .prepare_cached(
             "SELECT conversation_id, run_id, event_id, text FROM agent_chat_transcript_events WHERE turn_id = ?1 AND kind = ?2 AND is_partial = 1 AND cursor > COALESCE((SELECT MAX(cursor) FROM agent_chat_transcript_events WHERE turn_id = ?1 AND kind = ?2 AND is_partial = 0), 0) ORDER BY cursor ASC",
         )
