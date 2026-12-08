@@ -108,7 +108,9 @@ provider's `gentd` lifecycle directory.
 - **Codex environment:** Gentd runs `vendor/<triple>/bin/codex` directly.
   - It strips inherited `CODEX_MANAGED_BY_*` / `CODEX_MANAGED_PACKAGE_ROOT`. The binary uses
     them only for doctor and update-target provenance.
-  - It launches `app-server -c check_for_update_on_startup=false`, because Gent pins versions.
+  - It launches `app-server -c check_for_update_on_startup=false`, because Gent pins versions,
+    and `-c features.step_model_switching=true`, so a model or effort change applies in the
+    running turn (`docs/providers/codex.md` "Live selection").
 
 ## 3. Playbook: update to a new Claude Code, Codex or Claurst version
 

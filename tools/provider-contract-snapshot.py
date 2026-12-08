@@ -37,7 +37,7 @@ CLAUDE_VARIANTS = {
 }
 CLAUDE_INITIALIZE = {"type": "control_request", "request_id": "gent-contract-snapshot", "request": {"subtype": "initialize"}}
 CLAUDE_SUBTYPE_LITERAL = re.compile(rb'subtype(?::|===?)\s*(?:[A-Za-z_$][A-Za-z0-9_$]{0,2}\()?"([a-z][a-z0-9_]{2,48})"')
-CODEX_APP_SERVER = ["app-server", "-c", "check_for_update_on_startup=false"]
+CODEX_APP_SERVER = ["app-server", "-c", "check_for_update_on_startup=false", "-c", "features.step_model_switching=true"]
 PACKAGE_MANAGER_PROVENANCE = ("CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_BY_BUN", "CODEX_MANAGED_BY_PNPM", "CODEX_MANAGED_BY_VITE_PLUS", "CODEX_MANAGED_PACKAGE_ROOT")
 CODEX_INITIALIZE = {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "gent", "version": "contract-snapshot"}, "capabilities": {"experimentalApi": True, "requestAttestation": False}}}
 

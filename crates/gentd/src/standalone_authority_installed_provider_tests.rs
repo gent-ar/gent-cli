@@ -472,7 +472,13 @@ fn an_installed_codex_launches_its_native_binary_and_a_tampered_one_is_held_for_
     assert_eq!(launches.len(), 1);
     assert_eq!(
         launches[0]["params"]["argv"],
-        serde_json::json!(["app-server", "-c", "check_for_update_on_startup=false"])
+        serde_json::json!([
+            "app-server",
+            "-c",
+            "check_for_update_on_startup=false",
+            "-c",
+            "features.step_model_switching=true"
+        ])
     );
     assert_eq!(launches[0]["params"]["managed"], serde_json::json!([]));
 

@@ -3,7 +3,9 @@
   "argv": [
    "app-server",
    "-c",
-   "check_for_update_on_startup=false"
+   "check_for_update_on_startup=false",
+   "-c",
+   "features.step_model_switching=true"
   ],
   "handshake": "success",
   "result": {

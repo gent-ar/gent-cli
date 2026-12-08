@@ -77,7 +77,13 @@ impl ProcessLauncher for Launcher {
         assert_eq!(launch.provider, "codex");
         assert_eq!(
             launch.arguments,
-            ["app-server", "-c", "check_for_update_on_startup=false"]
+            [
+                "app-server",
+                "-c",
+                "check_for_update_on_startup=false",
+                "-c",
+                "features.step_model_switching=true"
+            ]
         );
         self.0.launches.lock().unwrap().push(launch.clone());
         Ok(Process(Arc::clone(&self.0)))

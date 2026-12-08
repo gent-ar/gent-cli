@@ -28,10 +28,16 @@ pub fn arguments(provider: &str, intent: &LaunchIntent) -> Result<Vec<String>, L
 
 #[must_use]
 pub fn codex_app_server_arguments() -> Vec<String> {
-    ["app-server", "-c", "check_for_update_on_startup=false"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
+    [
+        "app-server",
+        "-c",
+        "check_for_update_on_startup=false",
+        "-c",
+        "features.step_model_switching=true",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 pub const CLAUDE_ENVIRONMENT: [(&str, &str); 1] = [("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")];
@@ -153,7 +159,9 @@ mod tests {
             Ok(vec![
                 "app-server".into(),
                 "-c".into(),
-                "check_for_update_on_startup=false".into()
+                "check_for_update_on_startup=false".into(),
+                "-c".into(),
+                "features.step_model_switching=true".into()
             ])
         );
         assert!(matches!(
