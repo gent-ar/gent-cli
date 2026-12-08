@@ -137,45 +137,44 @@ impl FakeClaudeDaemon {
         &self,
         key: &str,
     ) -> (AgentChatConversationId, AgentChatRunId) {
-        let (conversation_id, parent_run_id) = self.conversation(key);
-        let run_id = AgentChatRunId(format!("run-{key}-plan"));
-        self.ledger
-            .switch_agent_chat_selection(&AgentChatSelectionSwitch {
-                receipt_id: ReceiptId(format!("plan-{key}")),
-                idempotency_key: format!("plan-{key}"),
-                host_epoch: self.epoch,
-                conversation_id: conversation_id.clone(),
-                parent_run_id,
-                run_id: run_id.clone(),
-                selection: AgentChatSelection {
-                    mode: AgentChatMode::Plan,
-                    ..selection("sonnet")
-                },
-                context_policy: ContextPolicy::Preserve,
-            })
-            .unwrap();
-        (conversation_id, run_id)
+        self.switch(
+            key,
+            "plan",
+            AgentChatSelection {
+                mode: AgentChatMode::Plan,
+                ..selection("sonnet")
+            },
+        )
     }
 
     pub(crate) fn switched_conversation(
         &self,
         key: &str,
     ) -> (AgentChatConversationId, AgentChatRunId) {
+        self.switch(key, "haiku", selection("haiku"))
+    }
+
+    fn switch(
+        &self,
+        key: &str,
+        label: &str,
+        selection: AgentChatSelection,
+    ) -> (AgentChatConversationId, AgentChatRunId) {
         let (conversation_id, parent_run_id) = self.conversation(key);
-        let run_id = AgentChatRunId(format!("run-{key}-haiku"));
-        self.ledger
+        let switched = self
+            .ledger
             .switch_agent_chat_selection(&AgentChatSelectionSwitch {
-                receipt_id: ReceiptId(format!("switch-{key}")),
-                idempotency_key: format!("switch-{key}"),
+                receipt_id: ReceiptId(format!("{label}-{key}")),
+                idempotency_key: format!("{label}-{key}"),
                 host_epoch: self.epoch,
                 conversation_id: conversation_id.clone(),
                 parent_run_id,
-                run_id: run_id.clone(),
-                selection: selection("haiku"),
+                run_id: AgentChatRunId(format!("run-{key}-{label}")),
+                selection,
                 context_policy: ContextPolicy::Preserve,
             })
             .unwrap();
-        (conversation_id, run_id)
+        (conversation_id, switched.run_id)
     }
 
     pub(crate) fn prompt(

@@ -73,7 +73,7 @@ fn daemon_restart_resumes_codex_pursuit_exactly_once() {
     daemon.drive_until("continuation turn starts", |_| in_flight(&driver));
     daemon.restart();
     let resumed = GoalDriver::new(&daemon.ledger, &conversation);
-    assert_eq!(resumed.turns()[0].phase, DurableTurnPhase::Failed);
+    assert_eq!(resumed.turns()[0].phase, DurableTurnPhase::Interrupted);
     assert_eq!(resumed.turns()[0].dispatch, GoalDispatchState::Unprovable);
     assert_eq!(tick(&mut daemon, &resumed, 2_001), 1);
     assert_eq!(tick(&mut daemon, &resumed, 2_002), 0);
