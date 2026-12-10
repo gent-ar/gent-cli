@@ -22,12 +22,25 @@ fn level(memory_gib: u64, gpu_gib: Option<u64>) -> LocalModelFitLevel {
 }
 
 #[test]
-fn levels_compare_host_memory_and_gpu_memory_with_the_catalog_requirements() {
-    assert_eq!(level(8, None), LocalModelFitLevel::Insufficient);
-    assert_eq!(level(8, Some(4)), LocalModelFitLevel::Tight);
-    assert_eq!(level(12, None), LocalModelFitLevel::Tight);
-    assert_eq!(level(16, None), LocalModelFitLevel::Good);
-    assert_eq!(level(8, Some(8)), LocalModelFitLevel::Good);
+fn levels_leave_room_for_the_system_and_the_display_before_counting_memory() {
+    assert_eq!(level(12, None), LocalModelFitLevel::Insufficient);
+    assert_eq!(level(8, Some(7)), LocalModelFitLevel::Tight);
+    assert_eq!(level(16, None), LocalModelFitLevel::Tight);
+    assert_eq!(level(20, None), LocalModelFitLevel::Good);
+    assert_eq!(level(12, Some(9)), LocalModelFitLevel::Good);
+}
+
+#[test]
+fn qwen4_q2_k_is_tight_on_a_32_gb_computer_with_a_10_gb_gpu() {
+    let catalog = crate::local_model_catalog::LocalModelCatalog::shipped().unwrap();
+    let host = HostMemory {
+        memory_bytes: 34_198_867_968,
+        gpu_memory_bytes: Some(10 * GIB),
+    };
+    let level = |id: &str| host.fit(catalog.model(id).unwrap().memory, 0, None).level;
+    assert_eq!(level("qwen4-35b-a3b-q2-k"), LocalModelFitLevel::Tight);
+    assert_eq!(level("qwen4-35b-a3b-q4-k-m"), LocalModelFitLevel::Tight);
+    assert_eq!(level("qwen3-6-35b-a3b-q4-k-m"), LocalModelFitLevel::Good);
 }
 
 #[test]

@@ -10,6 +10,9 @@ use super::ModelMemory;
 
 const GPU_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MEBIBYTE: u64 = 1024 * 1024;
+const GIBIBYTE: u64 = 1024 * MEBIBYTE;
+const SYSTEM_RESERVE_BYTES: u64 = 4 * GIBIBYTE;
+const GPU_RESERVE_BYTES: u64 = GIBIBYTE;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct HostMemory {
@@ -39,7 +42,11 @@ impl HostMemory {
     ) -> LocalModelFit {
         let capacity = self
             .memory_bytes
-            .saturating_add(self.gpu_memory_bytes.unwrap_or(0));
+            .saturating_sub(SYSTEM_RESERVE_BYTES)
+            .saturating_add(
+                self.gpu_memory_bytes
+                    .map_or(0, |gpu| gpu.saturating_sub(GPU_RESERVE_BYTES)),
+            );
         let level = if capacity < memory.minimum_bytes {
             LocalModelFitLevel::Insufficient
         } else if capacity < memory.recommended_bytes {

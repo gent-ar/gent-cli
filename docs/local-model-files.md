@@ -105,9 +105,13 @@ Every local model's `local` object carries `fit`, computed by gentd for the comp
        "info":"Balanced reasoning and coding; slow without a GPU."}
 ```
 
-- `level` is `insufficient` when installed RAM plus dedicated GPU memory is below
-  `minMemoryBytes`, `tight` when it is below `recommendedMemoryBytes`, otherwise `good`. llama.cpp
-  offloads layers to the GPU and keeps the rest in RAM, so the two add up.
+- `level` compares the memory a model can actually use with the requirements: installed RAM less
+  4 GiB for the operating system, plus dedicated GPU memory less 1 GiB for the display (llama.cpp
+  offloads layers to the GPU and keeps the rest in RAM, so the two add up). It is `insufficient`
+  below `minMemoryBytes`, `tight` below `recommendedMemoryBytes`, otherwise `good`. A `tight`
+  model runs, but only with other applications closed: Qwen4 35B-A3B Q2_K on a 32 GB computer
+  with a 10 GB GPU and about 12 GB already in use by other applications answered its first turn in
+  62 s and drove the system critically low on memory.
 - `hostMemoryBytes` is installed RAM. `hostGpuMemoryBytes` is the dedicated memory of every
   NVIDIA GPU together (one `nvidia-smi` query, 3 s bound), else of every AMD GPU on Linux (sysfs),
   since llama.cpp splits layers across GPUs; it is null on macOS,
