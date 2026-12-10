@@ -41,13 +41,8 @@ impl WindowsModelFactory {
             }
         }
         let mut template_pin = None;
-        if let Some(name) = &selected.record.chat_template_file {
-            let contents = match name.as_str() {
-                "qwen2.5-tool-use.jinja" => include_str!("../templates/qwen2.5-tool-use.jinja"),
-                "hermes-3-tool-use.jinja" => include_str!("../templates/hermes-3-tool-use.jinja"),
-                "qwen3-tool-use.jinja" => include_str!("../templates/qwen3-tool-use.jinja"),
-                _ => return Err(ModelError::Request),
-            };
+        if let Some(template) = &selected.record.chat_template {
+            let contents = template.contents.as_str();
             let path = root_path.join("chat-template.jinja");
             write_new(&path, contents.as_bytes())?;
             let hash = format!("{:x}", Sha256::digest(contents.as_bytes()));
@@ -95,7 +90,7 @@ impl WindowsModelFactory {
             SandboxNetworkPolicy::Disabled,
             SandboxResourceLimits {
                 max_processes: 2,
-                max_memory_bytes: selected.record.runtime_memory_bytes,
+                max_memory_bytes: selected.record.memory.recommended_bytes,
                 max_cpu_time_ms: 300_000,
             },
         )

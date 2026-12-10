@@ -16,6 +16,12 @@ use gent_adapters::{
 
 use super::*;
 
+fn canonical_payload(
+    payload: &OrdinaryAuthorityReleasePayload,
+) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec(&serde_json::to_value(payload)?)
+}
+
 pub(crate) fn release(root: &SigningKey, node_digest: &str) -> SignedOrdinaryAuthorityRelease {
     release_for_codex(root, node_digest, "0.1.0", &"a".repeat(64))
 }

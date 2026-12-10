@@ -170,6 +170,10 @@ impl StandaloneAuthorityRelease {
         )
         .map_err(str::to_owned)
     }
+    pub(crate) fn root_keys(&self) -> &BTreeMap<String, VerifyingKey> {
+        &self.root_keys
+    }
+
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -267,6 +271,9 @@ pub(crate) mod packaged;
 
 #[path = "published_provider_authority.rs"]
 pub(crate) mod published;
+
+#[path = "root_signature.rs"]
+pub(crate) mod root_signature;
 
 #[cfg(test)]
 mod tests {

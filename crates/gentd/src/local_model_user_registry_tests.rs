@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::{UserModelEntry, UserModelRegistry, model_id};
 use crate::{
-    local_model_catalog::{LocalAgentProfile, LocalModelSource},
+    local_model_catalog::{LocalAgentProfile, LocalModelSource, ModelMemory},
     local_model_provisioning::user_file::UserModelFile,
 };
 
@@ -14,7 +14,7 @@ fn entry(path: &Path, label: &str) -> UserModelEntry {
             size_bytes: 10,
             modified_unix_nanos: 7,
             context_tokens: 8_192,
-            runtime_memory_bytes: 20,
+            memory: ModelMemory::from_recommended(10, 20),
             agent_profile: LocalAgentProfile::Compact,
         },
         "a".repeat(64),
@@ -66,7 +66,8 @@ fn saves_loads_and_replaces_entries_for_the_same_file() {
     );
     let record = reopened[0].record();
     assert_eq!(record.provider_model_id, record.id);
-    assert_eq!(record.chat_template_file, None);
+    assert_eq!(record.chat_template, None);
+    assert_eq!(record.info, None);
     assert_eq!(
         record.source,
         LocalModelSource::UserFile {

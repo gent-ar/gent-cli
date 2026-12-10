@@ -1,1 +1,2 @@
 crates/gentd/tests/fixtures/*.json -text
+crates/gentd/templates/*.jinja text eol=lf

@@ -55,13 +55,16 @@ fn nothing_is_warmed_until_the_local_model_is_installed() {
     assert_eq!(super::ready_model(&models, model_id), None);
     let plan = models.provisioner.plan(model_id).unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    File::create(&plan.destination)
+    File::create(&plan.primary().destination)
         .unwrap()
         .set_len(plan.expected_bytes)
         .unwrap();
-    crate::local_model_integrity::remember_sha256(&plan.destination, &plan.expected_sha256);
+    crate::local_model_integrity::remember_sha256(
+        &plan.primary().destination,
+        &plan.primary().expected_sha256,
+    );
     assert_eq!(
         super::ready_model(&models, model_id),
-        Some(plan.destination.clone())
+        Some(plan.primary().destination.clone().clone())
     );
 }

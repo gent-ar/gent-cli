@@ -39,6 +39,12 @@ impl PublishedProviderAuthority {
         }
     }
 
+    pub(crate) fn root_keys(
+        &self,
+    ) -> &std::collections::BTreeMap<String, ed25519_dalek::VerifyingKey> {
+        self.release.root_keys()
+    }
+
     pub(crate) fn update(&self) -> Result<PublishedAuthorityOutcome, PublishedAuthorityError> {
         let document = fetch(&self.url)?;
         self.release
@@ -56,18 +62,31 @@ impl PublishedProviderAuthority {
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>, PublishedAuthorityError> {
-    let failed = |error: reqwest::Error| PublishedAuthorityError::Fetch(error.to_string());
+    fetch_bounded(url, MAX_BYTES).map_err(|failure| match failure {
+        FetchFailure::Transport(error) => PublishedAuthorityError::Fetch(error),
+        FetchFailure::TooLarge => PublishedAuthorityError::TooLarge,
+    })
+}
+
+#[derive(Debug)]
+pub(crate) enum FetchFailure {
+    Transport(String),
+    TooLarge,
+}
+
+pub(crate) fn fetch_bounded(url: &str, max_bytes: u64) -> Result<Vec<u8>, FetchFailure> {
+    let failed = |error: reqwest::Error| FetchFailure::Transport(error.to_string());
     let response = reqwest::blocking::get(url)
         .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(failed)?;
     let mut document = Vec::new();
     response
-        .take(MAX_BYTES + 1)
+        .take(max_bytes + 1)
         .read_to_end(&mut document)
-        .map_err(|error| PublishedAuthorityError::Fetch(error.to_string()))?;
-    (document.len() as u64 <= MAX_BYTES)
+        .map_err(|error| FetchFailure::Transport(error.to_string()))?;
+    (document.len() as u64 <= max_bytes)
         .then_some(document)
-        .ok_or(PublishedAuthorityError::TooLarge)
+        .ok_or(FetchFailure::TooLarge)
 }
 
 #[cfg(test)]

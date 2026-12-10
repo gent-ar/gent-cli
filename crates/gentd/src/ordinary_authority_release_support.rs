@@ -1,7 +1,4 @@
-use super::{
-    MAX_BYTES, MAX_KEYS, OrdinaryAuthorityReleaseError, OrdinaryAuthorityReleasePayload,
-    ReleaseVerificationKey,
-};
+use super::{MAX_BYTES, MAX_KEYS, OrdinaryAuthorityReleaseError, ReleaseVerificationKey};
 use ed25519_dalek::VerifyingKey;
 use gent_adapters::compatibility::TrustedKeySet;
 use std::{collections::BTreeSet, fs, path::Path};
@@ -61,17 +58,8 @@ fn valid_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-pub(super) fn valid_hex(value: &str) -> bool {
+fn valid_hex(value: &str) -> bool {
     value
         .bytes()
         .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-}
-
-pub(super) fn canonical_payload(
-    payload: &OrdinaryAuthorityReleasePayload,
-) -> Result<Vec<u8>, OrdinaryAuthorityReleaseError> {
-    serde_json::to_vec(
-        &serde_json::to_value(payload).map_err(|_| OrdinaryAuthorityReleaseError::Malformed)?,
-    )
-    .map_err(|_| OrdinaryAuthorityReleaseError::Malformed)
 }

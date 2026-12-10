@@ -1,0 +1,65 @@
+name: local model catalog
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-model-catalog
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: catalog contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: cargo test -p gentd local_model_catalog
+      - run: python tools/test-build-local-model-catalog.py
+
+  publish:
+    name: sign and publish the local model catalog
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
+      - name: Collect the published catalog whose revision this one must exceed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous
+          if gh release download local-model-catalog --dir previous --pattern 'local-model-catalog.json*'; then
+            cosign verify-blob previous/local-model-catalog.json --bundle previous/local-model-catalog.json.sigstore.json \
+              --certificate-identity '${{ github.server_url }}/${{ github.repository }}/.github/workflows/local-model-catalog.yml@refs/heads/main' \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          fi
+      - name: Sign the catalog from models.json and its templates
+        shell: bash
+        env:
+          RUNTIME_RELEASE_PRIVATE_KEY: ${{ secrets.GENT_RUNTIME_RELEASE_PRIVATE_KEY }}
+          RUNTIME_RELEASE_KEY_ID: ${{ vars.GENT_RUNTIME_RELEASE_KEY_ID }}
+        run: |
+          python tools/build-local-model-catalog.py --previous previous/local-model-catalog.json --out published/local-model-catalog.json
+          cosign sign-blob --yes published/local-model-catalog.json --bundle published/local-model-catalog.json.sigstore.json
+      - name: Replace the published local model catalog
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view local-model-catalog >/dev/null 2>&1 ||
+            gh release create local-model-catalog --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title 'Local model catalog' --notes 'Signed local models and llama.cpp builds Gentd adopts without a Gent release.'
+          gh release upload local-model-catalog published/local-model-catalog.json published/local-model-catalog.json.sigstore.json --clobber

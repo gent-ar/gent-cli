@@ -154,11 +154,14 @@ async fn a_gent_run_reports_its_local_model_hold_until_the_model_is_verified() {
     );
     models.downloads.cancel("qwen3-8b-q4-k-m").unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    std::fs::File::create(&plan.destination)
+    std::fs::File::create(&plan.primary().destination)
         .unwrap()
         .set_len(plan.expected_bytes)
         .unwrap();
-    crate::local_model_integrity::remember_sha256(&plan.destination, &plan.expected_sha256);
+    crate::local_model_integrity::remember_sha256(
+        &plan.primary().destination,
+        &plan.primary().expected_sha256,
+    );
     assert_eq!(
         authority.assess(request("run")).unwrap(),
         ProviderReadinessFrame::Ready {

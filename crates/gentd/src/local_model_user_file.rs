@@ -8,12 +8,11 @@ use std::{
 use gent_protocol::model_catalog::LocalModelFileRejection;
 
 use super::gguf::{GgufError, GgufMetadata, read_metadata};
-use crate::local_model_catalog::LocalAgentProfile;
+use crate::local_model_catalog::{LocalAgentProfile, ModelMemory};
 
 const MIN_CONTEXT_TOKENS: u64 = 4_096;
 const MAX_CONTEXT_TOKENS: u64 = 32_768;
 const COMPACT_BELOW_BYTES: u64 = 2_500_000_000;
-const COMPUTE_RESERVE_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UserModelFile {
@@ -22,7 +21,7 @@ pub(crate) struct UserModelFile {
     pub(crate) size_bytes: u64,
     pub(crate) modified_unix_nanos: u128,
     pub(crate) context_tokens: u32,
-    pub(crate) runtime_memory_bytes: u64,
+    pub(crate) memory: ModelMemory,
     pub(crate) agent_profile: LocalAgentProfile,
 }
 
@@ -68,10 +67,10 @@ pub(crate) fn inspect(raw: &str) -> Result<UserModelFile, LocalModelFileRejectio
         size_bytes,
         modified_unix_nanos,
         context_tokens: u32::try_from(context_tokens).unwrap_or(u32::MAX),
-        runtime_memory_bytes: size_bytes
-            .saturating_add(size_bytes / 2)
-            .saturating_add(kv_cache_bytes(&metadata, context_tokens).unwrap_or(size_bytes / 2))
-            .saturating_add(COMPUTE_RESERVE_BYTES),
+        memory: ModelMemory::estimate(
+            size_bytes,
+            kv_cache_bytes(&metadata, context_tokens).unwrap_or(size_bytes / 2),
+        ),
         agent_profile: if size_bytes < COMPACT_BELOW_BYTES {
             LocalAgentProfile::Compact
         } else {

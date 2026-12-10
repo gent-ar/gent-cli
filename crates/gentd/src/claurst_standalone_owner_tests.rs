@@ -182,7 +182,7 @@ fn owner(
 
 fn catalog() -> LocalModelCatalog {
     LocalModelCatalog::from_json(
-        r#"{"models":[{"id":"qwen2-5-coder-7b-instruct-q4-k-m","label":"Model","huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"model.gguf","provider_model_id":"model","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c","context_tokens":8192,"runtime_memory_bytes":4096,"agent_profile":"full"},{"id":"qwen3-templated","label":"Templated","huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"templated.gguf","provider_model_id":"templated","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c","context_tokens":8192,"runtime_memory_bytes":4096,"agent_profile":"full","chat_template_file":"qwen3-tool-use.jinja"}]}"#,
+        r#"{"models":[{"id":"qwen2-5-coder-7b-instruct-q4-k-m","label":"Model","provider_model_id":"model","files":[{"huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"model.gguf","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c"}],"context_tokens":8192,"min_memory_bytes":4096,"recommended_memory_bytes":4096,"agent_profile":"full"},{"id":"qwen3-templated","label":"Templated","provider_model_id":"templated","files":[{"huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"templated.gguf","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c"}],"context_tokens":8192,"min_memory_bytes":4096,"recommended_memory_bytes":4096,"agent_profile":"full","chat_template":{"file":"qwen3-tool-use.jinja","sha256":"8fc4a3c1c3509a1632a6f8f741ef46d4a21e5ab768175958238b51d1a63603df"}}]}"#,
     )
     .unwrap()
 }
@@ -237,7 +237,7 @@ async fn ready_model_starts_llama_then_acp_and_delivers_the_first_durable_prompt
         .plan("qwen2-5-coder-7b-instruct-q4-k-m")
         .unwrap();
     provisioner.ensure_storage(&model).unwrap();
-    std::fs::write(&model.destination, b"abcde").unwrap();
+    std::fs::write(&model.primary().destination, b"abcde").unwrap();
     let events = Arc::new(Mutex::new(vec![]));
     let runtime = owner(Arc::clone(&events), root.path())
         .start(
@@ -309,7 +309,7 @@ while IFS= read -r _; do :; done
         .plan("qwen2-5-coder-7b-instruct-q4-k-m")
         .unwrap();
     provisioner.ensure_storage(&model).unwrap();
-    std::fs::write(&model.destination, b"abcde").unwrap();
+    std::fs::write(&model.primary().destination, b"abcde").unwrap();
     let owner = ClaurstStandaloneOwner::new(
         ClaurstLocalReadinessService::new(provisioner),
         SystemPrivateSettingsStore,
@@ -322,7 +322,7 @@ while IFS= read -r _; do :; done
             ClaurstLocalRuntimeRequest {
                 claurst_executable: acp,
                 llama_server_executable: llama,
-                model_path: model.destination,
+                model_path: model.primary().destination.clone(),
                 claurst_home: root.path().join("claurst-home"),
                 effort: gent_types::AgentChatEffort::Medium,
                 mode: gent_types::AgentChatMode::Agent,
@@ -390,7 +390,7 @@ fn installed(root: &Path) -> LocalModelProvisioner {
         .plan("qwen2-5-coder-7b-instruct-q4-k-m")
         .unwrap();
     provisioner.ensure_storage(&model).unwrap();
-    std::fs::write(&model.destination, b"abcde").unwrap();
+    std::fs::write(&model.primary().destination, b"abcde").unwrap();
     provisioner
 }
 
@@ -566,7 +566,7 @@ fn a_real_conversation_switch_leaves_the_running_llama_process_untouched() {
     let mut request = ClaurstLocalRuntimeRequest {
         claurst_executable: acp,
         llama_server_executable: llama,
-        model_path: model.destination,
+        model_path: model.primary().destination.clone(),
         claurst_home: root.path().join("claurst-home"),
         effort: gent_types::AgentChatEffort::Medium,
         mode: gent_types::AgentChatMode::Agent,
@@ -638,7 +638,7 @@ fn a_templated_model_writes_its_chat_template_before_llama_reads_it() {
     let provisioner = LocalModelProvisioner::new(root.path(), catalog());
     let model = provisioner.plan("qwen3-templated").unwrap();
     provisioner.ensure_storage(&model).unwrap();
-    std::fs::write(&model.destination, b"abcde").unwrap();
+    std::fs::write(&model.primary().destination, b"abcde").unwrap();
     let events = Arc::new(Mutex::new(vec![]));
     let runtime = owner(Arc::clone(&events), root.path())
         .start_with_mcp(

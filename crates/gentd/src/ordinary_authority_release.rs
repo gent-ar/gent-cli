@@ -3,7 +3,7 @@ use crate::{
     codex_authority_preflight::CodexAuthorityPreflight,
     compatibility_assessment::CompatibilityAssessment, node_runtime_lock::AppNodeRuntimeLock,
 };
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use gent_adapters::{
     claude_authority_evidence::SignedClaudeAuthorityEvidence,
     codex_authority_evidence::SignedCodexAuthorityEvidence,
@@ -144,7 +144,7 @@ impl SignedOrdinaryAuthorityRelease {
             serde_json::from_slice(&bytes).map_err(|_| OrdinaryAuthorityReleaseError::Malformed)?;
         let release: Self = serde_json::from_value(value.clone())
             .map_err(|_| OrdinaryAuthorityReleaseError::Malformed)?;
-        (serde_json::to_value(&release).ok() == Some(value))
+        (serde_json::to_value(&release).ok().as_ref() == Some(&value))
             .then_some(())
             .ok_or(OrdinaryAuthorityReleaseError::Malformed)?;
         let artifact_digest_sha256 = hex::encode(Sha256::digest(
@@ -154,35 +154,29 @@ impl SignedOrdinaryAuthorityRelease {
             )
             .map_err(|_| OrdinaryAuthorityReleaseError::Malformed)?,
         ));
-        let root_key = root_keys
-            .get(&release.key_id)
-            .ok_or(OrdinaryAuthorityReleaseError::UnknownSigner)?;
-        release.verify(
-            root_key,
-            runtime.node_digest_sha256(),
-            now,
-            artifact_digest_sha256,
+        crate::standalone_authority_release::root_signature::verify(
+            root_keys,
+            &release.key_id,
+            &value["payload"],
+            &release.signature_hex,
         )
+        .map_err(|error| match error {
+            crate::standalone_authority_release::root_signature::RootSignatureError::UnknownSigner => {
+                OrdinaryAuthorityReleaseError::UnknownSigner
+            }
+            crate::standalone_authority_release::root_signature::RootSignatureError::InvalidSignature => {
+                OrdinaryAuthorityReleaseError::InvalidSignature
+            }
+        })?;
+        release.verify(runtime.node_digest_sha256(), now, artifact_digest_sha256)
     }
 
     fn verify(
         self,
-        root_key: &VerifyingKey,
         node_digest: &str,
         now: u64,
         artifact_digest_sha256: String,
     ) -> Result<VerifiedOrdinaryAuthorityRelease, OrdinaryAuthorityReleaseError> {
-        if self.signature_hex.len() != 128 || !valid_hex(&self.signature_hex) {
-            return Err(OrdinaryAuthorityReleaseError::InvalidSignature);
-        }
-        let signature = Signature::from_slice(
-            &hex::decode(&self.signature_hex)
-                .map_err(|_| OrdinaryAuthorityReleaseError::InvalidSignature)?,
-        )
-        .map_err(|_| OrdinaryAuthorityReleaseError::InvalidSignature)?;
-        root_key
-            .verify(&canonical_payload(&self.payload)?, &signature)
-            .map_err(|_| OrdinaryAuthorityReleaseError::InvalidSignature)?;
         if self.payload.version != VERSION
             || self.payload.revoked
             || self.payload.expires_at_unix_seconds < now
@@ -266,7 +260,7 @@ impl SignedOrdinaryAuthorityRelease {
 
 #[path = "ordinary_authority_release_support.rs"]
 mod support;
-use support::{canonical_payload, keys, read, valid_hex};
+use support::{keys, read};
 
 #[cfg(test)]
 #[path = "ordinary_authority_release_fixture.rs"]

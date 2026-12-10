@@ -12,6 +12,7 @@ base64.workspace = true
 clap.workspace = true
 directories.workspace = true
 ed25519-dalek.workspace = true
+flate2 = "1.1"
 fs2.workspace = true
 gent-adapters = { path = "../gent-adapters" }
 gent-core = { path = "../gent-core" }
@@ -29,11 +30,14 @@ process-wrap = { version = "=10.0.1", default-features = false, features = ["std
 serde_json.workspace = true
 serde.workspace = true
 sha2.workspace = true
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tar = { version = "0.4", default-features = false }
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 cap-primitives = "=3.4.5"

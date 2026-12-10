@@ -28,7 +28,9 @@ use std::{path::Path, sync::Arc, time::Duration};
 use gent_protocol::AgentChatIntentFrame;
 
 use crate::{
-    provider_auth_api::ProviderAuthPort, standalone_authority_composition::StandaloneClaurstModels,
+    local_model_catalog::published::{PUBLISHED_CATALOG_URL, PublishedLocalModelCatalog},
+    provider_auth_api::ProviderAuthPort,
+    standalone_authority_composition::StandaloneClaurstModels,
 };
 
 const PROVIDER_PROBE_TIMEOUT: Duration =
@@ -72,20 +74,31 @@ pub(crate) fn compose_standalone(
         ],
         defaults.clone(),
     );
+    crate::local_model_catalog::fit::HostMemory::detect_in_background();
+    let published_local_models = config.published_authority.as_ref().map(|authority| {
+        PublishedLocalModelCatalog::new(
+            PUBLISHED_CATALOG_URL,
+            authority.root_keys().clone(),
+            config.local_models.provisioner.clone(),
+        )
+    });
+    if let Some(published) = &published_local_models {
+        published.adopt_stored();
+    }
     let downloads = downloads::LocalModelDownloads::new(config.local_models, defaults);
     if let Err(error) = downloads.start_default_when_missing() {
         eprintln!("gentd could not start the default local model download: {error}");
     }
     service.read(false);
-    if let Some(published) = &config.published_authority {
-        published.update_in_background();
-    }
-    Arc::new(transport::StandaloneModelCatalog {
+    let catalog = transport::StandaloneModelCatalog {
         service,
         downloads,
         initialize,
         published_authority: config.published_authority,
-    })
+        published_local_models,
+    };
+    catalog.update_published();
+    Arc::new(catalog)
 }
 
 impl super::RuntimeFacade {

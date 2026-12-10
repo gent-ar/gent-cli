@@ -37,6 +37,7 @@ pub(crate) fn catalog_port(data_dir: &Path) -> StandaloneModelCatalog {
             std::time::Duration::from_secs(1),
         ),
         published_authority: None,
+        published_local_models: None,
     }
 }
 

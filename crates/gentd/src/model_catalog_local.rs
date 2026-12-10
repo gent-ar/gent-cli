@@ -8,7 +8,7 @@ use gent_types::{AgentChatEffort, AgentChatProvider};
 
 use super::service::{ModelCatalogSource, ProviderListing};
 use crate::{
-    local_model_catalog::LocalModelSource as RecordSource,
+    local_model_catalog::{LocalModelSource as RecordSource, fit::HostMemory},
     provider_launch_budget::ProviderLaunchError,
     standalone_authority_composition::StandaloneClaurstModels,
 };
@@ -40,6 +40,7 @@ impl ModelCatalogSource for LocalModelSource {
     }
 
     fn load(&self) -> Result<ProviderListing, ProviderLaunchError> {
+        let host = HostMemory::detected();
         let models = self
             .models
             .provisioner
@@ -50,6 +51,11 @@ impl ModelCatalogSource for LocalModelSource {
                     .models
                     .install_state(&record.id)
                     .map_err(|error| error.to_string())?;
+                let fit = host.fit(
+                    record.memory,
+                    self.models.provisioner.download_bytes(&record),
+                    record.info.clone(),
+                );
                 let file_name = match &record.source {
                     RecordSource::Curated { .. } => None,
                     RecordSource::UserFile { path, .. } => path
@@ -68,6 +74,7 @@ impl ModelCatalogSource for LocalModelSource {
                         install,
                         removable: file_name.is_some(),
                         file_name,
+                        fit,
                     }),
                 })
             })

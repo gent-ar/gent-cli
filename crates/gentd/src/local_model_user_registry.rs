@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::user_file::{self, UserModelFile};
-use crate::local_model_catalog::{LocalAgentProfile, LocalModelRecord, LocalModelSource};
+use crate::local_model_catalog::{
+    LocalAgentProfile, LocalModelRecord, LocalModelSource, ModelMemory,
+};
 
 const REGISTRY_FILE: &str = "user-models.json";
 const SCHEMA: u32 = 1;
@@ -93,7 +95,7 @@ impl UserModelEntry {
             modified_unix_nanos: file.modified_unix_nanos,
             sha256,
             context_tokens: file.context_tokens,
-            runtime_memory_bytes: file.runtime_memory_bytes,
+            runtime_memory_bytes: file.memory.recommended_bytes,
             agent_profile: file.agent_profile,
         }
     }
@@ -106,9 +108,12 @@ impl UserModelEntry {
             size_bytes: self.size_bytes,
             sha256: self.sha256.clone(),
             context_tokens: self.context_tokens,
-            runtime_memory_bytes: self.runtime_memory_bytes,
+            memory: ModelMemory::from_recommended(self.size_bytes, self.runtime_memory_bytes),
+            info: None,
             agent_profile: self.agent_profile,
-            chat_template_file: None,
+            chat_template: None,
+            reasoning_efforts: None,
+            llama_runtime: None,
             source: LocalModelSource::UserFile {
                 path: self.path.clone(),
                 modified_unix_nanos: self.modified_unix_nanos,

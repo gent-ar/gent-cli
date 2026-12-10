@@ -30,6 +30,15 @@ fn local(id: &str, label: &str, is_default: bool, install: LocalModelInstallStat
             install,
             removable: false,
             file_name: None,
+            fit: gent_protocol::model_catalog::LocalModelFit {
+                level: gent_protocol::model_catalog::LocalModelFitLevel::Good,
+                min_memory_bytes: 2,
+                recommended_memory_bytes: 3,
+                host_memory_bytes: 4,
+                host_gpu_memory_bytes: None,
+                download_bytes: 1,
+                info: None,
+            },
         }),
         ..model(id, label, is_default)
     }

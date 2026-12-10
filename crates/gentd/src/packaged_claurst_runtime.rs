@@ -63,12 +63,12 @@ const fn claurst_name() -> &'static str {
 }
 
 #[cfg(windows)]
-const fn llama_server_name() -> &'static str {
+pub(crate) const fn llama_server_name() -> &'static str {
     "llama-server.exe"
 }
 
 #[cfg(not(windows))]
-const fn llama_server_name() -> &'static str {
+pub(crate) const fn llama_server_name() -> &'static str {
     "llama-server"
 }
 

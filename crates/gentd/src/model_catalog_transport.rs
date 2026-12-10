@@ -68,6 +68,19 @@ pub(crate) struct StandaloneModelCatalog {
     pub(crate) initialize: Arc<super::claude_initialize::ClaudeInitialize>,
     pub(crate) published_authority:
         Option<crate::standalone_authority_release::published::PublishedProviderAuthority>,
+    pub(crate) published_local_models:
+        Option<crate::local_model_catalog::published::PublishedLocalModelCatalog>,
+}
+
+impl StandaloneModelCatalog {
+    pub(crate) fn update_published(&self) {
+        if let Some(published) = &self.published_authority {
+            published.update_in_background();
+        }
+        if let Some(published) = &self.published_local_models {
+            published.update_in_background();
+        }
+    }
 }
 
 impl ModelCatalogPort for StandaloneModelCatalog {
@@ -80,8 +93,8 @@ impl ModelCatalogPort for StandaloneModelCatalog {
                 request_id,
                 refresh,
             } => {
-                if let Some(published) = self.published_authority.as_ref().filter(|_| refresh) {
-                    published.update_in_background();
+                if refresh {
+                    self.update_published();
                 }
                 (request_id, self.service.read(refresh))
             }

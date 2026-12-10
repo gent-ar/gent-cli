@@ -11,15 +11,6 @@ mod thread_budget;
 const LLAMA_CPP_PROVIDER: &str = "llama-cpp";
 const KV_CACHE_TYPE: &str = "q8_0";
 
-fn chat_template_contents(file: &str) -> Option<&'static str> {
-    match file {
-        "qwen2.5-tool-use.jinja" => Some(include_str!("../templates/qwen2.5-tool-use.jinja")),
-        "hermes-3-tool-use.jinja" => Some(include_str!("../templates/hermes-3-tool-use.jinja")),
-        "qwen3-tool-use.jinja" => Some(include_str!("../templates/qwen3-tool-use.jinja")),
-        _ => None,
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ClaurstLocalRuntimeRequest {
     pub(crate) claurst_executable: PathBuf,
@@ -84,15 +75,16 @@ impl ClaurstLocalRuntimePlan {
         let effort = request.effort;
         let server_url = format!("http://127.0.0.1:{port}");
         let settings_path = request.claurst_home.join(".claurst/settings.json");
-        let chat_template_path = model
-            .chat_template_file
-            .as_deref()
-            .map(|file| request.claurst_home.join(".claurst/templates").join(file));
+        let chat_template_path = model.chat_template.as_ref().map(|template| {
+            request
+                .claurst_home
+                .join(".claurst/templates")
+                .join(&template.file)
+        });
         let chat_template_contents = model
-            .chat_template_file
-            .as_deref()
-            .and_then(chat_template_contents)
-            .map(str::to_owned);
+            .chat_template
+            .as_ref()
+            .map(|template| template.contents.clone());
         let settings_json = serde_json::to_string_pretty(&local_settings(
             model,
             effort,
@@ -121,7 +113,7 @@ impl ClaurstLocalRuntimePlan {
                 "1".into(),
             ]
             .into_iter()
-            .chain(profile::qwen3_reasoning_arguments(model, effort))
+            .chain(profile::reasoning_arguments(model, effort))
             .chain(
                 chat_template_path
                     .as_ref()
@@ -154,7 +146,7 @@ impl ClaurstLocalRuntimePlan {
         };
 
         let history_input_bytes = profile::history_input_bytes(model, effort);
-        let reasoning = profile::qwen3_reasoning_arguments(model, effort);
+        let reasoning = profile::reasoning_arguments(model, effort);
         let budget = reasoning
             .windows(2)
             .find(|p| p[0] == "--reasoning-budget")

@@ -175,7 +175,13 @@ async fn shared_download() -> Shared {
     )
     .unwrap()
     .with_download_transport(Arc::new(BlockingTransport));
-    let partial = models.provisioner.plan(MODEL).unwrap().partial_destination;
+    let partial = models
+        .provisioner
+        .plan(MODEL)
+        .unwrap()
+        .primary()
+        .partial_destination
+        .clone();
     let readiness = StandaloneReadiness::new(ledger.clone(), HostEpoch(1), Some(models.clone()));
     readiness
         .provision_claurst(wake(&owner), Arc::new(Notify::new()))

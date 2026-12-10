@@ -48,9 +48,12 @@ impl ClaurstLocalReadinessService {
             ModelInstallState::Missing => {
                 return Err(LocalModelProvisioningError::ModelFileMissing(model_id.into()).into());
             }
-            ModelInstallState::Ready { path } => {
+            ModelInstallState::Ready { path, llama_server } => {
                 let mut request = request;
                 request.model_path = path;
+                if let Some(llama_server) = llama_server {
+                    request.llama_server_executable = llama_server;
+                }
                 let model = self.provisioner.model(model_id)?;
                 return Ok(ClaurstLocalReadiness::Ready(Box::new(
                     ClaurstLocalRuntimePlan::build(request, &model, port)?,
@@ -96,7 +99,7 @@ mod tests {
     ) {
         let directory = tempfile::tempdir().unwrap();
         let catalog = LocalModelCatalog::from_json(
-            r#"{"models":[{"id":"qwen2-5-coder-7b-instruct-q4-k-m","label":"Model","huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"model.gguf","provider_model_id":"model","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c","context_tokens":8192,"runtime_memory_bytes":4096,"agent_profile":"full"}]}"#,
+            r#"{"models":[{"id":"qwen2-5-coder-7b-instruct-q4-k-m","label":"Model","provider_model_id":"model","files":[{"huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"model.gguf","size_bytes":5,"sha256":"36bbe50ed96841d10443bcb670d6554f0a34b761be67ec9c4a8ad2c0c44ca42c"}],"context_tokens":8192,"min_memory_bytes":4096,"recommended_memory_bytes":4096,"agent_profile":"full"}]}"#,
         )
         .unwrap();
         let provisioner = LocalModelProvisioner::new(directory.path(), catalog);
@@ -119,7 +122,7 @@ mod tests {
                 if actual == plan
         ));
         provisioner.ensure_storage(&plan).unwrap();
-        fs::write(&plan.partial_destination, [7_u8; 4]).unwrap();
+        fs::write(&plan.primary().partial_destination, [7_u8; 4]).unwrap();
         assert!(matches!(
             readiness
                 .assess("qwen2-5-coder-7b-instruct-q4-k-m", request(), 18_080)
@@ -138,14 +141,14 @@ mod tests {
             .plan("qwen2-5-coder-7b-instruct-q4-k-m")
             .unwrap();
         provisioner.ensure_storage(&plan).unwrap();
-        fs::write(&plan.destination, b"abcde").unwrap();
+        fs::write(&plan.primary().destination, b"abcde").unwrap();
         let ClaurstLocalReadiness::Ready(runtime) = readiness
             .assess("qwen2-5-coder-7b-instruct-q4-k-m", request(), 18_080)
             .unwrap()
         else {
             panic!("exact local GGUF must be ready");
         };
-        assert_eq!(runtime.model_path, plan.destination);
+        assert_eq!(runtime.model_path, plan.primary().destination.clone());
         assert!(
             runtime
                 .llama_server

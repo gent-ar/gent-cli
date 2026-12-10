@@ -25,7 +25,7 @@ impl Drop for Permit {
     }
 }
 pub(crate) fn record() -> crate::local_model_catalog::LocalModelRecord {
-    let json = serde_json::json!({"models":[{"id":"qa-qwen","label":"Owned model factory test","huggingface_url":"https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/13ac06624948e4d8589cb4b6f90100837342fcb8/Qwen3-0.6B-Q4_0.gguf","local_filename":"Qwen3-0.6B-Q4_0.gguf","provider_model_id":"gent-contained-test","size_bytes":428_970_080u64,"sha256":"da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4","context_tokens":4096,"runtime_memory_bytes":1536u64*1024*1024,"agent_profile":"compact"}]});
+    let json = serde_json::json!({"models":[{"id":"qa-qwen","label":"Owned model factory test","provider_model_id":"gent-contained-test","files":[{"huggingface_url":"https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/13ac06624948e4d8589cb4b6f90100837342fcb8/Qwen3-0.6B-Q4_0.gguf","local_filename":"Qwen3-0.6B-Q4_0.gguf","size_bytes":428_970_080u64,"sha256":"da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4"}],"context_tokens":4096,"min_memory_bytes":1536u64,"recommended_memory_bytes":1536u64*1024*1024,"agent_profile":"compact"}]});
     crate::local_model_catalog::LocalModelCatalog::from_json(&json.to_string())
         .unwrap()
         .model("qa-qwen")

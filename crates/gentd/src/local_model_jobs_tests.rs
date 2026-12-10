@@ -99,7 +99,9 @@ pub(crate) fn placeholder_models(
     let mut catalog: serde_json::Value =
         serde_json::from_str(include_str!("../models.json")).unwrap();
     for model in catalog["models"].as_array_mut().unwrap() {
-        model["size_bytes"] = (4 * CHUNK).into();
+        for file in model["files"].as_array_mut().unwrap() {
+            file["size_bytes"] = (4 * CHUNK).into();
+        }
     }
     StandaloneClaurstModels::with_catalog(
         directory,

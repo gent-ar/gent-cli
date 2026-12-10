@@ -1,7 +1,7 @@
 use gent_types::{AgentChatEffort, AgentChatMode};
 use serde_json::json;
 
-use crate::local_model_catalog::{LocalAgentProfile, LocalModelRecord};
+use crate::local_model_catalog::{LocalAgentProfile, LocalModelRecord, ReasoningEfforts};
 
 #[cfg(not(windows))]
 const COMPACT_TOOLS: [&str; 6] = ["Glob", "Grep", "Read", "Edit", "Write", "Bash"];
@@ -76,7 +76,7 @@ fn instructions(
     format!(
         "{}{guidance}{}",
         mode_instruction(mode),
-        qwen3_effort_instruction(model, effort)
+        reasoning_instruction(model, effort)
     )
 }
 
@@ -94,8 +94,8 @@ fn mode_instruction(mode: AgentChatMode) -> &'static str {
     }
 }
 
-fn qwen3_effort_instruction(model: &LocalModelRecord, effort: AgentChatEffort) -> &'static str {
-    if !model.id.starts_with("qwen3-") {
+fn reasoning_instruction(model: &LocalModelRecord, effort: AgentChatEffort) -> &'static str {
+    if model.reasoning_efforts.is_none() {
         return "";
     }
     match effort {
@@ -111,13 +111,13 @@ fn qwen3_effort_instruction(model: &LocalModelRecord, effort: AgentChatEffort) -
     }
 }
 
-pub(super) fn qwen3_reasoning_arguments(
+pub(super) fn reasoning_arguments(
     model: &LocalModelRecord,
     effort: AgentChatEffort,
 ) -> Vec<String> {
-    if !model.id.starts_with("qwen3-") {
+    let Some(levels) = &model.reasoning_efforts else {
         return Vec::new();
-    }
+    };
     match effort {
         AgentChatEffort::Low | AgentChatEffort::Medium => vec![
             "--reasoning".into(),
@@ -132,7 +132,7 @@ pub(super) fn qwen3_reasoning_arguments(
             "--reasoning".into(),
             "on".into(),
             "--reasoning-effort".into(),
-            reasoning_effort(effort).into(),
+            reasoning_level(levels, effort).into(),
             "--reasoning-budget".into(),
             reasoning_budget(effort).to_string(),
             "--reasoning-budget-message".into(),
@@ -141,13 +141,12 @@ pub(super) fn qwen3_reasoning_arguments(
     }
 }
 
-const fn reasoning_effort(effort: AgentChatEffort) -> &'static str {
+fn reasoning_level(levels: &ReasoningEfforts, effort: AgentChatEffort) -> &str {
     match effort {
-        AgentChatEffort::Low => "minimal",
-        AgentChatEffort::Medium => "medium",
-        AgentChatEffort::High => "high",
-        AgentChatEffort::XHigh => "xhigh",
-        AgentChatEffort::Max | AgentChatEffort::Ultra => "max",
+        AgentChatEffort::Low | AgentChatEffort::Medium | AgentChatEffort::High => &levels.high,
+        AgentChatEffort::XHigh => &levels.xhigh,
+        AgentChatEffort::Max => &levels.max,
+        AgentChatEffort::Ultra => &levels.ultra,
     }
 }
 

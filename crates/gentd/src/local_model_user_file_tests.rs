@@ -31,7 +31,8 @@ fn derives_a_bounded_record_from_the_header_and_references_the_file_in_place() {
     assert_eq!(file.context_tokens, 8_192);
     assert_eq!(file.agent_profile, LocalAgentProfile::Compact);
     assert_eq!(file.size_bytes, std::fs::metadata(&path).unwrap().len());
-    assert!(file.runtime_memory_bytes > file.size_bytes + 512 * 1024 * 1024);
+    assert!(file.memory.minimum_bytes > file.size_bytes + 512 * 1024 * 1024);
+    assert!(file.memory.recommended_bytes > file.memory.minimum_bytes);
     assert_eq!(
         file.path.file_name().unwrap(),
         std::ffi::OsStr::new("tiny.gguf")

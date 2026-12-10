@@ -165,7 +165,7 @@ impl LocalModelDownloadJobs {
         let downloaded_bytes = match self.provisioner.state(model_id) {
             Ok(ModelInstallState::Ready { .. }) => {
                 return Ok(DownloadStart::Ready {
-                    size_bytes: plan.expected_bytes,
+                    size_bytes: plan.model_bytes,
                 });
             }
             Ok(ModelInstallState::NotInstalled | ModelInstallState::Missing) => 0,
@@ -216,11 +216,13 @@ impl LocalModelDownloadJobs {
             let _ = job.stop.send(Stop::Cancel);
             return Ok(true);
         }
-        match std::fs::remove_file(&plan.partial_destination) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(_) => Err(LocalModelDownloadFailure::StorageUnavailable),
-        }
+        plan.downloads().try_fold(false, |removed, file| {
+            match std::fs::remove_file(&file.partial_destination) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(removed),
+                Err(_) => Err(LocalModelDownloadFailure::StorageUnavailable),
+            }
+        })
     }
 
     fn plan(&self, model_id: &str) -> Result<LocalModelDownloadPlan, LocalModelDownloadFailure> {

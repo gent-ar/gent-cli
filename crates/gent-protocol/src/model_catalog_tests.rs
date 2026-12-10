@@ -3,10 +3,32 @@ use serde_json::json;
 
 use super::{
     CatalogModel, LOCAL_MODEL_FILES_CAPABILITY, LocalModelAvailability, LocalModelFileRejection,
-    ModelCatalog, ModelCatalogFrame, ModelCatalogFrameError, ModelCatalogSelection, ModelListing,
-    ProviderAvailability, ProviderModelCatalog,
+    LocalModelFit, LocalModelFitLevel, ModelCatalog, ModelCatalogFrame, ModelCatalogFrameError,
+    ModelCatalogSelection, ModelListing, ProviderAvailability, ProviderModelCatalog,
 };
 use crate::LocalModelInstallState;
+
+fn fit() -> LocalModelFit {
+    LocalModelFit {
+        level: LocalModelFitLevel::Tight,
+        min_memory_bytes: 2_000,
+        recommended_memory_bytes: 3_000,
+        host_memory_bytes: 2_500,
+        host_gpu_memory_bytes: None,
+        download_bytes: 20,
+        info: Some("Fast on most laptops.".into()),
+    }
+}
+
+#[test]
+fn local_fit_uses_camel_case_levels_and_nullable_gpu_memory() {
+    assert_eq!(
+        serde_json::to_value(fit()).unwrap(),
+        json!({"level": "tight", "minMemoryBytes": 2_000, "recommendedMemoryBytes": 3_000,
+            "hostMemoryBytes": 2_500, "hostGpuMemoryBytes": null, "downloadBytes": 20,
+            "info": "Fast on most laptops."})
+    );
+}
 
 fn local_catalog(install: LocalModelInstallState) -> ModelCatalogFrame {
     ModelCatalogFrame::ModelCatalog {
@@ -33,6 +55,7 @@ fn local_catalog(install: LocalModelInstallState) -> ModelCatalogFrame {
                         install,
                         removable: false,
                         file_name: None,
+                        fit: fit(),
                     }),
                 }],
             }],
@@ -55,7 +78,10 @@ fn catalog_frames_use_distinct_camel_case_wire_names() {
                 "models":[{"id":"qwen3-1-7b-q4-k-m","label":"Qwen3 1.7B (Q4_K_M)","description":null,
                     "isDefault":true,"efforts":["medium"],"defaultEffort":"medium",
                     "local":{"sizeBytes":20,"install":{"state":"downloading","downloaded_bytes":5,"total_bytes":20},
-                        "removable":false,"fileName":null}}]}]}}})
+                        "removable":false,"fileName":null,
+                        "fit":{"level":"tight","minMemoryBytes":2000,"recommendedMemoryBytes":3000,
+                            "hostMemoryBytes":2500,"hostGpuMemoryBytes":null,"downloadBytes":20,
+                            "info":"Fast on most laptops."}}}]}]}}})
     );
     assert_eq!(
         serde_json::to_value(ModelCatalogFrame::ReadModelCatalog {
@@ -200,7 +226,7 @@ fn user_files_are_removable_by_file_name_and_may_be_missing() {
     missing.validate().unwrap();
     assert_eq!(
         serde_json::to_value(&missing).unwrap()["body"]["catalog"]["providers"][0]["models"][0]["local"],
-        json!({"sizeBytes":20,"install":{"state":"missing"},"removable":true,"fileName":"a.gguf"})
+        json!({"sizeBytes":20,"install":{"state":"missing"},"removable":true,"fileName":"a.gguf","fit":{"level":"tight","minMemoryBytes":2000,"recommendedMemoryBytes":3000,"hostMemoryBytes":2500,"hostGpuMemoryBytes":null,"downloadBytes":20,"info":"Fast on most laptops."}})
     );
     let mut unpaired = user_catalog(LocalModelInstallState::NotInstalled, None);
     if let ModelCatalogFrame::ModelCatalog { catalog, .. } = &mut unpaired {

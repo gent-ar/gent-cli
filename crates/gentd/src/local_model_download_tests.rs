@@ -1,9 +1,9 @@
 use crate::local_model_catalog::LocalModelCatalog;
 use crate::local_model_download::{
     DownloadRequest, ModelDownloadError, ModelDownloadProgress, ModelDownloadResponse,
-    ModelDownloadTransport, download_model,
+    ModelDownloadTransport, download_file,
 };
-use crate::local_model_provisioning::{LocalModelDownloadPlan, LocalModelProvisioner};
+use crate::local_model_provisioning::{LocalModelProvisioner, PlannedFile};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
@@ -47,11 +47,15 @@ impl ModelDownloadResponse for FakeResponse {
     }
 }
 
-fn plan(expected_bytes: u64) -> (tempfile::TempDir, LocalModelDownloadPlan) {
+fn plan(expected_bytes: u64) -> (tempfile::TempDir, PlannedFile) {
     let directory = tempdir().unwrap();
     let provisioner =
         LocalModelProvisioner::new(directory.path(), LocalModelCatalog::shipped().unwrap());
-    let mut plan = provisioner.plan("qwen3-1-7b-q4-k-m").unwrap();
+    let mut plan = provisioner
+        .plan("qwen3-1-7b-q4-k-m")
+        .unwrap()
+        .files
+        .remove(0);
     plan.expected_bytes = expected_bytes;
     plan.expected_sha256 = hex(&Sha256::digest(b"abcde"));
     (directory, plan)
@@ -73,7 +77,7 @@ async fn resumes_partial_download_reports_progress_and_renames_only_when_complet
         chunks: vec![b"c".to_vec(), b"de".to_vec()],
     };
     let mut progress = Vec::new();
-    let path = download_model(&plan, &transport, |event| progress.push(event))
+    let path = download_file(&plan, &transport, |event| progress.push(event))
         .await
         .unwrap();
     assert_eq!(std::fs::read(path).unwrap(), b"abcde");
@@ -100,7 +104,7 @@ async fn coalesces_large_download_progress_without_losing_monotonic_completion()
         chunks: bytes.chunks(16_384).map(ToOwned::to_owned).collect(),
     };
     let mut progress = Vec::new();
-    download_model(&plan, &transport, |event| progress.push(event))
+    download_file(&plan, &transport, |event| progress.push(event))
         .await
         .unwrap();
     let advanced = progress
@@ -132,7 +136,7 @@ async fn range_refusal_preserves_the_partial_for_a_future_resume() {
         chunks: vec![b"cde".to_vec()],
     };
     assert_eq!(
-        download_model(&plan, &transport, |_| {}).await,
+        download_file(&plan, &transport, |_| {}).await,
         Err(ModelDownloadError::ResumeRejected(200))
     );
     assert_eq!(std::fs::read(&plan.partial_destination).unwrap(), b"ab");
@@ -148,7 +152,7 @@ async fn incomplete_and_oversized_responses_never_publish_a_final_model() {
         chunks: vec![b"abc".to_vec()],
     };
     assert!(matches!(
-        download_model(&plan, &incomplete, |_| {}).await,
+        download_file(&plan, &incomplete, |_| {}).await,
         Err(ModelDownloadError::SizeMismatch { .. })
     ));
     assert!(!plan.destination.exists());
@@ -159,7 +163,7 @@ async fn incomplete_and_oversized_responses_never_publish_a_final_model() {
         chunks: vec![b"abcdef".to_vec()],
     };
     assert!(matches!(
-        download_model(&plan, &oversized, |_| {}).await,
+        download_file(&plan, &oversized, |_| {}).await,
         Err(ModelDownloadError::ExceededApprovedSize { .. })
     ));
     assert!(!plan.destination.exists());
@@ -175,7 +179,7 @@ async fn matching_size_with_wrong_digest_never_publishes_a_final_model() {
         chunks: vec![b"abcde".to_vec()],
     };
     assert_eq!(
-        download_model(&plan, &transport, |_| {}).await,
+        download_file(&plan, &transport, |_| {}).await,
         Err(ModelDownloadError::DigestMismatch)
     );
     assert!(!plan.partial_destination.exists());
@@ -192,7 +196,7 @@ async fn wrong_digest_removes_partial_so_the_next_attempt_starts_clean() {
         chunks: vec![b"abcde".to_vec()],
     };
     assert_eq!(
-        download_model(&plan, &failed, |_| {}).await,
+        download_file(&plan, &failed, |_| {}).await,
         Err(ModelDownloadError::DigestMismatch)
     );
     assert!(!plan.partial_destination.exists());
@@ -204,7 +208,7 @@ async fn wrong_digest_removes_partial_so_the_next_attempt_starts_clean() {
         status: 200,
         chunks: vec![b"abcde".to_vec()],
     };
-    assert!(download_model(&plan, &retry, |_| {}).await.is_ok());
+    assert!(download_file(&plan, &retry, |_| {}).await.is_ok());
     assert_eq!(captured.lock().unwrap().as_ref().unwrap().range_start, None);
 }
 
@@ -255,7 +259,7 @@ async fn a_stalled_response_resumes_from_the_bytes_already_received() {
         requests: Mutex::new(Vec::new()),
         responses: Mutex::new(vec![(206, b"cde".to_vec()), (200, b"ab".to_vec())]),
     };
-    let path = download_model(&plan, &transport, |_| {}).await.unwrap();
+    let path = download_file(&plan, &transport, |_| {}).await.unwrap();
     assert_eq!(std::fs::read(path).unwrap(), b"abcde");
     assert_eq!(*transport.requests.lock().unwrap(), vec![None, Some(2)]);
 }
@@ -268,7 +272,7 @@ async fn a_download_that_keeps_stalling_fails_typed_and_keeps_its_partial() {
         responses: Mutex::new(vec![(200, b"ab".to_vec())]),
     };
     assert_eq!(
-        download_model(&plan, &transport, |_| {}).await,
+        download_file(&plan, &transport, |_| {}).await,
         Err(ModelDownloadError::Stalled(30))
     );
     assert_eq!(
@@ -290,7 +294,7 @@ async fn a_complete_partial_is_verified_and_published_without_a_request() {
         status: 206,
         chunks: Vec::new(),
     };
-    let path = download_model(&plan, &transport, |_| {}).await.unwrap();
+    let path = download_file(&plan, &transport, |_| {}).await.unwrap();
     assert_eq!(std::fs::read(path).unwrap(), b"abcde");
     assert!(captured.lock().unwrap().is_none());
 }

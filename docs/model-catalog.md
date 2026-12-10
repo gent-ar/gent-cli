@@ -80,5 +80,7 @@ previously published authority, and replaces the `provider-authority` release as
 gentd or app build is involved. `crates/gentd/provider-models.json` stays a pre-listing fallback
 only; the new ids come from the provider binary itself.
 
-Local curated models change with `crates/gentd/models.json` and therefore with a Gent runtime
-release. User-picked GGUF files need no release (`docs/local-model-files.md`).
+Local curated models, their chat templates and the llama.cpp build they need are published the
+same way, as a signed local model catalog (`docs/local-model-files.md`, "Publishing the curated
+catalog"). Gentd adopts a newer catalog while running; no Gent, gentd or app build is involved.
+User-picked GGUF files need no release at all.

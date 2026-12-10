@@ -27,7 +27,7 @@ async fn local_models_report_size_and_install_state_with_the_small_model_as_defa
 
     let plan = models.provisioner.plan("qwen3-8b-q4-k-m").unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    fs::write(&plan.partial_destination, [1_u8; 16]).unwrap();
+    fs::write(&plan.primary().partial_destination, [1_u8; 16]).unwrap();
     let inactive = source.load().unwrap();
     assert_eq!(
         inactive
@@ -67,11 +67,14 @@ async fn local_models_report_size_and_install_state_with_the_small_model_as_defa
 
     let ready = models.provisioner.plan("qwen3-1-7b-q4-k-m").unwrap();
     models.provisioner.ensure_storage(&ready).unwrap();
-    fs::File::create(&ready.destination)
+    fs::File::create(&ready.primary().destination)
         .unwrap()
         .set_len(ready.expected_bytes)
         .unwrap();
-    crate::local_model_integrity::remember_sha256(&ready.destination, &ready.expected_sha256);
+    crate::local_model_integrity::remember_sha256(
+        &ready.primary().destination,
+        &ready.primary().expected_sha256,
+    );
     assert_eq!(
         source.load().unwrap().models[0]
             .local

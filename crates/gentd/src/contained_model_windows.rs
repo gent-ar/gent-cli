@@ -94,9 +94,9 @@ impl SelectedModel {
         path: &Path,
     ) -> Result<Self, ModelError> {
         let (path, pin) = pin(path, &record.sha256)?;
-        if pin.metadata().map_err(|_| ModelError::Request)?.len() != record.size_bytes
+        if pin.metadata().map_err(|_| ModelError::Request)?.len() != record.primary_file_bytes()
             || !(4096..=32768).contains(&record.context_tokens)
-            || record.runtime_memory_bytes <= record.size_bytes
+            || record.memory.recommended_bytes <= record.size_bytes
         {
             return Err(ModelError::Request);
         }

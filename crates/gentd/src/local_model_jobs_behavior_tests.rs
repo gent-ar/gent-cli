@@ -37,11 +37,14 @@ fn downloaded(models: &StandaloneClaurstModels) -> u64 {
 fn verify_in_place(models: &StandaloneClaurstModels, model_id: &str) {
     let plan = models.provisioner.plan(model_id).unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    std::fs::File::create(&plan.destination)
+    std::fs::File::create(&plan.primary().destination)
         .unwrap()
         .set_len(plan.expected_bytes)
         .unwrap();
-    crate::local_model_integrity::remember_sha256(&plan.destination, &plan.expected_sha256);
+    crate::local_model_integrity::remember_sha256(
+        &plan.primary().destination,
+        &plan.primary().expected_sha256,
+    );
 }
 
 #[test]
@@ -85,7 +88,13 @@ fn every_holder_shares_one_transfer_and_one_announced_request() {
 async fn cancel_stops_the_transfer_removes_the_partial_and_reports_not_installed() {
     let directory = tempfile::tempdir().unwrap();
     let (ledger, transport, models) = gated(directory.path());
-    let partial = models.provisioner.plan(MODEL).unwrap().partial_destination;
+    let partial = models
+        .provisioner
+        .plan(MODEL)
+        .unwrap()
+        .primary()
+        .partial_destination
+        .clone();
     let DownloadStart::Downloading(mut progress) = models
         .downloads
         .start(MODEL, DownloadHolder::Background)
@@ -131,7 +140,7 @@ async fn cancel_without_a_running_transfer_still_removes_a_left_behind_partial()
     let models = models(directory.path());
     let plan = models.provisioner.plan(MODEL).unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    std::fs::write(&plan.partial_destination, [1_u8; 32]).unwrap();
+    std::fs::write(&plan.primary().partial_destination, [1_u8; 32]).unwrap();
     assert_eq!(
         models.install_state(MODEL).unwrap(),
         LocalModelInstallState::NotInstalled
@@ -139,7 +148,7 @@ async fn cancel_without_a_running_transfer_still_removes_a_left_behind_partial()
 
     assert!(models.downloads.cancel(MODEL).unwrap());
 
-    assert!(!plan.partial_destination.exists());
+    assert!(!plan.primary().partial_destination.clone().exists());
 }
 
 #[test]
@@ -201,7 +210,7 @@ async fn a_verified_model_appearing_mid_transfer_completes_without_writing_the_p
             size_bytes: plan.expected_bytes
         }
     );
-    assert!(!plan.partial_destination.exists());
+    assert!(!plan.primary().partial_destination.clone().exists());
     assert!(matches!(
         download_frames(&ledger).last(),
         Some(LocalModelFrame::DownloadComplete { .. })
@@ -235,6 +244,7 @@ async fn a_verified_model_never_opens_a_transfer_or_a_partial() {
             .provisioner
             .plan(MODEL)
             .unwrap()
+            .primary()
             .partial_destination
             .exists()
     );

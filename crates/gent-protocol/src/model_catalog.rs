@@ -115,6 +115,27 @@ pub struct LocalModelAvailability {
     pub install: LocalModelInstallState,
     pub removable: bool,
     pub file_name: Option<String>,
+    pub fit: LocalModelFit,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalModelFit {
+    pub level: LocalModelFitLevel,
+    pub min_memory_bytes: u64,
+    pub recommended_memory_bytes: u64,
+    pub host_memory_bytes: u64,
+    pub host_gpu_memory_bytes: Option<u64>,
+    pub download_bytes: u64,
+    pub info: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalModelFitLevel {
+    Good,
+    Tight,
+    Insufficient,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

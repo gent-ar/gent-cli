@@ -1,8 +1,6 @@
-//! Resumable HTTP download execution for a previously approved local-model plan.
-
 use crate::{
     local_model_integrity::{file_digest, remember_sha256},
-    local_model_provisioning::LocalModelDownloadPlan,
+    local_model_provisioning::PlannedFile,
 };
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -67,6 +65,8 @@ pub(crate) enum ModelDownloadError {
     Transport(String),
     #[error("local model download I/O failed: {0}")]
     Io(String),
+    #[error("llama.cpp runtime archive does not match the expected contents: {0}")]
+    Runtime(String),
 }
 
 #[async_trait]
@@ -87,8 +87,12 @@ pub(crate) trait ModelDownloadResponse: std::fmt::Debug + Send {
 mod http;
 pub(crate) use http::ReqwestModelDownloadTransport;
 
-pub(crate) async fn download_model(
-    plan: &LocalModelDownloadPlan,
+#[path = "local_model_download_set.rs"]
+mod set;
+pub(crate) use set::download_model;
+
+pub(crate) async fn download_file(
+    plan: &PlannedFile,
     transport: &dyn ModelDownloadTransport,
     mut report: impl FnMut(ModelDownloadProgress),
 ) -> Result<PathBuf, ModelDownloadError> {
@@ -148,7 +152,7 @@ struct Received {
 }
 
 async fn receive(
-    plan: &LocalModelDownloadPlan,
+    plan: &PlannedFile,
     transport: &dyn ModelDownloadTransport,
     received: &mut Received,
     report: &mut impl FnMut(ModelDownloadProgress),
@@ -208,7 +212,7 @@ async fn within_stall_timeout<T>(
 }
 
 fn publish(
-    plan: &LocalModelDownloadPlan,
+    plan: &PlannedFile,
     report: &mut impl FnMut(ModelDownloadProgress),
 ) -> Result<PathBuf, ModelDownloadError> {
     fs::rename(&plan.partial_destination, &plan.destination).map_err(io_error)?;

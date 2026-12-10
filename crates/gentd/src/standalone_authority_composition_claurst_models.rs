@@ -67,7 +67,7 @@ impl StandaloneClaurstModels {
             Err(crate::local_model_provisioning::LocalModelProvisioningError::UnknownModel(_)) => {
                 return Err(StandaloneAuthorityError::UnknownClaurstModel);
             }
-            Ok(ModelInstallState::Ready { path }) => {
+            Ok(ModelInstallState::Ready { path, .. }) => {
                 return Ok(StandaloneClaurstModelStatus::Ready { model_path: path });
             }
             Ok(ModelInstallState::NotInstalled) => 0,

@@ -1,10 +1,27 @@
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::path::PathBuf;
+
+use crate::local_model_catalog::llama_runtime::LlamaRuntimeRelease;
 
 const SHIPPED_CATALOGUE: &str = include_str!("../models.json");
+const SHIPPED_TEMPLATES: [(&str, &str); 3] = [
+    (
+        "hermes-3-tool-use.jinja",
+        include_str!("../templates/hermes-3-tool-use.jinja"),
+    ),
+    (
+        "qwen2.5-tool-use.jinja",
+        include_str!("../templates/qwen2.5-tool-use.jinja"),
+    ),
+    (
+        "qwen3-tool-use.jinja",
+        include_str!("../templates/qwen3-tool-use.jinja"),
+    ),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LocalModelCatalog {
+    revision: u64,
     models: Vec<LocalModelRecord>,
 }
 
@@ -16,17 +33,70 @@ pub(crate) struct LocalModelRecord {
     pub(crate) size_bytes: u64,
     pub(crate) sha256: String,
     pub(crate) context_tokens: u32,
-    pub(crate) runtime_memory_bytes: u64,
+    pub(crate) memory: ModelMemory,
+    pub(crate) info: Option<String>,
     pub(crate) agent_profile: LocalAgentProfile,
-    pub(crate) chat_template_file: Option<String>,
+    pub(crate) chat_template: Option<ChatTemplate>,
+    pub(crate) reasoning_efforts: Option<ReasoningEfforts>,
+    pub(crate) llama_runtime: Option<LlamaRuntimeRelease>,
     pub(crate) source: LocalModelSource,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ModelMemory {
+    pub(crate) minimum_bytes: u64,
+    pub(crate) recommended_bytes: u64,
+}
+
+impl ModelMemory {
+    const COMPUTE_RESERVE_BYTES: u64 = 512 * 1024 * 1024;
+
+    pub(crate) const fn estimate(weights_bytes: u64, kv_cache_bytes: u64) -> Self {
+        let minimum_bytes = weights_bytes
+            .saturating_add(kv_cache_bytes)
+            .saturating_add(Self::COMPUTE_RESERVE_BYTES);
+        Self {
+            minimum_bytes,
+            recommended_bytes: minimum_bytes.saturating_add(weights_bytes / 2),
+        }
+    }
+
+    pub(crate) const fn from_recommended(weights_bytes: u64, recommended_bytes: u64) -> Self {
+        Self {
+            minimum_bytes: recommended_bytes.saturating_sub(weights_bytes / 2),
+            recommended_bytes,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChatTemplate {
+    pub(crate) file: String,
+    pub(crate) contents: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReasoningEfforts {
+    pub(crate) high: String,
+    pub(crate) xhigh: String,
+    pub(crate) max: String,
+    pub(crate) ultra: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CuratedFile {
+    pub(crate) huggingface_url: String,
+    pub(crate) local_filename: String,
+    pub(crate) size_bytes: u64,
+    pub(crate) sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LocalModelSource {
     Curated {
-        huggingface_url: String,
-        local_filename: String,
+        files: Vec<CuratedFile>,
     },
     UserFile {
         path: PathBuf,
@@ -34,52 +104,18 @@ pub(crate) enum LocalModelSource {
     },
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CuratedModelRecord {
-    id: String,
-    label: String,
-    huggingface_url: String,
-    local_filename: String,
-    provider_model_id: String,
-    size_bytes: u64,
-    sha256: String,
-    context_tokens: u32,
-    runtime_memory_bytes: u64,
-    agent_profile: LocalAgentProfile,
-    #[serde(default)]
-    chat_template_file: Option<String>,
-}
-
-impl From<CuratedModelRecord> for LocalModelRecord {
-    fn from(record: CuratedModelRecord) -> Self {
-        Self {
-            id: record.id,
-            label: record.label,
-            provider_model_id: record.provider_model_id,
-            size_bytes: record.size_bytes,
-            sha256: record.sha256,
-            context_tokens: record.context_tokens,
-            runtime_memory_bytes: record.runtime_memory_bytes,
-            agent_profile: record.agent_profile,
-            chat_template_file: record.chat_template_file,
-            source: LocalModelSource::Curated {
-                huggingface_url: record.huggingface_url,
-                local_filename: record.local_filename,
-            },
-        }
-    }
-}
-
 impl LocalModelRecord {
-    pub(crate) fn curated(&self) -> Option<(&str, &str)> {
+    pub(crate) fn curated(&self) -> Option<&[CuratedFile]> {
         match &self.source {
-            LocalModelSource::Curated {
-                huggingface_url,
-                local_filename,
-            } => Some((huggingface_url, local_filename)),
+            LocalModelSource::Curated { files } => Some(files),
             LocalModelSource::UserFile { .. } => None,
         }
+    }
+
+    pub(crate) fn primary_file_bytes(&self) -> u64 {
+        self.curated()
+            .and_then(<[CuratedFile]>::first)
+            .map_or(self.size_bytes, |file| file.size_bytes)
     }
 }
 
@@ -98,12 +134,10 @@ pub(crate) enum LocalModelCatalogError {
     InvalidRecord(String),
     #[error("local model catalogue repeats model `{0}`")]
     Duplicate(String),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CatalogueDocument {
-    models: Vec<CuratedModelRecord>,
+    #[error("local model catalogue template for `{0}` is missing or does not match its SHA-256")]
+    TemplateMismatch(String),
+    #[error("local model catalogue llama.cpp release is invalid")]
+    InvalidLlamaRelease,
 }
 
 impl LocalModelCatalog {
@@ -112,22 +146,23 @@ impl LocalModelCatalog {
     }
 
     pub(crate) fn from_json(source: &str) -> Result<Self, LocalModelCatalogError> {
-        let document = serde_json::from_str::<CatalogueDocument>(source)
+        serde_json::from_str::<serde_json::Value>(source)
+            .map_err(|_| LocalModelCatalogError::Malformed)
+            .and_then(Self::from_value)
+    }
+
+    pub(crate) fn from_value(value: serde_json::Value) -> Result<Self, LocalModelCatalogError> {
+        let document = serde_json::from_value::<document::CatalogDocument>(value)
             .map_err(|_| LocalModelCatalogError::Malformed)?;
-        if document.models.is_empty() {
-            return Err(LocalModelCatalogError::InvalidRecord("models".into()));
-        }
-        let mut ids = BTreeSet::new();
-        let mut filenames = BTreeSet::new();
-        for model in &document.models {
-            validate(model)?;
-            if !ids.insert(model.id.clone()) || !filenames.insert(model.local_filename.clone()) {
-                return Err(LocalModelCatalogError::Duplicate(model.id.clone()));
-            }
-        }
         Ok(Self {
-            models: document.models.into_iter().map(Into::into).collect(),
+            revision: document.revision,
+            models: document.records(crate::local_model_catalog::llama_runtime::current_target())?,
         })
+    }
+
+    #[must_use]
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
     }
 
     #[must_use]
@@ -141,64 +176,25 @@ impl LocalModelCatalog {
     }
 }
 
-fn validate(model: &CuratedModelRecord) -> Result<(), LocalModelCatalogError> {
-    let identifier = |value: &str| {
-        !value.is_empty()
-            && value.len() <= 128
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    };
-    if !identifier(&model.id)
-        || !identifier(&model.provider_model_id)
-        || model.label.trim().is_empty()
-        || model.label.len() > 160
-        || model.size_bytes == 0
-        || !(4_096..=131_072).contains(&model.context_tokens)
-        || model.runtime_memory_bytes <= model.size_bytes
-        || !sha256(&model.sha256)
-        || std::path::Path::new(&model.local_filename)
-            .extension()
-            .is_none_or(|extension| extension != "gguf")
-        || model.local_filename.len() > 160
-        || model.local_filename.contains(['/', '\\'])
-        || model.chat_template_file.as_deref().is_some_and(|file| {
-            file.is_empty()
-                || file.len() > 160
-                || file.contains(['/', '\\'])
-                || !std::path::Path::new(file)
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("jinja"))
-        })
-        || !is_pinned_huggingface_gguf(&model.huggingface_url)
-    {
-        return Err(LocalModelCatalogError::InvalidRecord(model.id.clone()));
-    }
-    Ok(())
+fn shipped_template(file: &str) -> Option<&'static str> {
+    SHIPPED_TEMPLATES
+        .iter()
+        .find(|(name, _)| *name == file)
+        .map(|(_, contents)| *contents)
 }
 
-fn sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
+#[path = "local_model_catalog_document.rs"]
+mod document;
+pub(crate) use document::sha256 as document_sha256;
 
-fn is_pinned_huggingface_gguf(url: &str) -> bool {
-    let Some((repository, revision_and_file)) = url
-        .strip_prefix("https://huggingface.co/")
-        .and_then(|path| path.split_once("/resolve/"))
-    else {
-        return false;
-    };
-    let Some((revision, filename)) = revision_and_file.split_once('/') else {
-        return false;
-    };
-    !repository.is_empty()
-        && revision.len() == 40
-        && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && std::path::Path::new(filename)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("gguf"))
-        && !filename.contains(['/', '?', '#'])
-}
+#[path = "local_model_llama_runtime.rs"]
+pub(crate) mod llama_runtime;
+
+#[path = "local_model_fit.rs"]
+pub(crate) mod fit;
+
+#[path = "local_model_catalog_published.rs"]
+pub(crate) mod published;
 
 #[cfg(test)]
 #[path = "local_model_catalog_tests.rs"]

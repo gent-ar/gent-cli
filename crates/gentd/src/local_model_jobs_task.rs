@@ -18,6 +18,14 @@ impl LocalModelDownloadJobs {
     ) {
         let storage = self.storage_lock(&plan.model_id);
         let _storage = storage.lock().await;
+        let runtime = plan
+            .runtime
+            .as_ref()
+            .map(|runtime| self.storage_lock(&runtime.directory.to_string_lossy()));
+        let _runtime = match &runtime {
+            Some(lock) => Some(lock.lock().await),
+            None => None,
+        };
         let outcome = tokio::select! {
             result = self.download(&plan, &request_id, &progress) => match result {
                 Ok(()) => Outcome::Downloaded,
@@ -27,17 +35,17 @@ impl LocalModelDownloadJobs {
         };
         let terminal = match outcome {
             Outcome::Downloaded => DownloadProgress::Complete {
-                size_bytes: plan.expected_bytes,
+                size_bytes: plan.model_bytes,
             },
             Outcome::Failed(_) if self.verified(&plan) => {
-                let _ = std::fs::remove_file(&plan.partial_destination);
+                remove_partials(&plan);
                 DownloadProgress::Complete {
-                    size_bytes: plan.expected_bytes,
+                    size_bytes: plan.model_bytes,
                 }
             }
             Outcome::Failed(error) => DownloadProgress::Failed(failure_for(&error)),
             Outcome::Stopped(Stop::Cancel) => {
-                let _ = std::fs::remove_file(&plan.partial_destination);
+                remove_partials(&plan);
                 DownloadProgress::Failed(LocalModelDownloadFailure::Cancelled)
             }
             Outcome::Stopped(Stop::Detach) => {
@@ -141,5 +149,11 @@ impl LocalModelDownloadJobs {
         if let Err(error) = self.events.publish(frame) {
             eprintln!("gentd could not record local model download progress: {error}");
         }
+    }
+}
+
+fn remove_partials(plan: &LocalModelDownloadPlan) {
+    for file in plan.downloads() {
+        let _ = std::fs::remove_file(&file.partial_destination);
     }
 }

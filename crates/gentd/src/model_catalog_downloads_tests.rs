@@ -58,11 +58,14 @@ impl ModelDownloadResponse for GatedResponse {
 pub(crate) fn complete_small_model(models: &StandaloneClaurstModels) {
     let plan = models.provisioner.plan("qwen3-1-7b-q4-k-m").unwrap();
     models.provisioner.ensure_storage(&plan).unwrap();
-    fs::File::create(&plan.destination)
+    fs::File::create(&plan.primary().destination)
         .unwrap()
         .set_len(plan.expected_bytes)
         .unwrap();
-    crate::local_model_integrity::remember_sha256(&plan.destination, &plan.expected_sha256);
+    crate::local_model_integrity::remember_sha256(
+        &plan.primary().destination,
+        &plan.primary().expected_sha256,
+    );
 }
 
 pub(crate) async fn transfer_started(transport: &GatedTransport) {
@@ -114,7 +117,7 @@ async fn first_launch_downloads_the_default_once_and_a_restart_does_not_download
 
     transfer_started(&transport).await;
     let plan = models.provisioner.plan("qwen3-1-7b-q4-k-m").unwrap();
-    assert!(plan.partial_destination.is_file());
+    assert!(plan.primary().partial_destination.clone().is_file());
     complete_small_model(&models);
     transport.finish.notify_one();
     settle(&models, "qwen3-1-7b-q4-k-m").await;
