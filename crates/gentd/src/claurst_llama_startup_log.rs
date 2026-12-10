@@ -67,7 +67,8 @@ impl LlamaStartupLog {
         };
         let line = line.trim_end();
         if let Some(port) = line
-            .rsplit_once("srv  llama_server: listening on http://127.0.0.1:")
+            .split_once(" I srv ")
+            .and_then(|(_, message)| message.rsplit_once(": listening on http://127.0.0.1:"))
             .and_then(|(_, port)| port.parse::<NonZeroU16>().ok())
             && let Ok(mut startup) = self.0.lock()
         {
@@ -115,5 +116,17 @@ mod tests {
             Some("GPU or system memory allocation failed")
         );
         assert_eq!(log.port(), Some(56216));
+    }
+
+    #[test]
+    fn reads_the_port_whichever_server_function_logs_it() {
+        let log = LlamaStartupLog::default();
+        log.capture(
+            &b"0.01.395.743 I srv  server_run_i: model loaded\r\n0.01.395.858 I srv  server_on_li: listening on http://127.0.0.1:52913\r\n"[..],
+        );
+        assert_eq!((log.port(), log.failure()), (Some(52913), None));
+        let quoted = LlamaStartupLog::default();
+        quoted.capture(&b"0.01.0 I cmn  print: prompt listening on http://127.0.0.1:1\r\n"[..]);
+        assert_eq!(quoted.port(), None);
     }
 }
