@@ -48,7 +48,10 @@ where
                 run_id,
                 &permission.request_id,
                 &queue,
-            )? {
+            )? && self
+                .waits_for_the_user(state, permission, host_epoch)
+                .await?
+            {
                 queue.push_back(permission.clone());
             } else {
                 self.record_permission_request(state, permission, host_epoch)
@@ -57,6 +60,28 @@ where
         }
         self.source_mut(source)?.queued_permissions = queue;
         Ok(())
+    }
+
+    async fn waits_for_the_user(
+        &self,
+        state: &BoundSource,
+        permission: &gent_ports::ClaurstPermissionRequest,
+        host_epoch: gent_types::HostEpoch,
+    ) -> Result<bool, gent_runtime::RuntimeError> {
+        let Some(conversation_id) = &state.conversation_id else {
+            return Ok(true);
+        };
+        let policy = self.live_policy(&conversation_id.0, &state.binding.run_id)?;
+        let request = gent_types::PermissionRequest::new(
+            permission.tool_name.clone(),
+            permission.category,
+            permission.input.clone(),
+            permission.child_id.clone(),
+        );
+        Ok(self
+            .decide_permission(state, &policy, &request, host_epoch)
+            .await?
+            == ClaurstPermissionDecision::Ask)
     }
 
     async fn reconsider_pending_permission(

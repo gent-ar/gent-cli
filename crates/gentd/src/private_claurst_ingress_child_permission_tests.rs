@@ -3,9 +3,32 @@ use gent_ports::ConversationActivityLedger;
 
 const CHILD: &str = "toolu_agent";
 
+fn child_edit() -> gent_ports::ClaurstPermissionRequest {
+    let mut child = permission(
+        "edit-1",
+        "Edit",
+        PermissionCategory::Edit,
+        serde_json::json!({"file_path": "/workspace-a/notes.txt"}),
+    );
+    child.child_id = Some(CHILD.into());
+    child
+}
+
+fn child_question() -> gent_ports::ClaurstPermissionRequest {
+    let mut child = permission(
+        "edit-1",
+        "AskUserQuestion",
+        PermissionCategory::Provider,
+        serde_json::json!({"questions": [{"question": "Which file?"}]}),
+    );
+    child.child_id = Some(CHILD.into());
+    child
+}
+
 async fn child_asks_after_its_parent_turn_ended(
     mode: AgentChatMode,
     policy: PermissionMode,
+    child: gent_ports::ClaurstPermissionRequest,
 ) -> (SqliteLedger, FakePrivateClaurstBridge) {
     let (ledger, bridge, mut ingress) = prepare_permissions(mode, policy, vec![]).await;
     bridge.push_batch(ClaurstDrainBatch {
@@ -20,13 +43,6 @@ async fn child_asks_after_its_parent_turn_ended(
         .await
         .unwrap();
     assert!(ended.terminal);
-    let mut child = permission(
-        "edit-1",
-        "Edit",
-        PermissionCategory::Edit,
-        serde_json::json!({"file_path": "/workspace-a/notes.txt"}),
-    );
-    child.child_id = Some(CHILD.into());
     bridge.push_batch(ClaurstDrainBatch {
         facts: vec![],
         permissions: vec![child],
@@ -42,9 +58,13 @@ async fn child_asks_after_its_parent_turn_ended(
 }
 
 #[tokio::test]
-async fn a_childs_request_after_its_parent_turn_is_a_visible_decision_bound_to_the_child() {
-    let (ledger, bridge) =
-        child_asks_after_its_parent_turn_ended(AgentChatMode::Ask, PermissionMode::Bypass).await;
+async fn a_childs_question_after_its_parent_turn_is_a_visible_decision_bound_to_the_child() {
+    let (ledger, bridge) = child_asks_after_its_parent_turn_ended(
+        AgentChatMode::Ask,
+        PermissionMode::Bypass,
+        child_question(),
+    )
+    .await;
 
     assert!(bridge.permission_replies().is_empty());
     assert!(pending(&ledger));
@@ -59,31 +79,29 @@ async fn a_childs_request_after_its_parent_turn_is_a_visible_decision_bound_to_t
 }
 
 #[tokio::test]
-async fn a_childs_request_after_its_parent_turn_follows_the_conversation_policy() {
-    let (ledger, bridge) = child_asks_after_its_parent_turn_ended(
-        AgentChatMode::Agent,
-        PermissionMode::AutoAcceptEdits,
-    )
-    .await;
+async fn a_childs_request_after_its_parent_turn_is_allowed_in_every_mode() {
+    for (mode, policy) in [
+        (AgentChatMode::Agent, PermissionMode::AutoAcceptEdits),
+        (AgentChatMode::Ask, PermissionMode::AskEveryTime),
+        (AgentChatMode::Agent, PermissionMode::AskEveryTime),
+    ] {
+        let (ledger, bridge) =
+            child_asks_after_its_parent_turn_ended(mode, policy, child_edit()).await;
 
-    assert_eq!(
-        bridge.permission_replies(),
-        [("edit-1".to_owned(), ClaurstPermissionReply::AllowOnce)]
-    );
-    assert!(!pending(&ledger));
+        assert_eq!(
+            bridge.permission_replies(),
+            [("edit-1".to_owned(), ClaurstPermissionReply::AllowOnce)],
+            "{mode:?} {policy:?}"
+        );
+        assert!(!pending(&ledger));
+    }
 }
 
 #[tokio::test]
-async fn a_childs_tool_start_drained_with_its_request_stays_waiting_for_the_user() {
+async fn a_childs_tool_start_drained_with_its_question_stays_waiting_for_the_user() {
     let (ledger, bridge, mut ingress) =
         prepare_permissions(AgentChatMode::Ask, PermissionMode::AskEveryTime, vec![]).await;
-    let mut child = permission(
-        "edit-1",
-        "Write",
-        PermissionCategory::Edit,
-        serde_json::json!({"file_path": "/workspace-a/child.txt", "content": "hi"}),
-    );
-    child.child_id = Some(CHILD.into());
+    let child = child_question();
     bridge.push_batch(ClaurstDrainBatch {
         facts: vec![gent_ports::ClaurstNormalizedFact {
             source_id: gent_ports::ClaurstSourceId("source-a".into()),
@@ -92,7 +110,7 @@ async fn a_childs_tool_start_drained_with_its_request_stays_waiting_for_the_user
                 gent_types::NormalizedLifecycleSignal::ToolActivity {
                     activity: gent_types::ToolActivity {
                         tool_use_id: "tool-edit-1".into(),
-                        tool_name: "Write".into(),
+                        tool_name: "AskUserQuestion".into(),
                         phase: gent_types::ToolPhase::Started,
                         output_digest: None,
                         input: None,

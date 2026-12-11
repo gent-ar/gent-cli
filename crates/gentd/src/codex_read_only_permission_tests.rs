@@ -116,7 +116,7 @@ fn plan_mode_runs_commands_under_the_policy_and_declines_file_changes_without_as
 }
 
 #[test]
-fn plan_mode_asks_for_commands_in_ask_every_time_and_still_declines_file_changes() {
+fn plan_mode_asks_for_commands_in_ask_every_time_and_declines_file_changes_without_waiting() {
     let (ledger, runner, mut host) =
         with_two_approvals_in(AgentChatMode::Plan, PermissionMode::AskEveryTime);
     assert_eq!(pending_key(&ledger).as_deref(), Some("0"));
@@ -135,8 +135,8 @@ fn plan_mode_asks_for_commands_in_ask_every_time_and_still_declines_file_changes
     assert_eq!(
         runner.state.lock().unwrap().controls,
         [
-            ("0".to_owned(), CodexControlDecision::Allow),
             ("1".to_owned(), CodexControlDecision::Deny),
+            ("0".to_owned(), CodexControlDecision::Allow),
         ]
     );
 }
@@ -228,4 +228,34 @@ fn switching_to_bypass_mid_turn_answers_the_waiting_approval_and_the_queued_one(
         gent_types::ConversationActivityFact::DecisionSettled { decision_id, outcome, .. }
             if decision_id == "0" && *outcome == Some(gent_types::DecisionOutcome::Allowed)
     )));
+}
+
+#[test]
+fn a_subagent_approval_is_answered_while_the_root_waits_for_the_user() {
+    let (ledger, runner, mut host) =
+        with_two_approvals_in(AgentChatMode::Ask, PermissionMode::AskEveryTime);
+    assert_eq!(pending_key(&ledger).as_deref(), Some("0"));
+    runner
+        .state
+        .lock()
+        .unwrap()
+        .effects
+        .push_back(vec![CodexRunnerEffect::ControlRequest(
+            CodexControlRequest {
+                request_id: serde_json::json!("2"),
+                request_key: "2".into(),
+                method: "item/commandExecution/requestApproval".into(),
+                tool_use_id: "call-2".into(),
+                tool_name: "Command".into(),
+                input: Some(serde_json::json!({"command": "cargo test"})),
+                child_id: Some("thread-child".into()),
+            },
+        )]);
+    host.tick().unwrap();
+    host.tick().unwrap();
+    assert_eq!(pending_key(&ledger).as_deref(), Some("0"));
+    assert_eq!(
+        runner.state.lock().unwrap().controls,
+        [("2".to_owned(), CodexControlDecision::Allow)]
+    );
 }

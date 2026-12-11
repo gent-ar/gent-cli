@@ -39,8 +39,10 @@ fn asking_pool() -> (Pool, AgentChatConversationId, String) {
             ClaudePermissionRequest {
                 request_id: "child-ask".into(),
                 tool_use_id: "tool-child".into(),
-                tool_name: "write_file".into(),
-                operation_preview: Some(serde_json::json!({"file_path": "/workspace-a/c.rs"})),
+                tool_name: "AskUserQuestion".into(),
+                operation_preview: Some(
+                    serde_json::json!({"questions": [{"question": "Which file?"}]}),
+                ),
                 child_id: Some("background".into()),
             },
         )],
@@ -144,4 +146,47 @@ fn claude_cancelling_a_background_child_request_retires_it_once() {
         ))],
     );
     assert_eq!(settled(&pool, &conversation, &run_id), 1);
+}
+
+#[test]
+fn a_subagent_permission_is_answered_at_once_and_never_waits_for_the_user() {
+    let (mut pool, conversation, run_id) = asking_pool();
+    pool.runner.0.lock().unwrap().permission_responses.clear();
+    emit(
+        &mut pool,
+        &run_id,
+        vec![
+            ClaudeRunnerEffect::PermissionRequest(ClaudePermissionRequest {
+                request_id: "child-write".into(),
+                tool_use_id: "tool-child-write".into(),
+                tool_name: "write_file".into(),
+                operation_preview: Some(serde_json::json!({"file_path": "/workspace-a/c.rs"})),
+                child_id: Some("background".into()),
+            }),
+            ClaudeRunnerEffect::PermissionRequest(ClaudePermissionRequest {
+                request_id: "child-output".into(),
+                tool_use_id: "tool-child-output".into(),
+                tool_name: "StructuredOutput".into(),
+                operation_preview: Some(serde_json::json!({"verdict": "pass"})),
+                child_id: Some("background".into()),
+            }),
+        ],
+    );
+    assert_eq!(
+        pool.runner.0.lock().unwrap().permission_responses,
+        [
+            (
+                "child-write".to_owned(),
+                gent_drivers::claude_control::ClaudePermissionBehavior::Allow
+            ),
+            (
+                "child-output".to_owned(),
+                gent_drivers::claude_control::ClaudePermissionBehavior::Allow
+            ),
+        ]
+    );
+    assert_eq!(
+        pending(&pool, &conversation, &run_id).as_deref(),
+        Some("child-ask")
+    );
 }

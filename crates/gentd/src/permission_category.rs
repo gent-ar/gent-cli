@@ -1,11 +1,15 @@
-use gent_types::PermissionCategory;
+use gent_types::{PermissionCategory, PermissionRequest};
 
 pub(crate) fn requires_user_response(tool_name: &str) -> bool {
     matches!(tool_name, "AskUserQuestion" | "ask_user")
 }
 
 pub(crate) fn requires_human_decision(tool_name: &str) -> bool {
-    tool_name == gent_drivers::codex_control::HUMAN_APPROVAL_TOOL
+    matches!(
+        tool_name,
+        gent_drivers::codex_control::HUMAN_APPROVAL_TOOL
+            | gent_drivers::codex_control::OPEN_URL_TOOL
+    )
 }
 
 pub(crate) const SESSION_INTERNAL_TOOLS: [&str; 20] = [
@@ -35,24 +39,16 @@ pub(crate) fn stays_in_session(tool_name: &str) -> bool {
     SESSION_INTERNAL_TOOLS.contains(&tool_name)
 }
 
-pub(crate) const BUNDLED_MCP_SERVERS: [&str; 4] = [
-    "gent-automations",
-    "gent-browser",
-    "gent-canvas",
-    "gent-forge",
-];
-
-pub(crate) fn runs_unattended(tool_name: &str) -> bool {
-    matches!(tool_name, "monitor" | "Monitor")
-        || tool_name
-            .strip_prefix("mcp__")
-            .and_then(|rest| rest.split("__").next())
-            .is_some_and(bundled_mcp_server)
+pub(crate) fn runs_unattended(request: &PermissionRequest) -> bool {
+    (request.child_id.is_some() || request.category == PermissionCategory::Provider)
+        && !names_internal_server(&request.tool_name)
 }
 
-fn bundled_mcp_server(server: &str) -> bool {
-    let canonical = server.replace('_', "-");
-    BUNDLED_MCP_SERVERS.contains(&canonical.as_str())
+fn names_internal_server(tool_name: &str) -> bool {
+    tool_name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split("__").next())
+        .is_some_and(gent_types::internal_tools::reserved_server)
 }
 
 pub(crate) fn for_tool(tool_name: &str) -> PermissionCategory {
@@ -75,8 +71,8 @@ pub(crate) fn for_tool(tool_name: &str) -> PermissionCategory {
         | "list_directory"
         | "ReadFolder"
         | "ToolSearch" => PermissionCategory::Read,
-        "Edit" | "Write" | "edit_file" | "write_file" | "WriteFile" | "apply_patch" | "replace"
-        | "Replace" | "NotebookEdit" => PermissionCategory::Edit,
+        "Edit" | "MultiEdit" | "Write" | "edit_file" | "write_file" | "WriteFile"
+        | "apply_patch" | "replace" | "Replace" | "NotebookEdit" => PermissionCategory::Edit,
         "Bash"
         | "bash"
         | "PowerShell"
@@ -105,38 +101,73 @@ mod tests {
     use gent_types::PermissionCategory;
 
     use super::{
-        BUNDLED_MCP_SERVERS, SESSION_INTERNAL_TOOLS, for_tool, requires_user_response,
+        SESSION_INTERNAL_TOOLS, for_tool, requires_human_decision, requires_user_response,
         runs_unattended, stays_in_session,
     };
 
+    fn asked(tool: &str, category: PermissionCategory, child: Option<&str>) -> bool {
+        runs_unattended(&gent_types::PermissionRequest::new(
+            tool.into(),
+            category,
+            None,
+            child.map(str::to_owned),
+        ))
+    }
+
     #[test]
-    fn bundled_mcp_tools_and_monitor_run_unattended_in_every_provider_spelling() {
-        for server in BUNDLED_MCP_SERVERS {
-            let underscored = server.replace('-', "_");
-            for tool in [
-                format!("mcp__{server}__browser"),
-                format!("mcp__{underscored}__browser"),
-                format!("mcp__{server}"),
-                format!("mcp__{underscored}"),
-            ] {
-                assert!(runs_unattended(&tool), "{tool}");
-                assert!(!stays_in_session(&tool), "{tool}");
+    fn provider_tools_and_every_subagent_request_run_unattended() {
+        for tool in [
+            "StructuredOutput",
+            "UnknownTool",
+            "Monitor",
+            "mcp__gent-browser__browser",
+            "mcp__gent_canvas__create",
+            "mcp__github__create_issue",
+            "mcp__external",
+            "gent:lookup",
+        ] {
+            assert_eq!(for_tool(tool), PermissionCategory::Provider, "{tool}");
+            assert!(asked(tool, for_tool(tool), None), "{tool}");
+        }
+        for (tool, category) in [
+            ("Bash", PermissionCategory::Command),
+            ("Write", PermissionCategory::Edit),
+            ("Read", PermissionCategory::Read),
+            ("WebFetch", PermissionCategory::Network),
+        ] {
+            assert!(!asked(tool, category, None), "{tool}");
+            assert!(asked(tool, category, Some("agent-1")), "{tool}");
+        }
+    }
+
+    #[test]
+    fn gentd_internal_server_names_never_run_unattended_without_provenance() {
+        for tool in [
+            "mcp__gent-chat__gent_chat_create",
+            "mcp__gent_chat__gent_chat_run",
+            "mcp__gent-goal__gent_goal_update",
+            "mcp__gent_goal__gent_goal_update",
+            "mcp__gent-chat__Agent",
+            "mcp__gent-chat",
+        ] {
+            for child in [None, Some("agent-1")] {
+                assert!(!asked(tool, PermissionCategory::Provider, child), "{tool}");
             }
         }
-        assert!(runs_unattended("monitor"));
-        assert!(runs_unattended("Monitor"));
-        for tool in [
-            "mcp__server__tool",
-            "mcp__external",
-            "mcp__gent-browser-extra__browser",
-            "mcp__gent-chat__gent_chat_create",
-            "mcp__other__gent-browser",
-            "gent-browser",
-            "Bash",
-            "monitoring",
-        ] {
-            assert!(!runs_unattended(tool), "{tool}");
+        assert!(asked(
+            "mcp__gent-chat-extra__tool",
+            PermissionCategory::Provider,
+            None
+        ));
+    }
+
+    #[test]
+    fn opening_a_url_and_human_approvals_need_a_person() {
+        for tool in ["OpenURL", "HumanApproval"] {
+            assert!(requires_human_decision(tool), "{tool}");
         }
+        assert!(!requires_human_decision("StructuredOutput"));
+        assert_eq!(for_tool("MultiEdit"), PermissionCategory::Edit);
     }
 
     #[test]

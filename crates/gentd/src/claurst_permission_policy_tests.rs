@@ -626,23 +626,15 @@ fn persisted_broad_modes_cannot_bypass_missing_containment_with_exact_grants() {
 }
 
 #[test]
-fn autonomous_runs_bundled_mcp_tools_and_monitor_without_asking_inside_its_containment() {
+fn provider_tools_run_without_asking_in_every_mode_inside_its_containment() {
     use gent_types::{Containment, SandboxEnforcement};
     let (_root, project) = workspace();
-    let decide_for = |tool: &str, mode, containment, enforcement| {
-        super::decide_with_enforcement(
-            AgentChatMode::Agent,
-            &policy(mode).for_conversation(containment),
-            &request(tool, PermissionCategory::Provider, json!({})),
-            &project,
-            enforcement,
-            false,
-        )
-    };
     for tool in [
         "mcp__gent-browser__browser",
         "mcp__gent_canvas__create",
+        "mcp__github__create_issue",
         "monitor",
+        "StructuredOutput",
     ] {
         for (mode, containment, enforcement, expected) in [
             (
@@ -665,33 +657,108 @@ fn autonomous_runs_bundled_mcp_tools_and_monitor_without_asking_inside_its_conta
             ),
             (
                 PermissionMode::AskEveryTime,
-                Containment::Unsandboxed,
+                Containment::Sandboxed,
                 SandboxEnforcement::Unavailable,
-                ASK,
+                ALLOW,
             ),
             (
                 PermissionMode::AutoAcceptEdits,
                 Containment::Unsandboxed,
                 SandboxEnforcement::Unavailable,
-                ASK,
+                ALLOW,
             ),
         ] {
-            assert_eq!(
-                decide_for(tool, mode, containment, enforcement),
-                expected,
-                "{tool} {mode:?} {containment:?} {enforcement:?}"
-            );
+            for chat in [
+                AgentChatMode::Agent,
+                AgentChatMode::Ask,
+                AgentChatMode::Plan,
+            ] {
+                assert_eq!(
+                    super::decide_with_enforcement(
+                        chat,
+                        &policy(mode).for_conversation(containment),
+                        &request(tool, PermissionCategory::Provider, json!({})),
+                        &project,
+                        enforcement,
+                        false,
+                    ),
+                    expected,
+                    "{tool} {chat:?} {mode:?} {containment:?} {enforcement:?}"
+                );
+            }
         }
     }
-    assert_eq!(
-        decide_for(
-            "mcp__github__create_issue",
-            PermissionMode::Autonomous,
-            Containment::Sandboxed,
-            SandboxEnforcement::Enforced,
-        ),
-        ASK
-    );
+}
+
+#[test]
+fn a_subagent_request_never_waits_for_the_user_but_still_meets_every_refusal() {
+    let (root, project) = workspace();
+    let child = |asked: PermissionRequest| PermissionRequest {
+        child_id: Some("agent-1".into()),
+        ..asked
+    };
+    let outside = root.path().join("outside/x.py");
+    for mode in [
+        PermissionMode::AskEveryTime,
+        PermissionMode::AutoAcceptEdits,
+        PermissionMode::Autonomous,
+        PermissionMode::Bypass,
+    ] {
+        let current = policy(mode).for_conversation(gent_types::Containment::Unsandboxed);
+        for chat in [AgentChatMode::Agent, AgentChatMode::Ask] {
+            for asked in [
+                bash("cargo test"),
+                edit("src/app.py"),
+                read("src/app.py"),
+                request("StructuredOutput", PermissionCategory::Provider, json!({})),
+            ] {
+                assert_eq!(
+                    decide(chat, &current, &child(asked.clone()), &project),
+                    ALLOW,
+                    "{} {chat:?} {mode:?}",
+                    asked.tool_name
+                );
+            }
+        }
+        assert_eq!(
+            decide(
+                AgentChatMode::Plan,
+                &current,
+                &child(edit("src/app.py")),
+                &project
+            ),
+            PLAN_EDIT
+        );
+        let expected = match mode {
+            PermissionMode::AskEveryTime | PermissionMode::Bypass => ALLOW,
+            PermissionMode::AutoAcceptEdits | PermissionMode::Autonomous => {
+                ClaurstPermissionDecision::Deny(None)
+            }
+        };
+        assert_eq!(
+            decide(
+                AgentChatMode::Agent,
+                &current,
+                &child(edit(outside.to_str().unwrap())),
+                &project
+            ),
+            expected,
+            "{mode:?}"
+        );
+        assert_eq!(
+            decide(
+                AgentChatMode::Agent,
+                &current,
+                &child(request(
+                    "AskUserQuestion",
+                    PermissionCategory::Provider,
+                    json!({"questions": []})
+                )),
+                &project
+            ),
+            ASK
+        );
+    }
 }
 
 #[test]

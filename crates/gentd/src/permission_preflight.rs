@@ -104,9 +104,7 @@ pub(crate) fn evaluate_policy(
     if crate::permission_category::stays_in_session(&request.tool_name) {
         return PermissionPreflight::Allow;
     }
-    let trusted = trusted_internal
-        || (policy.mode == PermissionMode::Autonomous
-            && crate::permission_category::runs_unattended(&request.tool_name));
+    let trusted = trusted_internal || crate::permission_category::runs_unattended(request);
     if trusted
         && (!policy.unattended_requires_sandbox() || enforcement == SandboxEnforcement::Enforced)
     {
@@ -242,25 +240,33 @@ mod tests {
                     for tool in ["Agent", "Task", "ScheduleWakeup", "TodoWrite"] {
                         assert_eq!(outcome(tool), PermissionPreflight::Allow, "{tool} {mode:?}");
                     }
-                    let ordinary = if mode == PermissionMode::Bypass
-                        && (containment == Containment::Unsandboxed
-                            || enforcement == SandboxEnforcement::Enforced)
-                    {
-                        PermissionPreflight::Allow
-                    } else {
-                        PermissionPreflight::Ask
-                    };
-                    for tool in ["UnknownTool", "mcp__server__Agent"] {
-                        assert_eq!(outcome(tool), ordinary, "{tool} {mode:?} {containment:?}");
-                    }
                 }
             }
         }
     }
 
     #[test]
-    fn autonomous_runs_bundled_mcp_tools_and_monitor_only_inside_its_sandbox_contract() {
-        use gent_types::{Containment, SandboxEnforcement};
+    fn provider_tools_and_subagent_requests_never_ask_inside_the_run_containment() {
+        use gent_types::{AgentChatMode, Containment, SandboxEnforcement};
+        let provider = [
+            "StructuredOutput",
+            "UnknownTool",
+            "Monitor",
+            "mcp__gent-browser__browser",
+            "mcp__github__create_issue",
+            "mcp__external",
+        ]
+        .map(|tool| request(tool, crate::permission_category::for_tool(tool)));
+        let subagent = [
+            ("Bash", PermissionCategory::Command),
+            ("Write", PermissionCategory::Edit),
+            ("Read", PermissionCategory::Read),
+            ("StructuredOutput", PermissionCategory::Provider),
+        ]
+        .map(|(tool, category)| PermissionRequest {
+            child_id: Some("agent-1".into()),
+            ..request(tool, category)
+        });
         for mode in [
             PermissionMode::AskEveryTime,
             PermissionMode::AutoAcceptEdits,
@@ -273,45 +279,72 @@ mod tests {
                     SandboxEnforcement::Unavailable,
                     SandboxEnforcement::Enforced,
                 ] {
-                    let outcome = |tool: &str| {
-                        super::evaluate_policy(
-                            &current,
-                            &request(tool, PermissionCategory::Provider),
-                            enforcement,
-                            false,
-                        )
-                    };
-                    let contained = containment == Containment::Unsandboxed
+                    let contained = !current.unattended_requires_sandbox()
                         || enforcement == SandboxEnforcement::Enforced;
-                    let expected = |modes: &[PermissionMode]| {
-                        if contained && modes.contains(&mode) {
-                            PermissionPreflight::Allow
-                        } else {
-                            PermissionPreflight::Ask
-                        }
+                    let expected = if contained {
+                        PermissionPreflight::Allow
+                    } else {
+                        PermissionPreflight::Ask
                     };
-                    let unattended =
-                        expected(&[PermissionMode::Autonomous, PermissionMode::Bypass]);
-                    for tool in [
-                        "mcp__gent-browser__browser",
-                        "mcp__gent_canvas__create",
-                        "mcp__gent-forge",
-                        "mcp__gent_automations__list",
-                        "monitor",
-                        "Monitor",
-                    ] {
-                        assert_eq!(outcome(tool), unattended, "{tool} {mode:?} {containment:?}");
-                    }
-                    let third_party = expected(&[PermissionMode::Bypass]);
-                    for tool in ["mcp__github__create_issue", "mcp__external"] {
+                    for asked in provider.iter().chain(&subagent) {
                         assert_eq!(
-                            outcome(tool),
-                            third_party,
-                            "{tool} {mode:?} {containment:?}"
+                            super::evaluate_policy(&current, asked, enforcement, false),
+                            expected,
+                            "{} {mode:?} {containment:?} {enforcement:?}",
+                            asked.tool_name
                         );
                     }
                 }
             }
+            let unsandboxed = policy(mode).for_conversation(Containment::Unsandboxed);
+            for chat in [
+                AgentChatMode::Agent,
+                AgentChatMode::Ask,
+                AgentChatMode::Plan,
+            ] {
+                for asked in provider.iter().chain(&subagent[..1]) {
+                    assert_eq!(
+                        decide(chat, &unsandboxed, asked),
+                        Some(super::Automatic::Allow),
+                        "{} {chat:?} {mode:?}",
+                        asked.tool_name
+                    );
+                }
+                let root_command = request("Bash", PermissionCategory::Command);
+                let expected = (chat != AgentChatMode::Ask
+                    && matches!(mode, PermissionMode::Autonomous | PermissionMode::Bypass))
+                .then_some(super::Automatic::Allow);
+                assert_eq!(
+                    decide(chat, &unsandboxed, &root_command),
+                    expected,
+                    "{chat:?} {mode:?}"
+                );
+            }
+            assert_eq!(
+                decide(AgentChatMode::Plan, &unsandboxed, &subagent[1]),
+                Some(super::Automatic::Deny(Some(
+                    gent_types::PermissionDenialReason::PlanModeEdit
+                )))
+            );
+        }
+    }
+
+    #[test]
+    fn questions_and_human_decisions_still_ask_when_a_subagent_raises_them() {
+        for tool in ["AskUserQuestion", "ask_user", "HumanApproval", "OpenURL"] {
+            let asked = PermissionRequest {
+                child_id: Some("agent-1".into()),
+                ..request(tool, crate::permission_category::for_tool(tool))
+            };
+            assert_eq!(
+                evaluate(
+                    &policy(PermissionMode::Bypass)
+                        .for_conversation(gent_types::Containment::Unsandboxed),
+                    &asked
+                ),
+                PermissionPreflight::Ask,
+                "{tool}"
+            );
         }
     }
 

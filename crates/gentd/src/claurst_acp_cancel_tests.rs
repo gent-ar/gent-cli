@@ -55,14 +55,14 @@ impl ClaurstPeer {
             return self.send(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"cancelled"}}));
         }
         if text.trim_end().ends_with("Start a background agent") {
-            self.update(&session_id, json!({"sessionUpdate":"tool_call","toolCallId":"background-1","title":"EnterWorktree","kind":"other","status":"in_progress","rawInput":{}}));
-            self.send(json!({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":session_id,"toolCall":{"toolCallId":"background-1","title":"EnterWorktree","kind":"other","rawInput":{}},"options":[{"kind":"allow_once","name":"Allow once","optionId":"allow_once"}]}}));
+            self.update(&session_id, json!({"sessionUpdate":"tool_call","toolCallId":"background-1","title":"Bash","kind":"execute","status":"in_progress","rawInput":{"command":"git worktree add ../w"}}));
+            self.send(json!({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":session_id,"toolCall":{"toolCallId":"background-1","title":"Bash","kind":"execute","rawInput":{"command":"git worktree add ../w"}},"options":[{"kind":"allow_once","name":"Allow once","optionId":"allow_once"}]}}));
             self.update(&session_id, json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"started in background"}}));
             return self.send(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
         }
-        if text.trim_end().ends_with("Please use EnterWorktree") {
-            self.update(&session_id, json!({"sessionUpdate":"tool_call","toolCallId":"tool-1","title":"EnterWorktree","kind":"other","status":"in_progress","rawInput":{}}));
-            self.send(json!({"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":session_id,"toolCall":{"toolCallId":"tool-1","title":"EnterWorktree","kind":"other","rawInput":{}},"options":[{"kind":"allow_once","name":"Allow once","optionId":"allow_once"}]}}));
+        if text.trim_end().ends_with("Please run a command") {
+            self.update(&session_id, json!({"sessionUpdate":"tool_call","toolCallId":"tool-1","title":"Bash","kind":"execute","status":"in_progress","rawInput":{"command":"git worktree add ../w"}}));
+            self.send(json!({"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":session_id,"toolCall":{"toolCallId":"tool-1","title":"Bash","kind":"execute","rawInput":{"command":"git worktree add ../w"}},"options":[{"kind":"allow_once","name":"Allow once","optionId":"allow_once"}]}}));
             self.held = Some(Held {
                 prompt: id,
                 permission: 7,
@@ -221,7 +221,7 @@ async fn claurst_permission_write_failure_cancels_the_run_and_rejects_the_decisi
     let mut lifecycle =
         ClaurstPromptLifecycle::new(ledger.clone(), bridge, "gentd-1".into(), HostEpoch(1));
     lifecycle.activate_recovery().await.unwrap();
-    let _waiting = prompt(&ledger, "waiting", "Please use EnterWorktree");
+    let _waiting = prompt(&ledger, "waiting", "Please run a command");
     for _ in 0..4 {
         lifecycle.drive_once().await.unwrap();
     }
@@ -323,7 +323,7 @@ async fn claurst_decision_for_a_finished_turn_expires_and_retries_stay_rejected(
     let mut lifecycle =
         ClaurstPromptLifecycle::new(ledger.clone(), bridge, "gentd-1".into(), HostEpoch(1));
     lifecycle.activate_recovery().await.unwrap();
-    let waiting = prompt(&ledger, "waiting", "Please use EnterWorktree");
+    let waiting = prompt(&ledger, "waiting", "Please run a command");
     for _ in 0..4 {
         lifecycle.drive_once().await.unwrap();
     }
@@ -419,7 +419,7 @@ async fn interrupt_with_a_pending_permission_cancels_it_and_settles_the_turn() {
     let mut lifecycle =
         ClaurstPromptLifecycle::new(ledger.clone(), bridge, "gentd-1".into(), HostEpoch(1));
     lifecycle.activate_recovery().await.unwrap();
-    let waiting = prompt(&ledger, "waiting", "Please use EnterWorktree");
+    let waiting = prompt(&ledger, "waiting", "Please run a command");
     for _ in 0..4 {
         lifecycle.drive_once().await.unwrap();
     }
@@ -467,7 +467,7 @@ async fn interrupt_with_a_pending_permission_cancels_it_and_settles_the_turn() {
         1
     );
 
-    let next = prompt(&ledger, "next", "Please use EnterWorktree");
+    let next = prompt(&ledger, "next", "Please run a command");
     for _ in 0..4 {
         lifecycle.drive_once().await.unwrap();
     }
@@ -534,7 +534,7 @@ async fn claurst_retried_accepted_decision_is_written_once_and_then_settles() {
     let mut lifecycle =
         ClaurstPromptLifecycle::new(ledger.clone(), bridge, "gentd-1".into(), HostEpoch(1));
     lifecycle.activate_recovery().await.unwrap();
-    let waiting = prompt(&ledger, "waiting", "Please use EnterWorktree");
+    let waiting = prompt(&ledger, "waiting", "Please run a command");
     for _ in 0..4 {
         lifecycle.drive_once().await.unwrap();
     }

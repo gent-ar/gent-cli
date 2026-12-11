@@ -86,7 +86,7 @@ fn claude_actual_preflight_requires_a_live_exact_injected_launch_and_accepts_ear
     }
     for name in [
         "mcp__gent_goal__anything",
-        "mcp__external__gent_goal_update",
+        "mcp__gent-goal__gent_chat_create",
     ] {
         assert_eq!(
             runner.permission_preflight(
@@ -188,6 +188,10 @@ fn assert_subagent_starts_never_ask(
     );
     assert_eq!(
         runner.permission_preflight(&context, &autonomous, &request("mcp__third-party__Agent")),
+        PermissionPreflight::Allow
+    );
+    assert_eq!(
+        runner.permission_preflight(&context, &autonomous, &request("mcp__gent-chat__Agent")),
         PermissionPreflight::Ask
     );
     assert_eq!(

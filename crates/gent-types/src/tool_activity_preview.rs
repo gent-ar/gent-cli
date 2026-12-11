@@ -19,16 +19,10 @@ pub fn operation_preview_with_limit(input: &Value, byte_limit: usize) -> Option<
     if byte_limit < 64 {
         return None;
     }
-    if !input.is_object() || input.as_object().is_some_and(Map::is_empty) {
-        return None;
-    }
-    // Transport metadata, environment maps and provider internals are not operation details.
-    // Adapters normalize custom tools into these common presentation fields.
-    if !input.as_object()?.keys().any(|key| is_operation_field(key)) {
-        return None;
-    }
+    let fields = input.as_object().filter(|fields| !fields.is_empty())?;
+    let known = fields.keys().any(|key| is_operation_field(key));
     let mut remaining = byte_limit.min(MAX_BYTES);
-    Some(preview(input, 0, &mut remaining))
+    Some(preview(input, 0, known, &mut remaining))
 }
 
 fn is_operation_field(key: &str) -> bool {
@@ -74,7 +68,7 @@ fn is_operation_field(key: &str) -> bool {
     )
 }
 
-fn preview(value: &Value, depth: usize, remaining: &mut usize) -> Value {
+fn preview(value: &Value, depth: usize, only_known: bool, remaining: &mut usize) -> Value {
     if depth >= 6 || *remaining < 64 {
         *remaining = remaining.saturating_sub(TRUNCATED.len() + 2);
         return Value::String(TRUNCATED.into());
@@ -85,7 +79,7 @@ fn preview(value: &Value, depth: usize, remaining: &mut usize) -> Value {
             let mut result = Map::new();
             let mut fields = fields
                 .iter()
-                .filter(|(key, _)| depth != 0 || is_operation_field(key))
+                .filter(|(key, _)| depth != 0 || !only_known || is_operation_field(key))
                 .take(33)
                 .collect::<Vec<_>>();
             fields.sort_by_key(|(key, _)| match key.as_str() {
@@ -105,7 +99,7 @@ fn preview(value: &Value, depth: usize, remaining: &mut usize) -> Value {
                     *remaining -= REDACTED.len() + 2;
                     Value::String(REDACTED.into())
                 } else {
-                    preview(value, depth + 1, remaining)
+                    preview(value, depth + 1, false, remaining)
                 };
                 result.insert(key.clone(), value);
             }
@@ -121,7 +115,7 @@ fn preview(value: &Value, depth: usize, remaining: &mut usize) -> Value {
                     break;
                 }
                 *remaining -= 1;
-                result.push(preview(value, depth + 1, remaining));
+                result.push(preview(value, depth + 1, false, remaining));
             }
             Value::Array(result)
         }
@@ -214,6 +208,23 @@ mod tests {
         assert_eq!(preview["arguments"]["headers"]["Authorization"], REDACTED);
         assert_eq!(preview["command"], "curl --token [redacted]\n  echo ok");
         assert!(!preview.to_string().contains("private"));
+    }
+
+    #[test]
+    fn tools_without_a_known_operation_field_show_every_argument() {
+        let preview = operation_preview(
+            &json!({"verdict":"pass", "findings":[{"file":"main.rs"}], "api_key":"private"}),
+        )
+        .unwrap();
+        assert_eq!(preview["verdict"], "pass");
+        assert_eq!(preview["findings"][0]["file"], "main.rs");
+        assert_eq!(preview["api_key"], REDACTED);
+        assert_eq!(
+            operation_preview(&json!({"command":"ls", "environment":{"HOME":"/home"}})),
+            Some(json!({"command":"ls"}))
+        );
+        assert_eq!(operation_preview(&json!({})), None);
+        assert_eq!(operation_preview(&json!("text")), None);
     }
 
     #[test]

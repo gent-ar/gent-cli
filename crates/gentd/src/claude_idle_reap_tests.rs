@@ -145,7 +145,7 @@ fn a_process_whose_kill_fails_is_still_dropped_and_does_not_block_other_reaps() 
 }
 
 #[test]
-fn a_background_child_permission_after_the_turn_settled_is_asked_without_reopening_the_turn() {
+fn a_background_child_question_after_the_turn_settled_is_asked_without_reopening_the_turn() {
     let mut pool = Pool::new(4);
     let conversation = pool.conversation("a");
     pool.ledger
@@ -172,8 +172,10 @@ fn a_background_child_permission_after_the_turn_settled_is_asked_without_reopeni
             ClaudeRunnerEffect::PermissionRequest(ClaudePermissionRequest {
                 request_id: "late".into(),
                 tool_use_id: "tool-late".into(),
-                tool_name: "write_file".into(),
-                operation_preview: Some(serde_json::json!({"file_path": "/workspace-a/late.rs"})),
+                tool_name: "AskUserQuestion".into(),
+                operation_preview: Some(
+                    serde_json::json!({"questions": [{"question": "Which file?"}]}),
+                ),
                 child_id: Some("background".into()),
             }),
         ],

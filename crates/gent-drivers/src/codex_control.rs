@@ -21,6 +21,7 @@ pub struct CodexControlRequest {
 }
 
 pub const HUMAN_APPROVAL_TOOL: &str = "HumanApproval";
+pub const OPEN_URL_TOOL: &str = "OpenURL";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CodexControlDecision {
@@ -78,7 +79,7 @@ pub fn parse(frame: &Value) -> Result<Option<CodexControlRequest>, &'static str>
             "mcpServer/elicitation/request"
                 if params.get("mode").and_then(Value::as_str) == Some("url") =>
             {
-                "OpenURL"
+                OPEN_URL_TOOL
             }
             "mcpServer/elicitation/request" => "AskUserQuestion",
             "applyPatchApproval" => "Edit",

@@ -38,14 +38,16 @@ where
         request: ClaudePermissionRequest,
     ) -> Result<ClaudePermissionRecord, RuntimeError> {
         let ledger = self.runtime.ledger();
-        let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
+        let binding = self.active.get(run_id).ok_or_else(missing_binding)?;
         if crate::permission_queue::waits_behind(
             &ledger,
             &binding.prompt.message.conversation_id,
             run_id,
             &request.request_id,
             &binding.queued_permissions,
-        )? {
+        )? && !self.answers_itself(run_id, host_epoch, &request)?
+        {
+            let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
             binding.queued_permissions.push_back(request);
             return Ok(ClaudePermissionRecord { facts: 0 });
         }

@@ -55,13 +55,7 @@ where
         if ingress.epoch != host_epoch || ingress.mode != gent_ports::IngressMode::Open {
             return Err(missing_binding());
         }
-        let category = crate::permission_category::for_tool(&request.tool_name);
-        let normalized = PermissionRequest::new(
-            request.tool_name.clone(),
-            category,
-            request.input.clone(),
-            request.child_id.clone(),
-        );
+        let normalized = normalized(&request);
         let policy = self
             .runtime
             .run_policy(&binding.prompt.message.conversation_id, run_id)?;
@@ -165,6 +159,21 @@ where
             .map_err(RuntimeError::from)
     }
 
+    pub(super) fn answers_itself(
+        &self,
+        run_id: &str,
+        host_epoch: gent_types::HostEpoch,
+        request: &CodexControlRequest,
+    ) -> Result<bool, RuntimeError> {
+        let binding = self.active.get(run_id).ok_or_else(missing_binding)?;
+        let policy = self
+            .runtime
+            .run_policy(&binding.prompt.message.conversation_id, run_id)?;
+        Ok(self
+            .automatic_permission(run_id, host_epoch, &policy, &normalized(request))?
+            .is_some())
+    }
+
     pub(super) fn automatic_permission(
         &self,
         run_id: &str,
@@ -201,6 +210,15 @@ where
             },
         ))
     }
+}
+
+fn normalized(request: &CodexControlRequest) -> PermissionRequest {
+    PermissionRequest::new(
+        request.tool_name.clone(),
+        crate::permission_category::for_tool(&request.tool_name),
+        request.input.clone(),
+        request.child_id.clone(),
+    )
 }
 
 pub(super) const fn decision_for(
