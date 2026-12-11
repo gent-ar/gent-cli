@@ -6,6 +6,7 @@ use crate::standalone_mcp_config::CHAT_SERVER_NAME;
 
 const CONVERSATION_ARGUMENT: &str = "--conversation-id";
 const CONVERSATION_CONFIG_DIRECTORY: &str = "conversation-mcp";
+const CONVERSATION_SCOPED_SERVERS: [&str; 2] = [CHAT_SERVER_NAME, "gent-browser"];
 
 pub(crate) fn server_is_disallowed(name: &str, rules: &[String]) -> bool {
     let all_tools = format!("mcp__{name}__*");
@@ -81,7 +82,7 @@ pub(crate) fn scope_server_map(servers: &Value, conversation_id: &str) -> Value 
     for (name, config) in entries {
         scoped.insert(
             name.clone(),
-            if name == CHAT_SERVER_NAME {
+            if CONVERSATION_SCOPED_SERVERS.contains(&name.as_str()) {
                 with_conversation(config, conversation_id)
             } else {
                 config.clone()
@@ -95,7 +96,11 @@ pub(crate) fn scope_named_entries(entries: Vec<Value>, conversation_id: &str) ->
     entries
         .into_iter()
         .map(|entry| {
-            if entry.get("name").and_then(Value::as_str) == Some(CHAT_SERVER_NAME) {
+            if entry
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| CONVERSATION_SCOPED_SERVERS.contains(&name))
+            {
                 with_conversation(&entry, conversation_id)
             } else {
                 entry
@@ -151,10 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_chat_server_learns_the_conversation() {
+    fn only_the_chat_and_browser_servers_learn_the_conversation() {
         let servers = json!({
             "gent-chat": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "chat"]},
-            "gent-goal": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "goal"]}
+            "gent-goal": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "goal"]},
+            "gent-browser": {"command": "node", "args": ["browser.js"]}
         });
         let scoped = scope_server_map(&servers, "conversation-1");
         assert_eq!(
@@ -169,6 +175,10 @@ mod tests {
             ])
         );
         assert_eq!(scoped["gent-goal"], servers["gent-goal"]);
+        assert_eq!(
+            scoped["gent-browser"]["args"],
+            json!(["browser.js", "--conversation-id", "conversation-1"])
+        );
     }
 
     #[test]
