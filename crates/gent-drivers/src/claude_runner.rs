@@ -13,7 +13,6 @@ use gent_types::{
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-pub const MAX_CLAUDE_FRAME_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClaudeRunStart {

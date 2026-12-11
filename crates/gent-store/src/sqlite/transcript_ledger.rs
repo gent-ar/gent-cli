@@ -94,8 +94,9 @@ pub(super) fn page(
         )
         .map_err(storage_error)?;
     let mut events = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
-    let has_next = events.len() > usize::from(limit);
+    let mut has_next = events.len() > usize::from(limit);
     events.truncate(usize::from(limit));
+    has_next |= super::page_budget::truncate(&mut events, |event| event.text.len());
     super::transcript_attachments::attach_to_events(&connection, &mut events)?;
     let next_after_cursor =
         has_next.then(|| events.last().map_or(after_cursor, |item| item.cursor));
@@ -114,7 +115,7 @@ fn validate(
         || [&append.event_id, &append.turn_id, &append.run_id]
             .into_iter()
             .any(|value| value.trim().is_empty())
-        || append.text.len() > gent_types::MAX_TRANSCRIPT_TEXT_BYTES
+        || append.text.len() > gent_types::transcript_text_limit(append.kind)
         || append.text.contains('\0')
     {
         return Err(LedgerError::Invariant("transcript event is invalid".into()));

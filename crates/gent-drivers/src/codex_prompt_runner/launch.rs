@@ -4,9 +4,7 @@ use gent_types::{FrozenConversationContext, RunVersionLock};
 use super::{CodexPromptRunner, lock, map_error};
 use crate::codex_runner::CodexRunStart;
 use crate::codex_session::CodexSessionConfig;
-use crate::conversation_context_input::{
-    MAX_FRESH_CONTEXT_INPUT_BYTES, render_fresh_conversation_input,
-};
+use crate::conversation_context_input::{fresh_input_limit, render_fresh_conversation_input};
 use crate::supervisor::{ProcessLauncher, ProviderProcess};
 
 pub fn fresh_prompt(
@@ -16,7 +14,7 @@ pub fn fresh_prompt(
     context.map_or_else(
         || Ok(prompt.to_owned()),
         |context| {
-            render_fresh_conversation_input(context, prompt, MAX_FRESH_CONTEXT_INPUT_BYTES)
+            render_fresh_conversation_input(context, prompt, fresh_input_limit(prompt))
                 .map(|input| input.prompt().to_owned())
                 .map_err(|_| {
                     PublicProviderRunError::Failed("Codex frozen context is invalid".into())

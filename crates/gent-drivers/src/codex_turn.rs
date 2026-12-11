@@ -70,8 +70,7 @@ impl CodexTurnDriver {
         goal: Option<&GoalProjection>,
         interrupted_reply: Option<String>,
     ) -> Result<(Self, Vec<CodexTurnEffect>), CodexTurnError> {
-        let prompt =
-            project_prompt(prompt, goal, 65_536).map_err(|_| CodexSessionError::InvalidPrompt)?;
+        let prompt = project_prompt(prompt, goal);
         CodexAppServerSession::validate_prompt(&prompt)?;
         let (session, initialize) = CodexAppServerSession::start(config)?;
         Ok((
@@ -209,8 +208,7 @@ impl CodexTurnDriver {
         attachments: &[Value],
         interrupted_reply: Option<&str>,
     ) -> Result<Vec<CodexTurnEffect>, CodexTurnError> {
-        let prompt =
-            project_prompt(prompt, goal, 65_536).map_err(|_| CodexSessionError::InvalidPrompt)?;
+        let prompt = project_prompt(prompt, goal);
         if self.session.is_handshaking() {
             CodexAppServerSession::validate_prompt(&prompt)?;
             if self.prompt.is_some() {

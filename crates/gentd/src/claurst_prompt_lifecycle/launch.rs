@@ -53,6 +53,35 @@ where
     B: PrivateClaurstBridge,
     F: ClaurstRuntimeFactory,
 {
+    pub(super) fn attachment_prompt(
+        &self,
+        saved: &AgentChatPromptSaved,
+        text: &str,
+        attachments: &[ClaurstPromptAttachment],
+        summarizer: Option<&Arc<dyn crate::claurst_runtime_factory::ContextSummarizer>>,
+    ) -> Result<String, String> {
+        let workspace = self
+            .ledger
+            .agent_chat_workspace_for_run(&saved.message.conversation_id, &saved.run_id.0)
+            .map_err(super::display)?;
+        let history_input_bytes = summarizer.map_or(
+            gent_drivers::conversation_context_input::MAX_FRESH_CONTEXT_INPUT_BYTES,
+            |summarizer| summarizer.window().history_input_bytes,
+        );
+        crate::provider_attachments::prompt_with_files(
+            text,
+            attachments.iter().map(|attachment| {
+                (
+                    attachment.display_name.as_str(),
+                    attachment.media_type.as_str(),
+                    attachment.bytes.as_slice(),
+                )
+            }),
+            std::path::Path::new(&workspace.canonical_path),
+            history_input_bytes / 2,
+        )
+    }
+
     pub(super) async fn launch_runtime(
         &mut self,
         saved: AgentChatPromptSaved,

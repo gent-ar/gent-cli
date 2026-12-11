@@ -67,6 +67,7 @@ mod normalized_session_ledger;
 mod normalized_session_ledger_tests;
 mod orchestration_facts;
 mod orchestration_ledger;
+mod page_budget;
 mod pending_permission_ledger;
 mod policies;
 mod policy_ledger;

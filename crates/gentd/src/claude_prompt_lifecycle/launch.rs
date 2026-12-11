@@ -61,7 +61,7 @@ pub(super) fn fresh_input(
     gent_drivers::conversation_context_input::render_fresh_conversation_input(
         context,
         prompt,
-        gent_drivers::claude_runner::MAX_CLAUDE_FRAME_BYTES,
+        gent_drivers::conversation_context_input::fresh_input_limit(prompt),
     )
     .map(|input| input.prompt().to_owned())
     .map_err(|_| {
@@ -179,7 +179,8 @@ where
         + ConversationActivityLedger
         + TranscriptLedger
         + AgentChatPromptDispatchLedger
-        + gent_ports::AttachmentLedger,
+        + gent_ports::AttachmentLedger
+        + gent_ports::AgentChatWorkspaceLedger,
     D: ClaudePromptExecution + Clone,
     R: PublicProviderResolver,
 {
@@ -191,23 +192,29 @@ where
                 "turn attachments are unavailable: {error}"
             ))
         })?;
-    let attachments = if attachment_metadata.is_empty() {
-        Vec::new()
-    } else {
-        let (attachment_root, _) = runtime.attachment_roots()?;
-        crate::provider_attachments::resolve(
-            &runtime.ledger(),
-            &gent_store::FileAttachmentBlobs::open(attachment_root).map_err(|_| {
-                gent_ports::PublicProviderRunError::Failed(
-                    "provider attachment storage is unavailable".into(),
-                )
-            })?,
-            &message.turn_id,
-        )
-        .map_err(gent_ports::PublicProviderRunError::Failed)?
-    };
+    if attachment_metadata.is_empty() {
+        return Ok((message.text.clone(), Vec::new()));
+    }
+    let (attachment_root, _) = runtime.attachment_roots()?;
+    let attachments = crate::provider_attachments::resolve(
+        &runtime.ledger(),
+        &gent_store::FileAttachmentBlobs::open(attachment_root).map_err(|_| {
+            gent_ports::PublicProviderRunError::Failed(
+                "provider attachment storage is unavailable".into(),
+            )
+        })?,
+        &message.turn_id,
+    )
+    .map_err(gent_ports::PublicProviderRunError::Failed)?;
+    let workspace = runtime.workspace_for_run(&message.conversation_id, &message.run_id)?;
     Ok((
-        crate::provider_attachments::prompt_with_files(&message.text, &attachments),
+        crate::provider_attachments::prompt_with_files(
+            &message.text,
+            crate::provider_attachments::turn_files(&attachments),
+            std::path::Path::new(&workspace.canonical_path),
+            crate::provider_attachments::PUBLIC_INPUT_LIMIT,
+        )
+        .map_err(gent_ports::PublicProviderRunError::Failed)?,
         crate::provider_attachments::claude_content(&attachments),
     ))
 }

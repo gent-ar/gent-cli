@@ -179,3 +179,17 @@ async fn a_compact_without_a_local_summarizer_fails_its_turn_with_the_typed_noti
     ));
     assert_eq!(harness.bridge.starts().len(), 1);
 }
+
+#[tokio::test]
+async fn a_prompt_larger_than_the_local_context_ends_its_turn_with_a_context_limit_failure() {
+    let summarizer = summarizer(15_000, Vec::new());
+    let mut harness = Harness::new(LocalRuntime(Arc::clone(&summarizer))).await;
+    let over = harness.save(&"z".repeat(15_001));
+    assert_eq!(harness.settle(&over).await, DurableTurnPhase::Failed);
+    assert!(harness.bridge.starts().is_empty());
+    assert!(summarizer.requests.lock().unwrap().is_empty());
+    assert!(harness.transcript().iter().any(|event| {
+        event.turn_id == over.message.turn_id
+            && event.failure_code == Some(gent_types::AgentChatFailureCode::ProviderContextLimit)
+    }));
+}

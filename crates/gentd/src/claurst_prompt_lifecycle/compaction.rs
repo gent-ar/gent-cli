@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use gent_drivers::conversation_context_input::{
-    HistoryWindow, MAX_FRESH_CONTEXT_INPUT_BYTES, render_fresh_conversation_input,
+    ConversationContextInputError, HistoryWindow, MAX_FRESH_CONTEXT_INPUT_BYTES,
+    render_fresh_conversation_input,
 };
 use gent_drivers::conversation_context_summary::{
     MAX_SUMMARY_REQUESTS, SUMMARY_ITEM_OVERHEAD_BYTES, summary_chunk_bytes,
@@ -43,7 +44,7 @@ pub(super) struct Compaction {
 }
 
 pub(super) enum Admission {
-    Reject(String),
+    Reject(String, Option<gent_types::AgentChatFailureCode>),
     Prompt {
         fallback: bool,
     },
@@ -95,18 +96,27 @@ where
                 ContextCompactionDecision::NothingToCover
                 | ContextCompactionDecision::BackingOff => Ok(Admission::Reject(
                     "this conversation has no earlier history to compact".into(),
+                    None,
                 )),
             };
+        }
+        let rendered = render_fresh_conversation_input(
+            &request.context,
+            &request.prompt,
+            window.map_or(MAX_FRESH_CONTEXT_INPUT_BYTES, |window| {
+                window.history_input_bytes
+            }),
+        );
+        if matches!(rendered, Err(ConversationContextInputError::TooLarge)) {
+            return Ok(Admission::Reject(
+                "This message does not fit the local model's context window. Shorten it, or attach long text as a file.".into(),
+                Some(gent_types::AgentChatFailureCode::ProviderContextLimit),
+            ));
         }
         let Some(window) = window else {
             return Ok(Admission::Prompt { fallback: false });
         };
-        let truncated = render_fresh_conversation_input(
-            &request.context,
-            &request.prompt,
-            window.history_input_bytes,
-        )
-        .is_ok_and(|input| input.window() == HistoryWindow::Truncated);
+        let truncated = rendered.is_ok_and(|input| input.window() == HistoryWindow::Truncated);
         if !truncated {
             return Ok(Admission::Prompt { fallback: false });
         }

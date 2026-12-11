@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::{CodexSessionError, CodexSessionPhase, MAX_PROMPT_BYTES, wire::encode};
+use super::{CodexSessionError, CodexSessionPhase, wire::encode};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CodexSteerOutcome {
@@ -64,7 +64,8 @@ impl CodexSteers {
         attachments: &[Value],
     ) -> Result<Vec<u8>, CodexSessionError> {
         let (thread_id, turn_id) = steerable_turn(phase).ok_or(CodexSessionError::TurnNotActive)?;
-        if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES || message_id.is_empty() {
+        if prompt.is_empty() || prompt.len() > gent_types::MAX_PROMPT_BYTES || message_id.is_empty()
+        {
             return Err(CodexSessionError::InvalidPrompt);
         }
         let input = std::iter::once(json!({"type": "text", "text": prompt}))

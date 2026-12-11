@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gent_ports::{AttachmentBlobStore, AttachmentLedger};
 use gent_types::AttachmentMetadata;
@@ -46,59 +46,89 @@ pub(crate) fn claude_content(attachments: &[ResolvedTurnAttachment]) -> Vec<Valu
         .collect()
 }
 
-pub(crate) fn prompt_with_files(prompt: &str, attachments: &[ResolvedTurnAttachment]) -> String {
-    const MAX_TEXT_BYTES: usize = 64 * 1024;
+pub(crate) const PUBLIC_INPUT_LIMIT: usize = gent_types::MAX_PROMPT_BYTES
+    - gent_drivers::conversation_context_input::MAX_FRESH_CONTEXT_INPUT_BYTES;
+
+pub(crate) fn prompt_with_files<'a>(
+    prompt: &str,
+    files: impl IntoIterator<Item = (&'a str, &'a str, &'a [u8])>,
+    workspace: &Path,
+    input_limit: usize,
+) -> Result<String, String> {
     let mut value = prompt.to_owned();
-    let mut remaining = MAX_TEXT_BYTES;
-    for attachment in attachments
-        .iter()
-        .filter(|attachment| !image(&attachment.metadata.media_type))
+    for (name, _, bytes) in files
+        .into_iter()
+        .filter(|(_, media_type, _)| !image(media_type))
     {
         value.push_str("\n\nAttached file: ");
-        value.push_str(&attachment.metadata.display_name);
-        match std::str::from_utf8(&attachment.bytes) {
-            Ok(text) if text.len() <= remaining => {
+        value.push_str(name);
+        match std::str::from_utf8(bytes) {
+            Ok(text) if value.len() + text.len() + 13 <= input_limit => {
                 value.push_str("\n```text\n");
                 value.push_str(text);
                 value.push_str("\n```");
-                remaining -= text.len();
             }
-            Ok(_) => value.push_str("\nText content exceeds the attachment input limit."),
+            Ok(_) => {
+                value.push_str("\nIt is too long to include here. Its full text is saved at ");
+                value.push_str(&saved_file(workspace, name, bytes)?.display().to_string());
+                value.push_str("; read it from that file.");
+            }
             Err(_) => {
                 value.push_str("\nBinary content is attached but cannot be represented as text.")
             }
         }
     }
-    value
+    Ok(value)
 }
 
-pub(crate) fn claurst_prompt_with_files(
-    prompt: &str,
-    attachments: &[gent_ports::ClaurstPromptAttachment],
-) -> String {
-    const MAX_TEXT_BYTES: usize = 64 * 1024;
-    let mut value = prompt.to_owned();
-    let mut remaining = MAX_TEXT_BYTES;
-    for attachment in attachments
-        .iter()
-        .filter(|attachment| !image(&attachment.media_type))
-    {
-        value.push_str("\n\nAttached file: ");
-        value.push_str(&attachment.display_name);
-        match std::str::from_utf8(&attachment.bytes) {
-            Ok(text) if text.len() <= remaining => {
-                value.push_str("\n```text\n");
-                value.push_str(text);
-                value.push_str("\n```");
-                remaining -= text.len();
-            }
-            Ok(_) => value.push_str("\nText content exceeds the attachment input limit."),
-            Err(_) => {
-                value.push_str("\nBinary content is attached but cannot be represented as text.")
-            }
-        }
+pub(crate) fn turn_files(
+    attachments: &[ResolvedTurnAttachment],
+) -> impl Iterator<Item = (&str, &str, &[u8])> {
+    attachments.iter().map(|attachment| {
+        (
+            attachment.metadata.display_name.as_str(),
+            attachment.metadata.media_type.as_str(),
+            attachment.bytes.as_slice(),
+        )
+    })
+}
+
+fn saved_file(workspace: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let unavailable = |_| "attachment file storage in the workspace is unavailable".to_owned();
+    let root = workspace.join(".gent");
+    let directory = root
+        .join("attachments")
+        .join(&hex::encode(Sha256::digest(bytes))[..16]);
+    std::fs::create_dir_all(&directory).map_err(unavailable)?;
+    let ignore = root.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, "*\n").map_err(unavailable)?;
     }
-    value
+    let path = directory.join(file_name(name));
+    std::fs::write(&path, bytes).map_err(unavailable)?;
+    Ok(path)
+}
+
+fn file_name(name: &str) -> String {
+    let cleaned = Path::new(name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect::<String>();
+    if cleaned.trim_start_matches('.').is_empty() {
+        "attachment.txt".into()
+    } else {
+        cleaned
+    }
 }
 
 pub(crate) fn claurst_images(
@@ -187,12 +217,38 @@ mod tests {
     }
 
     #[test]
-    fn text_attachments_are_visible_to_the_model_input() {
-        let mut attachment = image(b"notes");
-        attachment.metadata.media_type = "text/plain".into();
-        attachment.metadata.display_name = "notes.txt".into();
+    fn text_attachments_are_inlined_within_the_input_limit() {
+        let workspace = tempfile::tempdir().unwrap();
+        let files = [("notes.txt", "text/plain", b"notes".as_slice())];
+        let prompt = prompt_with_files("Read this", files, workspace.path(), 64).unwrap();
+        assert!(prompt.contains("Attached file: notes.txt\n```text\nnotes\n```"));
+        assert!(prompt.len() <= 64);
+        let images = [("image.png", "image/png", b"png".as_slice())];
+        assert_eq!(
+            prompt_with_files("Read this", images, workspace.path(), 64).unwrap(),
+            "Read this"
+        );
+        assert!(!workspace.path().join(".gent").exists());
+    }
 
-        assert!(prompt_with_files("Read this", &[attachment]).contains("notes.txt"));
-        assert!(prompt_with_files("Read this", &[image(b"png")]).ends_with("Read this"));
+    #[test]
+    fn a_text_attachment_past_the_input_limit_is_saved_in_the_workspace_and_named_by_path() {
+        let workspace = tempfile::tempdir().unwrap();
+        let text = format!("{}END-MARKER", "x".repeat(4_096));
+        let files = [("../Pasted text.html", "text/html", text.as_bytes())];
+        let prompt = prompt_with_files("Read this", files, workspace.path(), 1_024).unwrap();
+        let path = prompt
+            .split("saved at ")
+            .nth(1)
+            .and_then(|tail| tail.split("; read it").next())
+            .unwrap();
+        assert!(Path::new(path).starts_with(workspace.path().join(".gent").join("attachments")));
+        assert!(path.ends_with("Pasted_text.html"));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+        assert!(!prompt.contains("END-MARKER"));
+        assert_eq!(
+            std::fs::read_to_string(workspace.path().join(".gent").join(".gitignore")).unwrap(),
+            "*\n"
+        );
     }
 }

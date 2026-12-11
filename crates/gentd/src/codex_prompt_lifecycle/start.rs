@@ -129,7 +129,8 @@ where
         + gent_ports::AgentChatReadLedger
         + gent_ports::AgentChatRunContextReader
         + gent_ports::ConversationContentReader
-        + gent_ports::AttachmentLedger,
+        + gent_ports::AttachmentLedger
+        + gent_ports::AgentChatWorkspaceLedger,
     D: CodexPromptExecution + Clone,
     R: PublicProviderResolver,
 {

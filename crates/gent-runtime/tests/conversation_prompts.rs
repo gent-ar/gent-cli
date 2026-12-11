@@ -166,13 +166,13 @@ fn content_page_is_byte_bounded_without_skipping_messages() {
     for index in 0..5 {
         let key = format!("large-{index}");
         let message_id = format!("message-large-{index}");
-        let text = "x".repeat(64 * 1024);
+        let text = "x".repeat(gent_types::MAX_PROMPT_BYTES);
         service.submit(&request(&key, &message_id, &text)).unwrap();
     }
     let first = ledger
         .read_conversation_content("conversation", None, 100)
         .unwrap();
-    assert!(serde_json::to_vec(&first).unwrap().len() <= 256 * 1024);
+    assert!(serde_json::to_vec(&first).unwrap().len() <= gent_types::MAX_PAGE_BYTES + 4_096);
     assert_eq!(first.entries.len(), 3);
     let next = ledger
         .read_conversation_content(

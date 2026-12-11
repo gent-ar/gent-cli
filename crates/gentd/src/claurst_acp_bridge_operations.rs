@@ -4,9 +4,7 @@ use std::{
 };
 
 use base64::Engine;
-use gent_drivers::conversation_context_input::{
-    HistoryWindow, MAX_FRESH_CONTEXT_INPUT_BYTES, render_fresh_conversation_input,
-};
+use gent_drivers::conversation_context_input::{HistoryWindow, render_fresh_conversation_input};
 use gent_drivers::goal_projection::project_prompt;
 use gent_ports::{
     ClaurstDrainBatch, ClaurstDrainRequest, ClaurstNormalizedFact, ClaurstPermissionReply,
@@ -52,12 +50,7 @@ pub(super) fn start_blocking<S: ClaurstAcpStdio>(
         Some(_) => request.prompt.clone(),
         None => rendered.prompt().to_owned(),
     };
-    let prompt = project_prompt(
-        &input,
-        request.goal.as_ref().map(|goal| &goal.goal),
-        state.history_input_bytes,
-    )
-    .map_err(|_| unsent("active goal context"))?;
+    let prompt = project_prompt(&input, request.goal.as_ref().map(|goal| &goal.goal));
     let session_id = match continued {
         Some(session_id) => session_id,
         None => state
@@ -164,9 +157,7 @@ pub(super) fn submit_blocking<S: ClaurstAcpStdio>(
     let prompt = project_prompt(
         &request.prompt,
         request.goal.as_ref().map(|goal| &goal.goal),
-        MAX_FRESH_CONTEXT_INPUT_BYTES,
-    )
-    .map_err(|_| invalid("active goal context"))?;
+    );
     let content = prompt_content(
         &prompt,
         &request.attachments,

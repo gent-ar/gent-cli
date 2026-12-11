@@ -154,6 +154,16 @@
     {
       "frame": {
         "body": {
+          "code": "promptTooLarge",
+          "message": "the prompt is larger than the 1048576 bytes Gentd accepts inline; send long text as an attachment"
+        },
+        "type": "error"
+      },
+      "wireHex": "0000009f7b2274797065223a226572726f72222c22626f6479223a7b22636f6465223a2270726f6d7074546f6f4c61726765222c226d657373616765223a227468652070726f6d7074206973206c6172676572207468616e2074686520313034383537362062797465732047656e7464206163636570747320696e6c696e653b2073656e64206c6f6e67207465787420617320616e206174746163686d656e74227d7d"
+    },
+    {
+      "frame": {
+        "body": {
           "code": "unknownCommand",
           "message": "/nope is not a command in this conversation's catalog"
         },

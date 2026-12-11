@@ -15,7 +15,7 @@ pub(super) fn bounded_history_prompt(
     let tag = history_tag(context);
     let mut items = timeline(context);
     for item in &mut items {
-        truncate(&mut item.text, limit / 4);
+        truncate(&mut item.text, limit.saturating_sub(user_prompt.len()) / 4);
     }
     let fixed = render(&tag, &[], true, user_prompt).len();
     let sizes = items
@@ -28,6 +28,9 @@ pub(super) fn bounded_history_prompt(
     while first < sizes.len() && fixed + kept_bytes > limit {
         kept_bytes -= sizes[first];
         first += 1;
+    }
+    if fixed + kept_bytes > limit {
+        return Some((user_prompt.to_owned(), HistoryWindow::Truncated));
     }
     items.drain(pinned..first);
     let omitted = context.earlier_history_omitted || first > pinned;

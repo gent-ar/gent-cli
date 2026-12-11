@@ -34,6 +34,10 @@ pub enum AgentChatRejection {
     SelectionProviderUnavailable,
     #[error("nothing is running in this conversation to interrupt")]
     NothingToInterrupt,
+    #[error(
+        "the prompt is larger than the 1048576 bytes Gentd accepts inline; send long text as an attachment"
+    )]
+    PromptTooLarge,
 }
 
 impl AgentChatRejection {
@@ -57,6 +61,7 @@ impl AgentChatRejection {
             Self::SelectionProviderUnknown => "selectionProviderUnknown",
             Self::SelectionProviderUnavailable => "selectionProviderUnavailable",
             Self::NothingToInterrupt => "nothingToInterrupt",
+            Self::PromptTooLarge => "promptTooLarge",
         }
     }
 }

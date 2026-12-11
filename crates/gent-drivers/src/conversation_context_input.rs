@@ -11,6 +11,13 @@ use gent_types::{FrozenConversationContext, NormalizedTranscriptKind};
 /// Maximum initial context input supplied to a provider before the current user prompt is added.
 pub const MAX_FRESH_CONTEXT_INPUT_BYTES: usize = 48 * 1024;
 
+#[must_use]
+pub fn fresh_input_limit(user_prompt: &str) -> usize {
+    (user_prompt.len() + MAX_FRESH_CONTEXT_INPUT_BYTES)
+        .min(gent_types::MAX_PROMPT_BYTES)
+        .max(user_prompt.len())
+}
+
 /// A bounded input for a fresh provider-native conversation, without any native identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FreshConversationInput {
@@ -427,9 +434,34 @@ mod tests {
             Err(ConversationContextInputError::InvalidContext)
         );
         assert_eq!(
-            render_fresh_conversation_input(&context(), "continue", 8),
+            render_fresh_conversation_input(&context(), "continue", 7),
             Err(ConversationContextInputError::TooLarge)
         );
+    }
+
+    #[test]
+    fn the_current_prompt_is_never_dropped_or_truncated_to_fit_history() {
+        let input = render_fresh_conversation_input(&context(), "continue", 8).unwrap();
+        assert_eq!(input.prompt(), "continue");
+        assert_eq!(input.window(), HistoryWindow::Truncated);
+        let prompt = format!("{}END", "x".repeat(gent_types::MAX_PROMPT_BYTES - 1_027));
+        let limit = super::fresh_input_limit(&prompt);
+        assert_eq!(limit, gent_types::MAX_PROMPT_BYTES);
+        let input =
+            render_fresh_conversation_input(&sized_context(4, 2_048), &prompt, limit).unwrap();
+        assert!(input.prompt().len() <= limit);
+        assert!(input.prompt().ends_with(&prompt));
+        assert_eq!(input.window(), HistoryWindow::Truncated);
+        let large = "y".repeat(256 * 1024);
+        let input = render_fresh_conversation_input(
+            &sized_context(4, 2_048),
+            &large,
+            super::fresh_input_limit(&large),
+        )
+        .unwrap();
+        assert!(input.prompt().ends_with(&large));
+        assert!(input.prompt().contains("prompt 4"));
+        assert_eq!(input.window(), HistoryWindow::Complete);
     }
 
     #[test]

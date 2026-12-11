@@ -62,8 +62,9 @@ impl TurnFollowReader for SqliteLedger {
             )
             .map_err(storage_error)?;
         let mut events = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
-        let has_next = events.len() > usize::from(limit);
+        let mut has_next = events.len() > usize::from(limit);
         events.truncate(usize::from(limit));
+        has_next |= super::page_budget::truncate(&mut events, |event| event.text.len());
         super::transcript_attachments::attach_to_events(&connection, &mut events)?;
         Ok(TurnFollowPage {
             turn,

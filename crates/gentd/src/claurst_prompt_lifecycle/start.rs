@@ -85,11 +85,12 @@ where
             let code = self.sandbox_failure_code(&saved);
             return self.fail_prelaunch_with(&saved, &error, code);
         }
-        let (request, boundary) = self.start_request(&saved, &source_id, &launch.attachments)?;
         let summarizer = self
             .runtime
             .context_summarizer(&saved.message.conversation_id)
             .await;
+        let (request, boundary) =
+            self.start_request(&saved, &source_id, &launch.attachments, summarizer.as_ref())?;
         let fallback = match self.admission(
             &saved,
             &boundary,
@@ -97,7 +98,9 @@ where
             launch.without_attachments,
             summarizer.as_ref(),
         )? {
-            Admission::Reject(error) => return self.fail_prelaunch(&saved, &error),
+            Admission::Reject(error, code) => {
+                return self.fail_prelaunch_with(&saved, &error, code);
+            }
             Admission::Prompt { fallback } => fallback,
             Admission::Compact { plan, then_start } => {
                 let request = then_start.then(|| Box::new(request));
@@ -194,6 +197,7 @@ where
         saved: &AgentChatPromptSaved,
         source_id: &ClaurstSourceId,
         attachments: &[ClaurstPromptAttachment],
+        summarizer: Option<&std::sync::Arc<dyn crate::claurst_runtime_factory::ContextSummarizer>>,
     ) -> Result<(ClaurstStartRequest, AgentChatRunContext), String> {
         let conversation_config = self
             .ledger
@@ -207,8 +211,7 @@ where
             Some(configured) => format!("{configured}\n\n{}", saved.message.text),
             None => saved.message.text.clone(),
         };
-        let prompt =
-            crate::provider_attachments::claurst_prompt_with_files(&message_text, attachments);
+        let prompt = self.attachment_prompt(saved, &message_text, attachments, summarizer)?;
         let (context, boundary) = self.prompt_context(saved)?;
         Ok((
             ClaurstStartRequest {

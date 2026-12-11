@@ -23,7 +23,7 @@ impl RuntimeFacade {
             if entry.source_id.trim().is_empty()
                 || entry.source_id.len() > 512
                 || entry.source_id.contains('\0')
-                || entry.text.len() > 65_536
+                || entry.text.len() > gent_types::transcript_text_limit(entry.kind)
                 || !matches!(
                     entry.kind,
                     NormalizedTranscriptKind::UserMessage

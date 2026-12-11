@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::phase::{CodexSessionPhase, matches_response};
 use super::wire::{encode, response_id_at, thread_request};
-use super::{CodexAppServerSession, CodexSessionError, CodexSessionIngress, MAX_PROMPT_BYTES};
+use super::{CodexAppServerSession, CodexSessionError, CodexSessionIngress};
 
 const JSON_RPC_INVALID_REQUEST: i64 = -32600;
 
@@ -35,7 +35,7 @@ impl CodexAppServerSession {
                 crate::conversation_context_input::render_interrupted_reply_input(
                     &interrupted_reply,
                     &prompt,
-                    MAX_PROMPT_BYTES,
+                    crate::conversation_context_input::fresh_input_limit(&prompt),
                 )
                 .unwrap_or(prompt)
             } else {

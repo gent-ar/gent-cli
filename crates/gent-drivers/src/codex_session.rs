@@ -23,7 +23,6 @@ use types::turn_parameters;
 use wire::{encode, validate_config};
 const MAX_NATIVE_ID_BYTES: usize = 512;
 const MAX_WORKING_DIRECTORY_BYTES: usize = 4_096;
-const MAX_PROMPT_BYTES: usize = 65_536;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CodexAppServerSession {
     phase: CodexSessionPhase,
@@ -219,7 +218,7 @@ impl CodexAppServerSession {
         }
     }
     pub fn validate_prompt(prompt: &str) -> Result<(), CodexSessionError> {
-        (!prompt.is_empty() && prompt.len() <= MAX_PROMPT_BYTES)
+        (!prompt.is_empty() && prompt.len() <= gent_types::MAX_PROMPT_BYTES)
             .then_some(())
             .ok_or(CodexSessionError::InvalidPrompt)
     }

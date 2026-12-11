@@ -250,7 +250,8 @@ overload signal Gent has verified, so its server errors are `providerFailed`.
 
 ## Side questions, model downloads and long conversations
 
-See [flutter-handoff-v1-reads.md](flutter-handoff-v1-reads.md).
+See [flutter-handoff-v1-reads.md](flutter-handoff-v1-reads.md). Prompt size, `promptTooLarge`
+and long text attachments: [long-prompts.md](long-prompts.md).
 
 ## Standalone capability surface
 

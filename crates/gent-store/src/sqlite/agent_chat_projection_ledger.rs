@@ -50,8 +50,9 @@ impl AgentChatProjectionLedger for SqliteLedger {
             )
             .map_err(storage_error)?;
         let mut events = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
-        let has_next = events.len() > usize::from(limit);
+        let mut has_next = events.len() > usize::from(limit);
         events.truncate(usize::from(limit));
+        has_next |= super::page_budget::truncate(&mut events, super::page_budget::projection_bytes);
         super::historical_tool_output::project(&connection, &mut events)?;
         super::transcript_attachments::attach_to_projection(&connection, &mut events)?;
         Ok(AgentChatProjectionPage {
@@ -115,6 +116,7 @@ fn latest(
         .map_err(storage_error)?;
     let mut settled = HashSet::new();
     let mut window = Vec::new();
+    let mut bytes = 0_usize;
     let mut before = through_cursor.saturating_add(1);
     loop {
         let mut chunk = statement
@@ -135,7 +137,10 @@ fn latest(
             if event.kind != kind || (kind == "transcript" && superseded(&event, &mut settled)) {
                 continue;
             }
-            if window.len() == usize::from(limit) {
+            bytes = bytes.saturating_add(super::page_budget::projection_bytes(&event));
+            if window.len() == usize::from(limit)
+                || (!window.is_empty() && bytes > gent_types::MAX_PAGE_BYTES)
+            {
                 return attached(connection, window, true);
             }
             window.push(event);

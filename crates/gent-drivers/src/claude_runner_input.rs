@@ -1,4 +1,5 @@
-use super::{ClaudeRunStart, ClaudeRunnerError, MAX_CLAUDE_FRAME_BYTES};
+use super::{ClaudeRunStart, ClaudeRunnerError};
+use crate::conversation_context_input::{fresh_input_limit, render_fresh_conversation_input};
 use crate::goal_projection::project_prompt;
 use crate::launch_spec::LaunchIntent;
 
@@ -6,30 +7,22 @@ pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunne
     if start.run_id.trim().is_empty()
         || start.message_id.trim().is_empty()
         || start.prompt.trim().is_empty()
-        || start.prompt.len() > MAX_CLAUDE_FRAME_BYTES
         || (start.fresh_context.is_some() && matches!(start.intent, LaunchIntent::Resume { .. }))
     {
         return Err(ClaudeRunnerError::InvalidPrompt);
     }
     let prompt = match &start.fresh_context {
-        Some(context) => crate::conversation_context_input::render_fresh_conversation_input(
+        Some(context) => render_fresh_conversation_input(
             context,
             &start.prompt,
-            MAX_CLAUDE_FRAME_BYTES,
+            fresh_input_limit(&start.prompt),
         )
         .map_err(|_| ClaudeRunnerError::InvalidPrompt)?
         .prompt()
         .to_owned(),
-        None => project_prompt(&start.prompt, start.goal.as_ref(), MAX_CLAUDE_FRAME_BYTES)
-            .map_err(|_| ClaudeRunnerError::InvalidPrompt)?,
+        None => start.prompt.clone(),
     };
-    let prompt = start
-        .fresh_context
-        .as_ref()
-        .map_or(Ok(prompt.clone()), |_| {
-            project_prompt(&prompt, start.goal.as_ref(), MAX_CLAUDE_FRAME_BYTES)
-                .map_err(|_| ClaudeRunnerError::InvalidPrompt)
-        })?;
+    let prompt = project_prompt(&prompt, start.goal.as_ref());
     let content = std::iter::once(serde_json::json!({"type":"text","text":prompt}))
         .chain(start.content.clone())
         .collect::<Vec<_>>();
@@ -96,11 +89,10 @@ fn user_frame(
     uuid: &str,
     session_id: Option<&str>,
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    if prompt.trim().is_empty() || prompt.len() > MAX_CLAUDE_FRAME_BYTES {
+    if prompt.trim().is_empty() {
         return Err(ClaudeRunnerError::InvalidPrompt);
     }
-    let prompt = project_prompt(prompt, goal, MAX_CLAUDE_FRAME_BYTES)
-        .map_err(|_| ClaudeRunnerError::InvalidPrompt)?;
+    let prompt = project_prompt(prompt, goal);
     let content = std::iter::once(serde_json::json!({"type":"text","text":prompt}))
         .chain(content.iter().cloned())
         .collect::<Vec<_>>();

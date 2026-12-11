@@ -657,6 +657,41 @@ async fn archiving_over_ipc_is_receipted_negotiated_and_refuses_new_prompts() {
 }
 
 #[test]
+fn a_prompt_past_the_inline_limit_is_refused_with_its_typed_code_and_one_at_the_limit_is_saved() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = chat_runtime(directory.path());
+    let (conversation_id, _) = create_conversation(&runtime, "long");
+    let send = |id: &str, text: String| AgentChatIntentFrame::SendPrompt {
+        request_id: AgentChatRequestId(id.into()),
+        receipt_id: ReceiptId(format!("receipt-{id}")),
+        conversation_id: conversation_id.clone(),
+        text,
+        attachment_ids: vec![],
+    };
+    let queue = AgentChatIntentFrame::QueuePrompt {
+        request_id: AgentChatRequestId("queued-over".into()),
+        receipt_id: ReceiptId("receipt-queued-over".into()),
+        conversation_id: conversation_id.clone(),
+        text: "q".repeat(gent_types::MAX_PROMPT_BYTES + 1),
+        attachment_ids: vec![],
+    };
+    for over in [
+        send("over", "o".repeat(gent_types::MAX_PROMPT_BYTES + 1)),
+        queue,
+    ] {
+        let rejected = runtime.agent_chat_intent(over).unwrap_err();
+        assert_eq!(rejected.code, "promptTooLarge");
+        assert!(rejected.message.contains("1048576"));
+    }
+    let at_limit = "a".repeat(gent_types::MAX_PROMPT_BYTES);
+    assert!(
+        runtime
+            .agent_chat_intent(send("at-limit", at_limit.clone()))
+            .is_ok()
+    );
+}
+
+#[test]
 fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());

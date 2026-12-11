@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 
 pub const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024;
+pub const MAX_PROMPT_BYTES: usize = 1024 * 1024;
+pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 pub const INTERRUPTED_REPLY_EVENT_PREFIX: &str = "interrupted:";
 pub const OVERSIZED_PROVIDER_FRAME_DIAGNOSTIC: &str = "oversizedProviderFrame";
 pub const OVERSIZED_PROVIDER_FRAME_NOTICE: &str = "A provider message larger than 16 MiB was skipped, so part of this turn (usually a tool output) is missing.";
@@ -14,6 +16,14 @@ pub const PROVIDER_SESSION_RECOVERED_DIAGNOSTIC: &str = "providerSessionRecovere
 pub const PROVIDER_SESSION_RECOVERED_NOTICE: &str =
     "The provider session could not be resumed; continued from Gent's saved history.";
 pub const PROVIDER_SESSION_UNAVAILABLE_NOTICE: &str = "The provider no longer has this conversation's session. Continue from Gent's saved history to keep going.";
+
+#[must_use]
+pub const fn transcript_text_limit(kind: crate::NormalizedTranscriptKind) -> usize {
+    match kind {
+        crate::NormalizedTranscriptKind::UserMessage => MAX_PROMPT_BYTES,
+        _ => MAX_TRANSCRIPT_TEXT_BYTES,
+    }
+}
 
 #[must_use]
 pub fn bounded_text(text: &str, limit: usize) -> Cow<'_, str> {

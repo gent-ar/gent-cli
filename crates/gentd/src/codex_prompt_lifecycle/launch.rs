@@ -227,7 +227,8 @@ where
         + ConversationActivityLedger
         + TranscriptLedger
         + AgentChatPromptDispatchLedger
-        + gent_ports::AttachmentLedger,
+        + gent_ports::AttachmentLedger
+        + gent_ports::AgentChatWorkspaceLedger,
     D: CodexPromptExecution + Clone,
     R: PublicProviderResolver,
 {
@@ -258,8 +259,15 @@ where
         &codex_attachment_root.join(run_id),
     )
     .map_err(gent_ports::PublicProviderRunError::Failed)?;
+    let workspace = runtime.workspace_for_run(&message.conversation_id, &message.run_id)?;
     Ok((
-        crate::provider_attachments::prompt_with_files(&message.text, &resolved),
+        crate::provider_attachments::prompt_with_files(
+            &message.text,
+            crate::provider_attachments::turn_files(&resolved),
+            std::path::Path::new(&workspace.canonical_path),
+            crate::provider_attachments::PUBLIC_INPUT_LIMIT,
+        )
+        .map_err(gent_ports::PublicProviderRunError::Failed)?,
         images,
     ))
 }

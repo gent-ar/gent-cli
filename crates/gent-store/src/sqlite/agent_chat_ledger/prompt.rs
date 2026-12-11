@@ -21,8 +21,6 @@ use identity::{command_for, digest, disposition, idempotency_key, stable_identit
 use prompt_attachments::attach_available;
 use retry::{existing, reject_receipt_id_collision};
 
-const MAX_PROMPT_BYTES: usize = 64 * 1024;
-
 impl AgentChatPromptLedger for SqliteLedger {
     fn save_agent_chat_prompt_for_steer(
         &self,
@@ -209,6 +207,11 @@ pub(in crate::sqlite) fn save_in(
 fn validate(prompt: &AgentChatPromptCreate) -> Result<(), LedgerError> {
     gent_types::validate_tool_source_ids(&prompt.tool_source_ids)
         .map_err(|error| LedgerError::Invariant(error.to_string()))?;
+    if prompt.text.len() > gent_types::MAX_PROMPT_BYTES {
+        return Err(LedgerError::Rejected(
+            gent_types::AgentChatRejection::PromptTooLarge,
+        ));
+    }
     if [
         &prompt.request_id.0,
         &prompt.receipt_id.0,
@@ -217,7 +220,6 @@ fn validate(prompt: &AgentChatPromptCreate) -> Result<(), LedgerError> {
     .into_iter()
     .any(|value| value.trim().is_empty())
         || (prompt.text.is_empty() && prompt.attachment_ids.is_empty())
-        || prompt.text.len() > MAX_PROMPT_BYTES
         || prompt.text.contains('\0')
         || prompt
             .attachment_ids

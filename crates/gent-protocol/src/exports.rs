@@ -39,10 +39,7 @@ pub use crate::automations::{AUTOMATIONS_CAPABILITY, AutomationFrame, Automation
 pub use crate::conversation_activity::{
     CONVERSATION_ACTIVITY_CAPABILITY, ConversationActivityFrame,
 };
-pub use crate::conversation_content::{
-    CONVERSATION_CONTENT_CAPABILITY, ContentPageError, ConversationContentFrame,
-    MAX_CONVERSATION_CONTENT_PAGE_BYTES, bound_content_page,
-};
+pub use crate::conversation_content::{CONVERSATION_CONTENT_CAPABILITY, ConversationContentFrame};
 pub use crate::conversation_index::{CONVERSATION_INDEX_CAPABILITY, ConversationIndexFrame};
 pub use crate::conversation_status::{CONVERSATION_STATUS_CAPABILITY, ConversationStatusFrame};
 pub use crate::conversation_timeline::{
