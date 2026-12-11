@@ -130,6 +130,7 @@ pub(crate) fn client_capabilities() -> CapabilitySet {
         gent_protocol::agent_chat_commands::AGENT_CHAT_COMMANDS_CAPABILITY.into(),
         gent_protocol::AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY.into(),
         gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY.into(),
+        gent_protocol::AGENT_CHAT_RENAME_CAPABILITY.into(),
         gent_protocol::speech_catalog::SPEECH_CATALOG_CAPABILITY.into(),
         gent_protocol::agent_chat_receipt_lookup::AGENT_CHAT_RECEIPT_LOOKUP_CAPABILITY.into(),
         gent_protocol::AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY.into(),

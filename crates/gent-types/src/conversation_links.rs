@@ -127,10 +127,25 @@ pub fn valid_conversation_label(label: &str) -> bool {
     !label.trim().is_empty() && label.len() <= MAX_CONVERSATION_LABEL_BYTES
 }
 
+pub fn chosen_conversation_title(
+    title: Option<&str>,
+) -> Result<Option<String>, crate::AgentChatRejection> {
+    match title.map(str::trim).filter(|title| !title.is_empty()) {
+        Some(title)
+            if title.len() > MAX_CONVERSATION_LABEL_BYTES
+                || title.chars().any(char::is_control) =>
+        {
+            Err(crate::AgentChatRejection::TitleInvalid)
+        }
+        title => Ok(title.map(str::to_owned)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        ConversationWaitResult, ConversationWaitTarget, bounded_excerpt, valid_conversation_label,
+        ConversationWaitResult, ConversationWaitTarget, bounded_excerpt, chosen_conversation_title,
+        valid_conversation_label,
     };
     use crate::DurableTurnPhase;
 
@@ -191,5 +206,29 @@ mod tests {
         assert!(valid_conversation_label("build the parser"));
         assert!(!valid_conversation_label("   "));
         assert!(!valid_conversation_label(&"x".repeat(121)));
+    }
+
+    #[test]
+    fn a_chosen_title_is_trimmed_and_a_blank_one_returns_to_the_automatic_title() {
+        assert_eq!(
+            chosen_conversation_title(Some("  Bounds audit  ")),
+            Ok(Some("Bounds audit".into()))
+        );
+        assert_eq!(chosen_conversation_title(Some(" \t ")), Ok(None));
+        assert_eq!(chosen_conversation_title(None), Ok(None));
+        assert_eq!(
+            chosen_conversation_title(Some(&"x".repeat(120))),
+            Ok(Some("x".repeat(120)))
+        );
+    }
+
+    #[test]
+    fn a_chosen_title_past_the_label_bound_or_with_a_control_character_is_invalid() {
+        for title in ["x".repeat(121), "two\nlines".into()] {
+            assert_eq!(
+                chosen_conversation_title(Some(&title)),
+                Err(crate::AgentChatRejection::TitleInvalid)
+            );
+        }
     }
 }

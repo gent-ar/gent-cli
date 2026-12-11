@@ -38,6 +38,8 @@ pub enum AgentChatRejection {
         "the prompt is larger than the 1048576 bytes Gentd accepts inline; send long text as an attachment"
     )]
     PromptTooLarge,
+    #[error("the title is longer than 120 bytes or contains a control character")]
+    TitleInvalid,
 }
 
 impl AgentChatRejection {
@@ -62,6 +64,7 @@ impl AgentChatRejection {
             Self::SelectionProviderUnavailable => "selectionProviderUnavailable",
             Self::NothingToInterrupt => "nothingToInterrupt",
             Self::PromptTooLarge => "promptTooLarge",
+            Self::TitleInvalid => "titleInvalid",
         }
     }
 }

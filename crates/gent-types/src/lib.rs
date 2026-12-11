@@ -164,7 +164,8 @@ pub use conversation_links::{
     MAX_CONVERSATION_LABEL_BYTES, MAX_CONVERSATION_LINK_DEPTH,
     MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, MAX_CONVERSATION_RUN_REPLY_BYTES,
     MAX_CONVERSATION_RUN_TASKS, MAX_CONVERSATION_WAIT_REPLY_BYTES, MAX_CONVERSATION_WAIT_SECONDS,
-    MAX_CONVERSATION_WAIT_TARGETS, bounded_excerpt, valid_conversation_label,
+    MAX_CONVERSATION_WAIT_TARGETS, bounded_excerpt, chosen_conversation_title,
+    valid_conversation_label,
 };
 pub use conversation_prompts::{ConversationMessage, ConversationPrompt};
 pub use conversations::{

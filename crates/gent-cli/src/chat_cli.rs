@@ -17,6 +17,7 @@ mod interrupt;
 mod prompt;
 pub(crate) mod queue;
 mod reads;
+mod rename;
 mod resume;
 mod selection;
 pub(crate) mod switch;
@@ -55,6 +56,8 @@ pub(crate) enum ChatCommand {
     Interrupt(interrupt::InterruptArgs),
     #[command(about = "Archive a conversation: hide it from lists and refuse new prompts")]
     Archive(archive::ArchiveArgs),
+    #[command(about = "Name a conversation, or return it to its automatic title")]
+    Rename(rename::RenameArgs),
     #[command(
         about = "Send a turn again from Gent's saved history after its provider session was lost"
     )]

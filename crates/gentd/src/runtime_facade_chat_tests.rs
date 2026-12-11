@@ -758,3 +758,150 @@ fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
             .is_empty()
     );
 }
+
+async fn rename_over_ipc(
+    runtime: &crate::runtime_facade::RuntimeFacade,
+    capabilities: &[&str],
+    conversation_id: &gent_types::AgentChatConversationId,
+    receipt: &str,
+    title: Option<&str>,
+) -> serde_json::Value {
+    let (mut reader, mut writer) = tokio::io::duplex(8192);
+    let request = serde_json::to_value(AgentChatIntentFrame::RenameConversation(
+        gent_protocol::AgentChatRename {
+            request_id: AgentChatRequestId(format!("request-{receipt}")),
+            receipt_id: ReceiptId(receipt.into()),
+            conversation_id: conversation_id.clone(),
+            title: title.map(str::to_owned),
+        },
+    ))
+    .unwrap();
+    let capabilities = gent_types::CapabilitySet(
+        capabilities
+            .iter()
+            .map(|capability| (*capability).to_owned())
+            .collect(),
+    );
+    assert!(
+        crate::agent_chat_transport::dispatch_port(&mut writer, runtime, &capabilities, &request)
+            .await
+            .unwrap()
+    );
+    gent_protocol::read_json_frame::<_, serde_json::Value>(&mut reader)
+        .await
+        .unwrap()
+}
+
+fn projection_end(
+    runtime: &crate::runtime_facade::RuntimeFacade,
+    conversation_id: &gent_types::AgentChatConversationId,
+) -> gent_protocol::ProjectionCursor {
+    let value = runtime
+        .agent_chat_projection_follow(
+            &conversation_id.0,
+            &gent_protocol::ProjectionCursor { value: 0 },
+            None,
+        )
+        .unwrap()
+        .last()
+        .map_or(0, |delta| {
+            serde_json::to_value(delta).unwrap()["body"]["cursor"]["value"]
+                .as_u64()
+                .unwrap_or_default()
+        });
+    gent_protocol::ProjectionCursor { value }
+}
+
+#[tokio::test]
+async fn a_rename_during_a_turn_is_receipted_negotiated_and_followed_as_the_summary_title() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = chat_runtime(directory.path());
+    let (conversation_id, _) = create_conversation(&runtime, "rename");
+    runtime
+        .agent_chat_intent(AgentChatIntentFrame::SendPrompt {
+            request_id: AgentChatRequestId("turn".into()),
+            receipt_id: ReceiptId("receipt-turn".into()),
+            conversation_id: conversation_id.clone(),
+            text: "hello".into(),
+            attachment_ids: vec![],
+        })
+        .unwrap();
+    let intents = gent_protocol::AGENT_CHAT_INTENTS_CAPABILITY;
+    let rename = gent_protocol::AGENT_CHAT_RENAME_CAPABILITY;
+    assert!(
+        declared_capabilities_with_profiles(&RuntimeCapabilityProfile::new([
+            RuntimeCapabilityFeature::AgentChat
+        ]))
+        .0
+        .iter()
+        .any(|capability| capability == rename)
+    );
+    let refused = rename_over_ipc(&runtime, &[intents], &conversation_id, "r1", Some("x")).await;
+    assert_eq!(
+        refused["body"]["code"], "unsupportedCapability",
+        "{refused}"
+    );
+    let start = projection_end(&runtime, &conversation_id);
+    let both = [intents, rename];
+    let first = rename_over_ipc(
+        &runtime,
+        &both,
+        &conversation_id,
+        "r1",
+        Some("  Bounds audit "),
+    )
+    .await;
+    assert_eq!(first["type"], "conversationRenamed", "{first}");
+    assert_eq!(first["body"]["title"], "Bounds audit");
+    assert_eq!(first["body"]["receipt"]["receiptId"], "r1");
+    let replay = rename_over_ipc(
+        &runtime,
+        &both,
+        &conversation_id,
+        "r1",
+        Some("  Bounds audit "),
+    )
+    .await;
+    assert_eq!(replay, first);
+    let deltas = runtime
+        .agent_chat_projection_follow(&conversation_id.0, &start, None)
+        .unwrap();
+    let summaries: Vec<_> = deltas
+        .iter()
+        .map(|delta| serde_json::to_value(delta).unwrap())
+        .filter(|wire| wire["type"] == "summary")
+        .collect();
+    let [summary] = summaries.as_slice() else {
+        panic!("a rename must project exactly one summary delta: {deltas:?}");
+    };
+    assert_eq!(summary["body"]["summary"]["title"], "Bounds audit");
+    let AgentChatConversationFrame::Summary(read) = runtime
+        .agent_chat_conversation(AgentChatConversationFrame::SummaryRequest {
+            conversation_id: conversation_id.0.clone(),
+        })
+        .unwrap()
+    else {
+        panic!("a summary read must return a summary");
+    };
+    assert_eq!(read.title.as_deref(), Some("Bounds audit"));
+    let cleared = rename_over_ipc(&runtime, &both, &conversation_id, "r2", None).await;
+    assert_eq!(cleared["type"], "conversationRenamed", "{cleared}");
+    assert!(cleared["body"]["title"].is_null(), "{cleared}");
+}
+
+#[tokio::test]
+async fn a_rename_of_an_unknown_conversation_or_with_an_invalid_title_is_typed() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = chat_runtime(directory.path());
+    let (conversation_id, _) = create_conversation(&runtime, "rename-errors");
+    let both = [
+        gent_protocol::AGENT_CHAT_INTENTS_CAPABILITY,
+        gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,
+    ];
+    let missing = gent_types::AgentChatConversationId("missing".into());
+    let unknown = rename_over_ipc(&runtime, &both, &missing, "r1", Some("Name")).await;
+    assert_eq!(unknown["body"]["code"], "conversationNotFound", "{unknown}");
+    let long = "x".repeat(gent_types::MAX_CONVERSATION_LABEL_BYTES + 1);
+    let invalid = rename_over_ipc(&runtime, &both, &conversation_id, "r2", Some(&long)).await;
+    assert_eq!(invalid["body"]["code"], "titleInvalid", "{invalid}");
+}

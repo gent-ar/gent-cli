@@ -181,6 +181,25 @@ impl RuntimeFacade {
                     conversation_id,
                 }))
             }
+            AgentChatIntentFrame::RenameConversation(rename) => {
+                let (receipt, title) = self
+                    .agent_chat_prompts
+                    .rename(
+                        &rename.receipt_id,
+                        host_epoch,
+                        &rename.conversation_id,
+                        rename.title.as_deref(),
+                    )?
+                    .ok_or("agent-chat authority is disabled")?;
+                Ok(Some(AgentChatIntentFrame::ConversationRenamed(
+                    gent_protocol::AgentChatRenamed {
+                        request_id: rename.request_id,
+                        receipt,
+                        conversation_id: rename.conversation_id,
+                        title,
+                    },
+                )))
+            }
             AgentChatIntentFrame::SteerQueuedPrompt {
                 request_id,
                 receipt_id,

@@ -23,6 +23,16 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::Decision { .. } => shapes::accepted(request, replies),
         Frame::CancelQueuedPrompt { .. } => shapes::queued_prompt_canceled(request, replies),
         Frame::ArchiveConversation { .. } => shapes::conversation_archived(request, replies),
+        Frame::RenameConversation(rename) => match replies {
+            [Frame::ConversationRenamed(renamed)]
+                if renamed.request_id == rename.request_id
+                    && renamed.receipt.receipt_id == rename.receipt_id
+                    && renamed.conversation_id == rename.conversation_id =>
+            {
+                Ok(())
+            }
+            _ => Err("a conversation rename requires one matching durable result"),
+        },
         Frame::SteerPromptForTurn(_) => shapes::atomic_steer_accepted(request, replies),
         Frame::SteerQueuedPrompt { .. } | Frame::SteerQueuedPromptForTurn { .. } => {
             shapes::queued_prompt_steered(request, replies)
@@ -55,6 +65,7 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::ProviderWarm(_)
         | Frame::QueuedPromptCanceled { .. }
         | Frame::ConversationArchived { .. }
+        | Frame::ConversationRenamed(_)
         | Frame::QueuedPromptSteered { .. }
         | Frame::Forked { .. }
         | Frame::LinkedConversationCreated { .. }

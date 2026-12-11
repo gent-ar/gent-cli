@@ -218,4 +218,26 @@ impl<L: AgentChatArchiveLedger> AgentChatPromptService<L> {
             conversation_id,
         )?))
     }
+
+    pub fn rename(
+        &self,
+        receipt_id: &ReceiptId,
+        host_epoch: HostEpoch,
+        conversation_id: &AgentChatConversationId,
+        title: Option<&str>,
+    ) -> Result<Option<(Receipt, Option<String>)>, RuntimeError> {
+        if self.authority != AgentChatPromptAuthority::Approved {
+            return Ok(None);
+        }
+        let title = gent_types::chosen_conversation_title(title).map_err(|rejection| {
+            RuntimeError::Ledger(gent_ports::LedgerError::Rejected(rejection))
+        })?;
+        let receipt = self.ledger.rename_agent_chat_conversation(
+            receipt_id,
+            host_epoch,
+            conversation_id,
+            title.as_deref(),
+        )?;
+        Ok(Some((receipt, title)))
+    }
 }

@@ -17,6 +17,7 @@ mod agent_chat_permission;
 mod agent_chat_projection;
 mod agent_chat_provider_warm;
 pub mod agent_chat_receipt_lookup;
+mod agent_chat_rename;
 mod agent_chat_sessions;
 mod agent_chat_side_question;
 mod agent_chat_steer;

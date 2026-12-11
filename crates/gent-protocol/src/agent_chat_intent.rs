@@ -7,7 +7,6 @@ use gent_types::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Required before a client may submit future agent-chat intents.
 pub const AGENT_CHAT_INTENTS_CAPABILITY: &str = "agent-chat-intents-v1";
 pub const AGENT_CHAT_STEER_TURN_CAPABILITY: &str = "agent-chat-steer-turn-v1";
 pub const AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY: &str = "agent-chat-transcript-import-v1";
@@ -21,10 +20,6 @@ pub struct HistoricalTranscriptEntry {
     pub text: String,
 }
 
-/// Future receipt-backed commands plus cursor-based subscription requests.
-///
-/// Providers, credentials, and provider-native session identifiers never cross
-/// this public contract. An authority runtime must still validate every intent.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "type",
@@ -40,7 +35,6 @@ pub enum AgentChatIntentFrame {
     CreateConversation {
         request_id: AgentChatRequestId,
         receipt_id: gent_types::ReceiptId,
-        /// Raw local path, canonicalized and validated by gentd before it is persisted.
         workspace_path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection: Option<AgentChatSelection>,
@@ -103,6 +97,8 @@ pub enum AgentChatIntentFrame {
         receipt: Receipt,
         conversation_id: AgentChatConversationId,
     },
+    RenameConversation(crate::AgentChatRename),
+    ConversationRenamed(crate::AgentChatRenamed),
     SteerQueuedPromptForTurn {
         request_id: AgentChatRequestId,
         receipt_id: gent_types::ReceiptId,
@@ -157,17 +153,14 @@ pub enum AgentChatIntentFrame {
         conversation_id: AgentChatConversationId,
         after_cursor: u64,
     },
-    /// A cursor-ordered item delivered for one prior subscription request.
     SubscriptionEvent {
         request_id: AgentChatRequestId,
         event: NormalizedTranscriptEvent,
     },
-    /// Explicit terminal state for a subscription; a client must resubscribe.
     SubscriptionEnded {
         request_id: AgentChatRequestId,
         reason: AgentChatSubscriptionEnd,
     },
-    /// Durable result of creating a conversation and its immutable root run.
     Created {
         request_id: AgentChatRequestId,
         receipt: Receipt,
@@ -180,7 +173,6 @@ pub enum AgentChatIntentFrame {
         run_id: AgentChatRunId,
         imported_count: u16,
     },
-    /// Durable result of selecting a new immutable child run for one conversation.
     Switched {
         request_id: AgentChatRequestId,
         receipt: Receipt,
@@ -193,14 +185,10 @@ pub enum AgentChatIntentFrame {
     Accepted {
         request_id: AgentChatRequestId,
         receipt: Receipt,
-        /// Canonical conversation resolved while committing the prompt.
         conversation_id: AgentChatConversationId,
-        /// Immutable run selected by the ledger while committing the prompt.
         run_id: AgentChatRunId,
-        /// Immutable turn created by the same transaction as the receipt.
         turn_id: String,
         message_id: String,
-        /// Durable local delivery state; this never attests that a provider was launched.
         delivery: AgentChatPromptDelivery,
     },
     Interrupted {
@@ -215,7 +203,6 @@ pub enum AgentChatIntentFrame {
         source_conversation_id: AgentChatConversationId,
         fork_through_message_id: String,
     },
-    /// Durable result of forking a conversation's prior messages into a new one.
     Forked {
         request_id: AgentChatRequestId,
         receipt: Receipt,
@@ -289,7 +276,6 @@ pub enum AgentChatIntentFrame {
     },
 }
 
-/// Why a future agent-chat subscription has stopped producing events.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum AgentChatSubscriptionEnd {

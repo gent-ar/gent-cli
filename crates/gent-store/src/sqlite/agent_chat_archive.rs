@@ -51,6 +51,16 @@ impl AgentChatArchiveLedger for SqliteLedger {
                 .map_err(storage_error)
         })
     }
+
+    fn rename_agent_chat_conversation(
+        &self,
+        receipt_id: &ReceiptId,
+        host_epoch: HostEpoch,
+        conversation_id: &AgentChatConversationId,
+        title: Option<&str>,
+    ) -> Result<Receipt, LedgerError> {
+        super::conversation_artifacts::rename(self, receipt_id, host_epoch, conversation_id, title)
+    }
 }
 
 pub(super) fn is_archived(

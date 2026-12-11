@@ -139,3 +139,32 @@ fn archive_parses_into_one_archive_conversation_frame() {
             if conversation_id.0 == "conversation-1" && receipt_id.0 == "receipt-1"
     ));
 }
+
+#[test]
+fn rename_parses_into_one_rename_frame_and_no_title_clears_it() {
+    let parse = |extra: &[&str]| {
+        let mut argv = vec![
+            "gent",
+            "chat",
+            "rename",
+            "--conversation-id",
+            "conversation-1",
+        ];
+        argv.extend_from_slice(extra);
+        let Some(CommandLine::Chat { action, .. }) = Args::try_parse_from(argv).unwrap().command
+        else {
+            panic!("rename must parse as a chat command");
+        };
+        crate::chat_cli::frame(action).unwrap()
+    };
+    assert!(matches!(
+        parse(&["--title", "Bounds audit"]),
+        gent_protocol::AgentChatIntentFrame::RenameConversation(rename)
+            if rename.conversation_id.0 == "conversation-1"
+                && rename.title.as_deref() == Some("Bounds audit")
+    ));
+    assert!(matches!(
+        parse(&[]),
+        gent_protocol::AgentChatIntentFrame::RenameConversation(rename) if rename.title.is_none()
+    ));
+}

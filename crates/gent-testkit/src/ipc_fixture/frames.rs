@@ -96,7 +96,9 @@ pub(super) fn validate_chat_intents(records: &[FixtureFrame]) -> Result<(), Stri
             AgentChatIntentFrame::WarmProvider(_),
             AgentChatIntentFrame::ProviderWarm(_),
             AgentChatIntentFrame::ArchiveConversation { .. },
-            AgentChatIntentFrame::ConversationArchived { .. }
+            AgentChatIntentFrame::ConversationArchived { .. },
+            AgentChatIntentFrame::RenameConversation(_),
+            AgentChatIntentFrame::ConversationRenamed(_)
         ]
     )
     .then_some(())

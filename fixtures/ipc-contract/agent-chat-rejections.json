@@ -164,6 +164,16 @@
     {
       "frame": {
         "body": {
+          "code": "titleInvalid",
+          "message": "the title is longer than 120 bytes or contains a control character"
+        },
+        "type": "error"
+      },
+      "wireHex": "0000007e7b2274797065223a226572726f72222c22626f6479223a7b22636f6465223a227469746c65496e76616c6964222c226d657373616765223a22746865207469746c65206973206c6f6e676572207468616e20313230206279746573206f7220636f6e7461696e73206120636f6e74726f6c20636861726163746572227d7d"
+    },
+    {
+      "frame": {
+        "body": {
           "code": "unknownCommand",
           "message": "/nope is not a command in this conversation's catalog"
         },

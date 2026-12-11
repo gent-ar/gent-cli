@@ -122,49 +122,11 @@ where
     let Ok(request) = serde_json::from_value::<AgentChatIntentFrame>(raw.clone()) else {
         return Ok(false);
     };
-    if matches!(request, AgentChatIntentFrame::ArchiveConversation { .. })
-        && !capabilities
-            .0
-            .iter()
-            .any(|v| v == gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY)
-    {
-        write_error(
-            stream,
-            "unsupportedCapability",
-            "conversation archive was not negotiated",
-        )
-        .await?;
-        return Ok(true);
-    }
-    if matches!(request, AgentChatIntentFrame::SteerPromptForTurn(_))
-        && !capabilities
-            .0
-            .iter()
-            .any(|v| v == gent_protocol::AGENT_CHAT_STEER_ENQUEUE_CAPABILITY)
-    {
-        write_error(
-            stream,
-            "unsupportedCapability",
-            "atomic steer enqueue was not negotiated",
-        )
-        .await?;
-        return Ok(true);
-    }
-    if matches!(
-        request,
-        AgentChatIntentFrame::SteerQueuedPromptForTurn { .. }
-            | AgentChatIntentFrame::SteerPromptForTurn(_)
-    ) && !capabilities
-        .0
+    if let Some((_, message)) = negotiated_requirements(&request)
         .iter()
-        .any(|v| v == gent_protocol::AGENT_CHAT_STEER_TURN_CAPABILITY)
+        .find(|(required, _)| !capabilities.0.iter().any(|v| v == required))
     {
-        write_error(
-            stream,
-            "unsupportedCapability",
-            "turn-bound steering was not negotiated",
-        )
-        .await?;
+        write_error(stream, "unsupportedCapability", message).await?;
         return Ok(true);
     }
     if matches!(request, AgentChatIntentFrame::ImportTranscript { .. })
@@ -221,6 +183,35 @@ fn supports(capabilities: &CapabilitySet) -> bool {
     })
 }
 
+const TURN_BOUND_STEERING: (&str, &str) = (
+    gent_protocol::AGENT_CHAT_STEER_TURN_CAPABILITY,
+    "turn-bound steering was not negotiated",
+);
+
+fn negotiated_requirements(
+    request: &AgentChatIntentFrame,
+) -> &'static [(&'static str, &'static str)] {
+    match request {
+        AgentChatIntentFrame::ArchiveConversation { .. } => &[(
+            gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY,
+            "conversation archive was not negotiated",
+        )],
+        AgentChatIntentFrame::RenameConversation(_) => &[(
+            gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,
+            "conversation rename was not negotiated",
+        )],
+        AgentChatIntentFrame::SteerPromptForTurn(_) => &[
+            (
+                gent_protocol::AGENT_CHAT_STEER_ENQUEUE_CAPABILITY,
+                "atomic steer enqueue was not negotiated",
+            ),
+            TURN_BOUND_STEERING,
+        ],
+        AgentChatIntentFrame::SteerQueuedPromptForTurn { .. } => &[TURN_BOUND_STEERING],
+        _ => &[],
+    }
+}
+
 fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
     matches!(
         frame,
@@ -232,6 +223,7 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::QueuePromptWithTools { .. }
             | AgentChatIntentFrame::CancelQueuedPrompt { .. }
             | AgentChatIntentFrame::ArchiveConversation { .. }
+            | AgentChatIntentFrame::RenameConversation(_)
             | AgentChatIntentFrame::SteerQueuedPrompt { .. }
             | AgentChatIntentFrame::SteerQueuedPromptForTurn { .. }
             | AgentChatIntentFrame::SteerPromptForTurn(_)
