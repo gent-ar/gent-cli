@@ -413,6 +413,7 @@ fn a_second_session_shares_the_loaded_llama_process_until_the_last_session_stops
     first.mcp_servers = vec![chat_server("conversation-1")];
     let runtime = owner
         .start_with_mcp(
+            Vec::new(),
             "qwen2-5-coder-7b-instruct-q4-k-m",
             first,
             &host_absolute_path("/workspace"),
@@ -426,8 +427,8 @@ fn a_second_session_shares_the_loaded_llama_process_until_the_last_session_stops
     let mut second = request();
     second.mcp_servers = vec![chat_server("conversation-2")];
     let shared = owner
-        .attach_session(
-            &runtime.model(),
+        .start_with_mcp(
+            vec![runtime.model()],
             "qwen2-5-coder-7b-instruct-q4-k-m",
             second,
             &host_absolute_path("/workspace"),
@@ -479,6 +480,7 @@ fn a_rebound_session_writes_only_the_new_conversations_chat_server() {
     first.mcp_servers = vec![chat_server("conversation-1")];
     let runtime = owner
         .start_with_mcp(
+            Vec::new(),
             "qwen2-5-coder-7b-instruct-q4-k-m",
             first,
             &host_absolute_path("/workspace"),
@@ -488,8 +490,8 @@ fn a_rebound_session_writes_only_the_new_conversations_chat_server() {
     let mut second = request();
     second.mcp_servers = vec![chat_server("conversation-2")];
     let _shared = owner
-        .attach_session(
-            &runtime.model(),
+        .start_with_mcp(
+            vec![runtime.model()],
             "qwen2-5-coder-7b-instruct-q4-k-m",
             second,
             &host_absolute_path("/workspace"),
@@ -514,32 +516,204 @@ impl PrivateSettingsStore for Recorder {
     }
 }
 
+fn counter(events: &Arc<Mutex<Vec<String>>>) -> impl Fn(&str) -> usize + '_ {
+    move |name| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| event.as_str() == name || event.starts_with(&format!("{name}:")))
+            .count()
+    }
+}
+
+fn installed_templated(root: &Path) {
+    let provisioner = LocalModelProvisioner::new(root, catalog());
+    let model = provisioner.plan("qwen3-templated").unwrap();
+    provisioner.ensure_storage(&model).unwrap();
+    std::fs::write(&model.primary().destination, b"abcde").unwrap();
+}
+
 #[test]
-fn a_changed_llama_plan_refuses_to_rebind_instead_of_reusing_the_wrong_model() {
+fn a_session_in_another_mode_shares_the_loaded_llama_when_its_launch_plan_is_unchanged() {
     let root = tempfile::tempdir().unwrap();
     let _ = installed(root.path());
     let events = Arc::new(Mutex::new(vec![]));
     let owner = owner(Arc::clone(&events), root.path());
-    let runtime = owner
+    let agent = owner
         .start_with_mcp(
+            Vec::new(),
             "qwen2-5-coder-7b-instruct-q4-k-m",
             request(),
             &host_absolute_path("/workspace"),
             Vec::new(),
         )
         .unwrap();
-    let mut changed = request();
-    changed.llama_server_executable = host_absolute_path("/bin/other-llama-server");
-    assert!(matches!(
-        owner.attach_session(
-            &runtime.model(),
+    let mut ask = request();
+    ask.mode = gent_types::AgentChatMode::Ask;
+    let shared = owner
+        .start_with_mcp(
+            vec![agent.model()],
             "qwen2-5-coder-7b-instruct-q4-k-m",
-            changed,
+            ask,
+            &host_absolute_path("/workspace"),
+            Vec::new(),
+        )
+        .unwrap();
+
+    let count = counter(&events);
+    assert_eq!(count("llama"), 1, "one model load serves both modes");
+    assert_eq!(count("acp"), 2);
+    assert_eq!(shared.port(), agent.port());
+    agent.shutdown().unwrap();
+    shared.shutdown().unwrap();
+    assert_eq!(count("shutdown"), 1);
+}
+
+#[test]
+fn a_changed_llama_plan_stops_the_unmatched_model_before_loading_its_own() {
+    let root = tempfile::tempdir().unwrap();
+    installed_templated(root.path());
+    let events = Arc::new(Mutex::new(vec![]));
+    let owner = owner(Arc::clone(&events), root.path());
+    let previous = owner
+        .start_with_mcp(
+            Vec::new(),
+            "qwen3-templated",
+            request(),
+            &host_absolute_path("/workspace"),
+            Vec::new(),
+        )
+        .unwrap();
+    let loaded = vec![previous.model()];
+    previous.shutdown().unwrap();
+    assert_eq!(counter(&events)("shutdown"), 0);
+    let mut ask = request();
+    ask.mode = gent_types::AgentChatMode::Ask;
+    let replacement = owner
+        .start_with_mcp(
+            loaded,
+            "qwen3-templated",
+            ask,
+            &host_absolute_path("/workspace"),
+            Vec::new(),
+        )
+        .unwrap();
+
+    let recorded = events.lock().unwrap().clone();
+    let launches = recorded
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| *event == "llama")
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    let stopped = recorded.iter().position(|event| event == "shutdown");
+    assert_eq!(launches.len(), 2, "{recorded:?}");
+    assert!(
+        stopped.is_some_and(|stopped| stopped < launches[1]),
+        "the old model is gone before the new one loads: {recorded:?}"
+    );
+    replacement.shutdown().unwrap();
+}
+
+#[derive(Clone)]
+struct RefusesSecondSettings(Arc<Mutex<usize>>);
+impl PrivateSettingsStore for RefusesSecondSettings {
+    fn materialize(&self, path: &Path, _: &str) -> Result<(), String> {
+        let mut written = self.0.lock().unwrap();
+        if path.ends_with("settings.json") {
+            *written += 1;
+            if *written > 1 {
+                return Err("settings unavailable".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_session_that_cannot_join_the_loaded_model_fails_without_loading_another() {
+    let root = tempfile::tempdir().unwrap();
+    let _ = installed(root.path());
+    let events = Arc::new(Mutex::new(vec![]));
+    let owner = ClaurstStandaloneOwner::new(
+        ClaurstLocalReadinessService::new(LocalModelProvisioner::new(root.path(), catalog())),
+        RefusesSecondSettings(Arc::new(Mutex::new(0))),
+        Launcher(Arc::clone(&events)),
+        Ready(Arc::clone(&events)),
+    );
+    let runtime = owner
+        .start_with_mcp(
+            Vec::new(),
+            "qwen2-5-coder-7b-instruct-q4-k-m",
+            request(),
+            &host_absolute_path("/workspace"),
+            Vec::new(),
+        )
+        .unwrap();
+    assert!(matches!(
+        owner.start_with_mcp(
+            vec![runtime.model()],
+            "qwen2-5-coder-7b-instruct-q4-k-m",
+            request(),
             &host_absolute_path("/workspace"),
             Vec::new(),
         ),
-        Err(ClaurstStandaloneStartError::ModelPlanChanged)
+        Err(ClaurstStandaloneStartError::Settings(_))
     ));
+    let count = counter(&events);
+    assert_eq!(count("llama"), 1);
+    assert_eq!(count("shutdown"), 0, "the running session keeps its model");
+    runtime.shutdown().unwrap();
+    assert_eq!(count("shutdown"), 1);
+}
+
+#[test]
+fn a_model_that_never_reports_its_port_is_stopped_before_the_start_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let _ = installed(root.path());
+    let events = Arc::new(Mutex::new(vec![]));
+    let owner = ClaurstStandaloneOwner::new(
+        ClaurstLocalReadinessService::new(LocalModelProvisioner::new(root.path(), catalog())),
+        Store(Arc::clone(&events)),
+        SilentLauncher(Arc::clone(&events)),
+        Ready(Arc::clone(&events)),
+    );
+    assert!(matches!(
+        owner.start(
+            "qwen2-5-coder-7b-instruct-q4-k-m",
+            request(),
+            &host_absolute_path("/workspace"),
+        ),
+        Err(ClaurstStandaloneStartError::ReadinessProbe(_))
+    ));
+    assert_eq!(counter(&events)("shutdown"), 1);
+}
+
+struct Silent(Arc<Mutex<Vec<String>>>);
+impl LocalRuntimeProcess for Silent {
+    fn wait_for_port(&mut self) -> Result<Option<u16>, String> {
+        Err("the local model did not report its listening port".into())
+    }
+    fn exited(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn shutdown(&mut self) -> Result<(), String> {
+        self.0.lock().unwrap().push("shutdown".into());
+        Ok(())
+    }
+}
+
+struct SilentLauncher(Arc<Mutex<Vec<String>>>);
+impl ClaurstStandaloneLauncher for SilentLauncher {
+    type Llama = Silent;
+    type Acp = Acp;
+    fn launch_llama(&self, _: &LocalProcessLaunch) -> Result<Silent, String> {
+        Ok(Silent(Arc::clone(&self.0)))
+    }
+    fn launch_acp(&self, launch: &LocalProcessLaunch) -> Result<Acp, String> {
+        Launcher(Arc::clone(&self.0)).launch_acp(launch)
+    }
 }
 
 #[cfg(unix)]
@@ -575,6 +749,7 @@ fn a_real_conversation_switch_leaves_the_running_llama_process_untouched() {
     };
     let runtime = owner
         .start_with_mcp(
+            Vec::new(),
             "qwen2-5-coder-7b-instruct-q4-k-m",
             request.clone(),
             root.path(),
@@ -587,8 +762,8 @@ fn a_real_conversation_switch_leaves_the_running_llama_process_untouched() {
 
     request.mcp_servers = vec![chat_server("conversation-2")];
     let shared = owner
-        .attach_session(
-            &runtime.model(),
+        .start_with_mcp(
+            vec![runtime.model()],
             "qwen2-5-coder-7b-instruct-q4-k-m",
             request,
             root.path(),
@@ -642,6 +817,7 @@ fn a_templated_model_writes_its_chat_template_before_llama_reads_it() {
     let events = Arc::new(Mutex::new(vec![]));
     let runtime = owner(Arc::clone(&events), root.path())
         .start_with_mcp(
+            Vec::new(),
             "qwen3-templated",
             request(),
             &host_absolute_path("/workspace"),

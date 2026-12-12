@@ -39,14 +39,15 @@ impl StandaloneClaurstRuntimeFactory {
         mcp_servers: Vec<serde_json::Value>,
         busy: &[String],
     ) -> Result<(), String> {
-        let (previous, model) = {
+        let (previous, loaded) = {
             let mut active = self.active.lock().await;
             let mut previous = active.remove(&session.conversation_id);
-            let model = previous
+            let loaded = previous
                 .iter_mut()
                 .chain(active.values_mut())
-                .find_map(|running| shared_model(&session.identity, running));
-            (previous, model)
+                .filter_map(|running| shared_model(&session.identity, running))
+                .collect::<Vec<_>>();
+            (previous, loaded)
         };
         if let Some(previous) = previous {
             self.end_background(&session.conversation_id, gent_types::ToolPhase::Failed)?;
@@ -67,22 +68,7 @@ impl StandaloneClaurstRuntimeFactory {
         );
         let model_id = session.identity.model.model_id.clone();
         let runtime = tokio::task::spawn_blocking(move || {
-            model
-                .and_then(|model| {
-                    owner
-                        .attach_session(
-                            &model,
-                            &model_id,
-                            request.clone(),
-                            &workspace,
-                            mcp_servers.clone(),
-                        )
-                        .ok()
-                })
-                .map_or_else(
-                    || owner.start_with_mcp(&model_id, request, &workspace, mcp_servers),
-                    Ok,
-                )
+            owner.start_with_mcp(loaded, &model_id, request, &workspace, mcp_servers)
         })
         .await
         .map_err(|_| "local Claurst startup worker stopped unexpectedly".to_owned())?

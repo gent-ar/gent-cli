@@ -28,7 +28,7 @@ fn identity_for(
 }
 
 #[test]
-fn a_mode_or_effort_change_relaunches_while_a_tool_source_change_only_rebinds() {
+fn a_mode_effort_or_tool_source_change_offers_the_loaded_model_instead_of_a_second_one() {
     let agent = AgentChatSelection {
         provider: AgentChatProvider::Claurst,
         model: "qwen3-1-7b-q4-k-m".into(),
@@ -45,8 +45,9 @@ fn a_mode_or_effort_change_relaunches_while_a_tool_source_change_only_rebinds() 
     for changed in [
         identity(&ask, &["a".into(), "b".into()]),
         identity(&high, &["a".into(), "b".into()]),
+        identity_for(&ask, "conversation-2", &[]),
     ] {
-        assert_eq!(changed.reuse_from(&running), RuntimeReuse::Relaunch);
+        assert_eq!(changed.reuse_from(&running), RuntimeReuse::ShareModel);
     }
     assert_eq!(
         identity(&agent, &["a".into()]).reuse_from(&running),

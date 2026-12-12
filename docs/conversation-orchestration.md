@@ -153,22 +153,27 @@ llama.cpp, which holds the model in RAM, and the Claurst ACP agent, which is che
 | Claurst ACP | `claurst_home` and `LLAMA_CPP_HOST` — and its `settings.json` roster, which carries `--conversation-id` |
 
 Workspace, permission mode, MCP digest, tool sources and conversation never reach a llama argument.
-So `RuntimeIdentity` (`crates/gentd/src/standalone_claurst_runtime_identity.rs`) is two parts, and
-the reuse decision is three-way:
+Mode only reaches llama.cpp through a model's chat template, so an ask turn and an agent turn on a
+model without one need the same process. The launch plan, not the selection, therefore decides
+whether a model is shared. `RuntimeIdentity`
+(`crates/gentd/src/standalone_claurst_runtime_identity.rs`) decides only what happens to the agent:
 
-- **model identity** (model, effort, mode) differs → retire both processes and relaunch.
-- **session identity** (workspace, permission mode, MCP digest, tool sources, conversation) differs
-  alone → rewrite `settings.json` and start a new ACP agent on the loaded model. llama.cpp keeps
-  running and the model stays resident.
-- everything matches → reuse as is.
+- everything matches → reuse the running agent as is.
+- anything else, without a sandbox binding on either side → start a new ACP agent, offering every
+  loaded model to the owner.
+- a sandbox binding on either side → relaunch both processes.
 
 Each conversation owns its own Claurst ACP agent, keyed by conversation in
 `StandaloneClaurstRuntimeFactory`, and every bridge call is routed by run id to that agent.
-Conversations whose model identity matches share one llama.cpp process: `ClaurstStandaloneModel`
+Conversations whose llama.cpp plan is byte-identical share one process: `ClaurstStandaloneModel`
 is reference-counted, and the last agent to stop shuts the model down.
-`ClaurstStandaloneOwner::attach_session` starts an agent on an existing model's port and refuses
-with `ModelPlanChanged` if the recomputed llama plan is not byte-identical, so a conversation can
-never be handed a model loaded for a different plan. Ordering matters and is pinned by tests: the
+`ClaurstStandaloneOwner::start_with_mcp` is the only start path. It recomputes the plan, starts the
+agent on the loaded model whose launch matches it, and otherwise stops every loaded model it was
+offered that no other conversation still holds before llama.cpp starts again. A conversation that
+still holds a model for another plan keeps it, so two plans can be resident at once. A model that fails to report its port or its health is stopped
+before the start fails, and an agent that cannot join a loaded model fails its turn instead of
+loading a second copy. Launches are serialized, so a second conversation waits for a loading model
+and then shares it. Ordering matters and is pinned by tests: the
 chat template is materialized before llama.cpp starts, because llama.cpp reads
 `--chat-template-file` at launch, while `settings.json` is materialized just before the ACP agent
 that reads it. Gent completes the agent's `initialize` handshake before any other agent is

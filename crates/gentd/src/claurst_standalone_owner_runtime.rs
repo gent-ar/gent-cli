@@ -67,7 +67,13 @@ impl<L: LocalRuntimeProcess, S: ClaurstAcpStdio> ClaurstStandaloneRuntime<L, S> 
 
     pub(crate) fn shutdown(self) -> Result<(), String> {
         drop(self.bridge);
-        match Arc::try_unwrap(self.model.llama) {
+        self.model.release()
+    }
+}
+
+impl<L: LocalRuntimeProcess> ClaurstStandaloneModel<L> {
+    pub(crate) fn release(self) -> Result<(), String> {
+        match Arc::try_unwrap(self.llama) {
             Ok(llama) => llama
                 .into_inner()
                 .map_err(|_| "local llama.cpp lock is unavailable".to_owned())?

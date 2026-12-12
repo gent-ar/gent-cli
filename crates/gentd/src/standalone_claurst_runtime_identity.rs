@@ -80,10 +80,7 @@ impl RuntimeIdentity {
         if self.session.authority.is_some() || running.session.authority.is_some() {
             return RuntimeReuse::Relaunch;
         }
-        if running.model == self.model {
-            return RuntimeReuse::ShareModel;
-        }
-        RuntimeReuse::Relaunch
+        RuntimeReuse::ShareModel
     }
 }
 
@@ -258,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_effort_or_mode_change_relaunches_the_whole_runtime() {
+    fn a_model_effort_or_mode_change_restarts_the_agent_and_leaves_the_model_to_its_launch_plan() {
         let mut other_model = selection();
         other_model.model = "qwen3-4b".into();
         let mut other_effort = selection();
@@ -274,7 +271,7 @@ mod tests {
                     PermissionMode::AskEveryTime
                 )
                 .reuse_from(&running()),
-                RuntimeReuse::Relaunch
+                RuntimeReuse::ShareModel
             );
         }
     }

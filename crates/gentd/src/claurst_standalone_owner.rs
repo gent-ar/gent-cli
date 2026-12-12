@@ -67,8 +67,6 @@ pub(crate) enum ClaurstStandaloneStartError {
     ReadinessProbe(String),
     #[error("could not start Claurst ACP: {0}")]
     Acp(String),
-    #[error("the local llama.cpp plan changed, so its model must be reloaded")]
-    ModelPlanChanged,
     #[error("selected permission mode requires verified OS containment for this Claurst run")]
     SandboxRequired,
 }
@@ -107,36 +105,7 @@ where
         request: ClaurstLocalRuntimeRequest,
         workspace: &Path,
     ) -> Result<ClaurstStandaloneRuntime<L::Llama, L::Acp>, ClaurstStandaloneStartError> {
-        self.start_with_mcp(model_id, request, workspace, Vec::new())
-    }
-
-    pub(crate) fn attach_session(
-        &self,
-        model: &ClaurstStandaloneModel<L::Llama>,
-        model_id: &str,
-        request: ClaurstLocalRuntimeRequest,
-        workspace: &Path,
-        mcp_servers: Vec<serde_json::Value>,
-    ) -> Result<ClaurstStandaloneRuntime<L::Llama, L::Acp>, ClaurstStandaloneStartError> {
-        let mode = request.permission_mode;
-        let mut plan = self.ready_plan(model_id, request, workspace)?;
-        if plan.llama_server != model.llama_launch {
-            return Err(ClaurstStandaloneStartError::ModelPlanChanged);
-        }
-        if let Some(port) = model.port {
-            set_server_port(&mut plan, port);
-        }
-        Ok(ClaurstStandaloneRuntime {
-            model: model.clone(),
-            bridge: Arc::new(
-                ClaurstAcpBridge::new(
-                    workspace.to_path_buf(),
-                    self.materialize_and_launch_acp(&plan, workspace, mode)?,
-                    mcp_servers,
-                )
-                .with_history_input_bytes(plan.history_input_bytes),
-            ),
-        })
+        self.start_with_mcp(Vec::new(), model_id, request, workspace, Vec::new())
     }
 
     fn ready_plan(
@@ -208,6 +177,7 @@ where
 
     pub(crate) fn start_with_mcp(
         &self,
+        loaded: Vec<ClaurstStandaloneModel<L::Llama>>,
         model_id: &str,
         request: ClaurstLocalRuntimeRequest,
         workspace: &Path,
@@ -215,42 +185,71 @@ where
     ) -> Result<ClaurstStandaloneRuntime<L::Llama, L::Acp>, ClaurstStandaloneStartError> {
         let mode = request.permission_mode;
         let mut plan = self.ready_plan(model_id, request, workspace)?;
-        self.materialize_chat_template(&plan)?;
+        let (mut matching, unmatched): (Vec<_>, Vec<_>) = loaded
+            .into_iter()
+            .partition(|model| model.llama_launch == plan.llama_server);
+        let chosen = matching.pop();
+        for model in unmatched.into_iter().chain(matching) {
+            model
+                .release()
+                .map_err(ClaurstStandaloneStartError::Llama)?;
+        }
+        let model = match chosen {
+            Some(model) => {
+                if let Some(port) = model.port {
+                    set_server_port(&mut plan, port);
+                }
+                model
+            }
+            None => self.load_model(&mut plan)?,
+        };
+        let acp = match self.materialize_and_launch_acp(&plan, workspace, mode) {
+            Ok(acp) => acp,
+            Err(error) => {
+                let _ = model.release();
+                return Err(error);
+            }
+        };
+        Ok(ClaurstStandaloneRuntime {
+            model,
+            bridge: Arc::new(
+                ClaurstAcpBridge::new(workspace.to_path_buf(), acp, mcp_servers)
+                    .with_history_input_bytes(plan.history_input_bytes),
+            ),
+        })
+    }
+
+    fn load_model(
+        &self,
+        plan: &mut crate::claurst_local_runtime::ClaurstLocalRuntimePlan,
+    ) -> Result<ClaurstStandaloneModel<L::Llama>, ClaurstStandaloneStartError> {
+        self.materialize_chat_template(plan)?;
         let mut llama = self
             .launcher
-            .launch_model(&plan)
+            .launch_model(plan)
             .map_err(ClaurstStandaloneStartError::Llama)?;
-        let port = llama
-            .wait_for_port()
-            .map_err(ClaurstStandaloneStartError::ReadinessProbe)?;
+        let port = match llama.wait_for_port() {
+            Ok(port) => port,
+            Err(error) => {
+                let _ = llama.shutdown();
+                return Err(ClaurstStandaloneStartError::ReadinessProbe(error));
+            }
+        };
         if let Some(port) = port {
-            set_server_port(&mut plan, port);
+            set_server_port(plan, port);
         }
         if let Err(error) = self.probe.wait_ready(&plan.server_url, &mut llama) {
             let _ = llama.shutdown();
             return Err(ClaurstStandaloneStartError::ReadinessProbe(error));
         }
-        let acp = match self.materialize_and_launch_acp(&plan, workspace, mode) {
-            Ok(acp) => acp,
-            Err(error) => {
-                let _ = llama.shutdown();
-                return Err(error);
-            }
-        };
-        Ok(ClaurstStandaloneRuntime {
-            model: ClaurstStandaloneModel {
-                summarizer: Arc::new(
-                    LlamaContextSummarizer::new(plan.summary_endpoint.clone())
-                        .with_contained_model(llama.contained_model()),
-                ),
-                llama: Arc::new(Mutex::new(llama)),
-                port,
-                llama_launch: plan.llama_server.clone(),
-            },
-            bridge: Arc::new(
-                ClaurstAcpBridge::new(workspace.to_path_buf(), acp, mcp_servers)
-                    .with_history_input_bytes(plan.history_input_bytes),
+        Ok(ClaurstStandaloneModel {
+            summarizer: Arc::new(
+                LlamaContextSummarizer::new(plan.summary_endpoint.clone())
+                    .with_contained_model(llama.contained_model()),
             ),
+            llama: Arc::new(Mutex::new(llama)),
+            port,
+            llama_launch: plan.llama_server.clone(),
         })
     }
 }
