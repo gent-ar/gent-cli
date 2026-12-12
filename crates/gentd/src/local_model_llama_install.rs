@@ -121,13 +121,20 @@ impl Extraction {
     }
 
     fn resolve_links(&mut self) -> Result<(), RuntimeInstallError> {
-        for (link, target) in std::mem::take(&mut self.links) {
-            if !self.names.contains(&target) {
-                return Err(RuntimeInstallError::UnsafeMember(link));
+        let mut pending = std::mem::take(&mut self.links);
+        while let Some((unresolved, _)) = pending.first().cloned() {
+            let (ready, waiting): (Vec<_>, Vec<_>) = pending
+                .into_iter()
+                .partition(|(_, target)| self.names.contains(target));
+            if ready.is_empty() {
+                return Err(RuntimeInstallError::UnsafeMember(unresolved));
             }
-            let base = self.claim(&link)?;
-            let source = File::open(self.directory.join(&target)).map_err(io_error)?;
-            self.store(&base, source)?;
+            for (link, target) in ready {
+                let base = self.claim(&link)?;
+                let source = File::open(self.directory.join(&target)).map_err(io_error)?;
+                self.store(&base, source)?;
+            }
+            pending = waiting;
         }
         Ok(())
     }

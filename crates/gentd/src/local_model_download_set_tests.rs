@@ -58,12 +58,13 @@ fn shard(name: &str) -> String {
 }
 
 fn server_archive() -> Vec<u8> {
+    archive_with(&format!("bin/{}", llama_server_name()))
+}
+
+fn archive_with(member: &str) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     writer
-        .start_file(
-            format!("bin/{}", llama_server_name()),
-            zip::write::SimpleFileOptions::default(),
-        )
+        .start_file(member, zip::write::SimpleFileOptions::default())
         .unwrap();
     writer.write_all(b"llama-server").unwrap();
     writer.finish().unwrap().into_inner()
@@ -74,7 +75,10 @@ fn sha(bytes: &[u8]) -> String {
 }
 
 fn fixture() -> (tempfile::TempDir, LocalModelProvisioner, Arc<Served>) {
-    let archive = server_archive();
+    fixture_with(server_archive())
+}
+
+fn fixture_with(archive: Vec<u8>) -> (tempfile::TempDir, LocalModelProvisioner, Arc<Served>) {
     let shards = [
         ("m-00001-of-00002.gguf", b"first".to_vec()),
         ("m-00002-of-00002.gguf", b"second!".to_vec()),
@@ -142,4 +146,18 @@ async fn a_split_model_downloads_every_shard_and_installs_the_llama_build_it_nee
 
     download_model(&plan, &served, |_| {}).await.unwrap();
     assert_eq!(served.requested.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_runtime_install_leaves_no_downloaded_archive_for_the_retry() {
+    let (_directory, provisioner, served) = fixture_with(archive_with("bin/not-the-server"));
+    let plan = provisioner.plan("split").unwrap();
+    provisioner.ensure_storage(&plan).unwrap();
+    assert!(matches!(
+        download_model(&plan, &served, |_| {}).await,
+        Err(ModelDownloadError::Runtime(_))
+    ));
+    let runtime = plan.runtime.as_ref().unwrap();
+    assert!(!runtime.archives[0].destination.parent().unwrap().exists());
+    assert!(!runtime.directory.exists());
 }

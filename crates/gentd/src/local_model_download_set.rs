@@ -39,13 +39,14 @@ pub(crate) async fn download_model(
             .collect::<Vec<_>>();
         let directory = runtime.directory.clone();
         let installing = archives.clone();
-        tokio::task::spawn_blocking(move || install::install(&installing, &directory))
-            .await
-            .map_err(|error| ModelDownloadError::Runtime(error.to_string()))?
-            .map_err(|error| ModelDownloadError::Runtime(error.to_string()))?;
+        let installed =
+            tokio::task::spawn_blocking(move || install::install(&installing, &directory)).await;
         if let Some(downloads) = archives.first().and_then(|archive| archive.parent()) {
             let _ = fs::remove_dir_all(downloads);
         }
+        installed
+            .map_err(|error| ModelDownloadError::Runtime(error.to_string()))?
+            .map_err(|error| ModelDownloadError::Runtime(error.to_string()))?;
     }
     let primary = plan.primary().destination.clone();
     report(ModelDownloadProgress::Complete {
