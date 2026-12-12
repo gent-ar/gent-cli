@@ -18,7 +18,7 @@ A failed sandbox admission fails the turn with a notice whose `failureCode` is `
 | Autonomous | Reads, edits, commands and network tools are automatic | Host | Contained, evidence required |
 | Bypass | No category-level permission prompts | Host | Contained, evidence required |
 
-In every mode, `permission_category::runs_unattended` allows two kinds of request without asking: a tool in the `provider` category (every tool that is not a read, edit, command or network tool: MCP tools, `Monitor`, `StructuredOutput`, unknown names), and any request a sub-agent makes (`childId` set), whatever its category. Both stay inside the run's containment: in a Sandboxed Autonomous or Bypass run they need sandbox evidence like everything else. A mode's refusal still applies (Plan refuses a sub-agent's edit too), and questions (`AskUserQuestion`, `ask_user`), Codex human approvals and `OpenURL` always reach the user. Tools named on Gentd's internal servers (`gent-chat`, `gent-goal`) are excluded: they run unattended only with owned-injection provenance (`internal_mcp_trust::permits`), which also honors the conversation's disallowed tools. The pure `gent-core` evaluator receives a non-serializable `SandboxEnforcement` value from the daemon process edge. For a Sandboxed conversation that is not `Enforced`, Autonomous and Bypass return `SandboxRequired` before exact or category approvals are considered.
+In every mode, `permission_category::runs_unattended` allows two kinds of request without asking: a provider tool (`provider` category: `Monitor`, `StructuredOutput`, unknown non-MCP names, and tools on Gent's bundled MCP servers `gent-automations`, `gent-browser`, `gent-canvas` and `gent-forge`), and any request a sub-agent makes (`childId` set), whatever its category. A third-party MCP tool (`mcp__<server>__…` on any other server) called by the main agent follows the permission mode: it prompts unless an approval or Bypass allows it. Both stay inside the run's containment: in a Sandboxed Autonomous or Bypass run they need sandbox evidence like everything else. A mode's refusal still applies, to a sub-agent too: Plan refuses edits, and Claurst refuses a read outside the workspace except in Bypass, and an edit outside the workspace asks in Ask every time, is refused in Auto-accept edits and Autonomous and is allowed only in Bypass. Questions (`AskUserQuestion`, `ask_user`), Codex human approvals and `OpenURL` always reach the user. Tools named on Gentd's internal servers (`gent-chat`, `gent-goal`) are excluded: they run unattended only with owned-injection provenance (`internal_mcp_trust::permits`), which also honors the conversation's disallowed tools. The pure `gent-core` evaluator receives a non-serializable `SandboxEnforcement` value from the daemon process edge. For a Sandboxed conversation that is not `Enforced`, Autonomous and Bypass return `SandboxRequired` before exact or category approvals are considered.
 No client, protocol frame, SQLite record or provider output can assert that a sandbox exists; a workspace policy read without its conversation resolves as Sandboxed.
 
 ## Required containment contract
@@ -122,7 +122,7 @@ native macOS/Linux tests or physical Android acceptance.
 
 Ask and Auto-accept edits remain ordinary host modes without a Gent OS
 containment requirement. Autonomous automatically permits reads, edits,
-commands and network tools; provider tools and sub-agent requests are automatic in every mode. Bypass permits all
+commands and network tools; provider tools other than third-party MCP tools, and sub-agent requests, are automatic in every mode. Bypass permits all
 categories only after the same required containment gate. Plan's no-edit rule is
 a separate per-chat restriction, not an OS-sandbox attestation. Windows
 component/transport passes do not deliver broad-mode availability on any
@@ -133,7 +133,7 @@ In Plan, Gent refuses every file change with the typed `PlanModeEdit` reason;
 commands, reads, web and sub-agents follow the permission mode as in Agent
 (Claude keeps writing its own plan file without a callback). In Ask, a file change or command is evaluated as
 if the permission mode were Ask every time: the user's explicit approvals (exact tool, category, command
-pattern) allow it, otherwise the user answers a permission request; reads follow the permission mode, and a sub-agent's change or command is allowed. Codex runs Ask in its
+pattern) allow it, otherwise the user answers a permission request; reads follow the permission mode, and a sub-agent's change inside the workspace or command is allowed. Codex runs Ask in its
 read-only sandbox with on-request approval, so a change reaches Gent as an
 escalation request. Claurst offers its change tools in Ask for the same reason.
 

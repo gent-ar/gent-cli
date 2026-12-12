@@ -632,7 +632,6 @@ fn provider_tools_run_without_asking_in_every_mode_inside_its_containment() {
     for tool in [
         "mcp__gent-browser__browser",
         "mcp__gent_canvas__create",
-        "mcp__github__create_issue",
         "monitor",
         "StructuredOutput",
     ] {
@@ -688,6 +687,27 @@ fn provider_tools_run_without_asking_in_every_mode_inside_its_containment() {
             }
         }
     }
+    let third_party = request(
+        "mcp__github__delete_repo",
+        PermissionCategory::Provider,
+        json!({}),
+    );
+    for mode in [
+        PermissionMode::AskEveryTime,
+        PermissionMode::AutoAcceptEdits,
+        PermissionMode::Autonomous,
+    ] {
+        assert_eq!(
+            decide(
+                AgentChatMode::Agent,
+                &policy(mode).for_conversation(Containment::Unsandboxed),
+                &third_party,
+                &project
+            ),
+            ASK,
+            "{mode:?}"
+        );
+    }
 }
 
 #[test]
@@ -730,7 +750,8 @@ fn a_subagent_request_never_waits_for_the_user_but_still_meets_every_refusal() {
             PLAN_EDIT
         );
         let expected = match mode {
-            PermissionMode::AskEveryTime | PermissionMode::Bypass => ALLOW,
+            PermissionMode::AskEveryTime => ASK,
+            PermissionMode::Bypass => ALLOW,
             PermissionMode::AutoAcceptEdits | PermissionMode::Autonomous => {
                 ClaurstPermissionDecision::Deny(None)
             }

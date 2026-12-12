@@ -39,16 +39,31 @@ pub(crate) fn stays_in_session(tool_name: &str) -> bool {
     SESSION_INTERNAL_TOOLS.contains(&tool_name)
 }
 
+const BUNDLED_MCP_SERVERS: [&str; 4] = [
+    "gent-automations",
+    "gent-browser",
+    "gent-canvas",
+    "gent-forge",
+];
+
 pub(crate) fn runs_unattended(request: &PermissionRequest) -> bool {
-    (request.child_id.is_some() || request.category == PermissionCategory::Provider)
-        && !names_internal_server(&request.tool_name)
+    let server = mcp_server(&request.tool_name);
+    if server.is_some_and(gent_types::internal_tools::reserved_server) {
+        return false;
+    }
+    request.child_id.is_some()
+        || (request.category == PermissionCategory::Provider
+            && server.is_none_or(bundled_mcp_server))
 }
 
-fn names_internal_server(tool_name: &str) -> bool {
+fn mcp_server(tool_name: &str) -> Option<&str> {
     tool_name
         .strip_prefix("mcp__")
-        .and_then(|rest| rest.split("__").next())
-        .is_some_and(gent_types::internal_tools::reserved_server)
+        .map(|rest| rest.split("__").next().unwrap_or(rest))
+}
+
+fn bundled_mcp_server(server: &str) -> bool {
+    BUNDLED_MCP_SERVERS.contains(&server.replace('_', "-").as_str())
 }
 
 pub(crate) fn for_tool(tool_name: &str) -> PermissionCategory {
@@ -115,16 +130,17 @@ mod tests {
     }
 
     #[test]
-    fn provider_tools_and_every_subagent_request_run_unattended() {
+    fn provider_tools_gents_bundled_mcp_tools_and_every_subagent_request_run_unattended() {
         for tool in [
             "StructuredOutput",
             "UnknownTool",
             "Monitor",
+            "gent:lookup",
             "mcp__gent-browser__browser",
             "mcp__gent_canvas__create",
-            "mcp__github__create_issue",
-            "mcp__external",
-            "gent:lookup",
+            "mcp__gent-forge__run",
+            "mcp__gent_automations__schedule",
+            "mcp__gent-browser",
         ] {
             assert_eq!(for_tool(tool), PermissionCategory::Provider, "{tool}");
             assert!(asked(tool, for_tool(tool), None), "{tool}");
@@ -137,6 +153,21 @@ mod tests {
         ] {
             assert!(!asked(tool, category, None), "{tool}");
             assert!(asked(tool, category, Some("agent-1")), "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_third_party_mcp_tool_asks_from_the_main_agent_and_runs_from_a_subagent() {
+        for tool in [
+            "mcp__github__delete_repo",
+            "mcp__external",
+            "mcp__gent-browser-extra__browser",
+            "mcp__other__gent-browser",
+            "mcp__gent-chat-extra__tool",
+        ] {
+            assert_eq!(for_tool(tool), PermissionCategory::Provider, "{tool}");
+            assert!(!asked(tool, for_tool(tool), None), "{tool}");
+            assert!(asked(tool, for_tool(tool), Some("agent-1")), "{tool}");
         }
     }
 
@@ -154,11 +185,6 @@ mod tests {
                 assert!(!asked(tool, PermissionCategory::Provider, child), "{tool}");
             }
         }
-        assert!(asked(
-            "mcp__gent-chat-extra__tool",
-            PermissionCategory::Provider,
-            None
-        ));
     }
 
     #[test]

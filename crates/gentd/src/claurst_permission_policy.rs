@@ -81,13 +81,13 @@ pub(crate) fn decide_with_enforcement(
         return ClaurstPermissionDecision::Deny(None);
     }
     if request.category == PermissionCategory::Edit && !edits_stay_in(workspace, input) {
-        match policy.mode {
-            PermissionMode::AskEveryTime => {}
-            PermissionMode::Bypass => return ClaurstPermissionDecision::Allow,
+        return match policy.mode {
+            PermissionMode::AskEveryTime => ClaurstPermissionDecision::Ask,
+            PermissionMode::Bypass => ClaurstPermissionDecision::Allow,
             PermissionMode::AutoAcceptEdits | PermissionMode::Autonomous => {
-                return ClaurstPermissionDecision::Deny(None);
+                ClaurstPermissionDecision::Deny(None)
             }
-        }
+        };
     }
     match crate::permission_preflight::evaluate(policy, request) {
         PermissionPreflight::Allow => ClaurstPermissionDecision::Allow,
