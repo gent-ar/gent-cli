@@ -21,6 +21,7 @@ async fn local_models_report_size_and_install_state_with_the_small_model_as_defa
             install: LocalModelInstallState::NotInstalled,
             removable: false,
             file_name: None,
+            fit: small.local.as_ref().unwrap().fit.clone(),
         })
     );
     assert!(listing.models[1..].iter().all(|model| !model.is_default));

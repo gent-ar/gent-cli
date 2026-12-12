@@ -112,6 +112,7 @@ impl LocalModelRecord {
         }
     }
 
+    #[cfg(any(windows, test))]
     pub(crate) fn primary_file_bytes(&self) -> u64 {
         self.curated()
             .and_then(<[CuratedFile]>::first)
