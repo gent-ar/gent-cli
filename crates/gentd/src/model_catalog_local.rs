@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gent_protocol::{
-    DEFAULT_LOCAL_MODEL_ID,
+    DEFAULT_LOCAL_MODEL_ID, LocalModelInstallState,
     model_catalog::{CatalogModel, LocalModelAvailability, ProviderAvailability},
 };
 use gent_types::{AgentChatEffort, AgentChatProvider};
@@ -50,7 +50,7 @@ impl ModelCatalogSource for LocalModelSource {
                 let install = self
                     .models
                     .install_state(&record.id)
-                    .map_err(|error| error.to_string())?;
+                    .unwrap_or(LocalModelInstallState::NotInstalled);
                 let fit = host.fit(
                     record.memory,
                     self.models.provisioner.download_bytes(&record),
@@ -62,7 +62,7 @@ impl ModelCatalogSource for LocalModelSource {
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned()),
                 };
-                Ok(CatalogModel {
+                CatalogModel {
                     is_default: record.id == DEFAULT_LOCAL_MODEL_ID,
                     id: record.id,
                     label: record.label,
@@ -76,12 +76,16 @@ impl ModelCatalogSource for LocalModelSource {
                         file_name,
                         fit,
                     }),
-                })
+                }
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect();
         Ok(ProviderListing {
             availability: ProviderAvailability::Ready,
             models,
         })
     }
 }
+
+#[cfg(test)]
+#[path = "model_catalog_local_tests.rs"]
+mod tests;

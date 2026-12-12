@@ -123,3 +123,23 @@ fn rejects_symlinked_model_files() {
     std::os::unix::fs::symlink(outside.path(), &plan.primary().destination).unwrap();
     assert!(provisioner.state(&plan.model_id).is_err());
 }
+
+#[test]
+fn a_catalog_update_after_a_download_was_planned_is_reported_as_a_catalog_change() {
+    let (_directory, provisioner) = small_provisioner();
+    let plan = provisioner.plan("model").unwrap();
+    let updated = LocalModelCatalog::from_json(
+        r#"{"models":[{"id":"model","label":"Model","provider_model_id":"model","files":[{"huggingface_url":"https://huggingface.co/gent/model/resolve/0123456789abcdef0123456789abcdef01234567/model.gguf","local_filename":"model.gguf","size_bytes":6,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"context_tokens":8192,"min_memory_bytes":4096,"recommended_memory_bytes":4096,"agent_profile":"full"}]}"#,
+    )
+    .unwrap();
+    provisioner.replace_catalogue(updated);
+    let error = provisioner.ensure_storage(&plan).unwrap_err();
+    assert_eq!(
+        error,
+        LocalModelProvisioningError::CatalogChanged("model".into())
+    );
+    assert_eq!(
+        crate::local_model_events::failure_for(&error.to_string()),
+        gent_protocol::LocalModelDownloadFailure::Cancelled
+    );
+}

@@ -47,6 +47,8 @@ fn publish(
 pub(crate) fn failure_for(message: &str) -> LocalModelDownloadFailure {
     if message.contains("download stalled") {
         LocalModelDownloadFailure::Stalled
+    } else if message.contains("changed in the catalog") {
+        LocalModelDownloadFailure::Cancelled
     } else if message.contains("not in Gent's curated catalog")
         || message.contains("unknown curated")
     {

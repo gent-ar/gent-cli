@@ -1,6 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use super::{LocalModelProvisioningError, single_normal_component};
+use super::LocalModelProvisioningError;
 use crate::local_model_catalog::{
     LocalModelRecord,
     llama_runtime::{LlamaRuntimeRelease, install::sibling},
@@ -124,4 +124,11 @@ fn planned(
         destination: directory.join(name),
         partial_destination: directory.join(format!("{name}.part")),
     })
+}
+
+fn single_normal_component(value: &str) -> bool {
+    matches!(
+        Path::new(value).components().collect::<Vec<_>>().as_slice(),
+        [Component::Normal(_)]
+    )
 }

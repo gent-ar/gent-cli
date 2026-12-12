@@ -3,7 +3,7 @@ use crate::{
     local_model_integrity::matches_verified_sha256,
 };
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 #[path = "local_model_gguf.rs"]
@@ -44,6 +44,8 @@ pub(crate) enum LocalModelProvisioningError {
     UnknownModel(String),
     #[error("curated local model `{0}` has an unsafe storage path")]
     UnsafeStoragePath(String),
+    #[error("local model `{0}` changed in the catalog after its download was planned")]
+    CatalogChanged(String),
     #[error("local model file `{0}` is not a regular file")]
     NotRegularFile(PathBuf),
     #[error("local model file `{path}` is {actual_bytes} bytes but expected {expected_bytes}")]
@@ -98,7 +100,7 @@ impl LocalModelProvisioner {
         plan: &LocalModelDownloadPlan,
     ) -> Result<(), LocalModelProvisioningError> {
         if self.plan(&plan.model_id)? != *plan {
-            return Err(LocalModelProvisioningError::UnsafeStoragePath(
+            return Err(LocalModelProvisioningError::CatalogChanged(
                 plan.model_id.clone(),
             ));
         }
@@ -270,13 +272,6 @@ fn file_state(file: &PlannedFile) -> Result<FileState, LocalModelProvisioningErr
         }),
         None => Ok(FileState::Absent),
     }
-}
-
-fn single_normal_component(value: &str) -> bool {
-    matches!(
-        Path::new(value).components().collect::<Vec<_>>().as_slice(),
-        [Component::Normal(_)]
-    )
 }
 
 fn regular_file_size(path: &Path) -> Result<Option<u64>, LocalModelProvisioningError> {
