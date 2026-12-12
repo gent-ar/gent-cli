@@ -93,6 +93,37 @@ pub(crate) fn fence_open_predecessor(data_dir: &Path) -> Result<(), Box<dyn std:
 ///
 /// # Errors
 /// Returns an error when required local storage cannot open.
+pub(super) fn require_declared_authorities(
+    capability_profile: &RuntimeCapabilityProfile,
+    [
+        provider_readiness,
+        prompt_provider_provision,
+        provider_auth,
+        local_models,
+        agent_chat_permissions,
+    ]: [bool; 5],
+) -> Result<(), &'static str> {
+    if capability_profile.provider_readiness_enabled() && !provider_readiness {
+        return Err("provider readiness requires an explicit private authority composition");
+    }
+    if !capability_profile.provider_readiness_enabled() && provider_readiness {
+        return Err("provider readiness authority requires its typed capability profile");
+    }
+    if capability_profile.prompt_provider_provision_enabled() != prompt_provider_provision {
+        return Err("prompt provider provision requires an explicit typed authority composition");
+    }
+    if capability_profile.provider_auth_enabled() != provider_auth {
+        return Err("provider authentication requires an explicit standalone authority");
+    }
+    if capability_profile.local_models_enabled() != local_models {
+        return Err("local models require an explicit curated catalogue composition");
+    }
+    if capability_profile.agent_chat_permissions_enabled() != agent_chat_permissions {
+        return Err("agent-chat permissions require an explicit async receipt authority");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub(crate) fn build_runtime(
     data_dir: &Path,

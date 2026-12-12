@@ -175,36 +175,16 @@ impl RuntimeFacade {
             capability_profile,
             compatibility,
         } = state;
-        if capability_profile.provider_readiness_enabled() && provider_readiness.is_none() {
-            return Err(
-                "provider readiness requires an explicit private authority composition".into(),
-            );
-        }
-        if !capability_profile.provider_readiness_enabled() && provider_readiness.is_some() {
-            return Err(
-                "provider readiness authority requires its typed capability profile".into(),
-            );
-        }
-        if capability_profile.prompt_provider_provision_enabled()
-            != prompt_provider_provision.is_some()
-        {
-            return Err(
-                "prompt provider provision requires an explicit typed authority composition".into(),
-            );
-        }
-        if capability_profile.provider_auth_enabled() != provider_auth.is_some() {
-            return Err("provider authentication requires an explicit standalone authority".into());
-        }
-        if capability_profile.local_models_enabled() != local_models.is_some() {
-            return Err("local models require an explicit curated catalogue composition".into());
-        }
-        if capability_profile.agent_chat_permissions_enabled()
-            != agent_chat_permission_port.is_some()
-        {
-            return Err(
-                "agent-chat permissions require an explicit async receipt authority".into(),
-            );
-        }
+        composition::require_declared_authorities(
+            &capability_profile,
+            [
+                provider_readiness.is_some(),
+                prompt_provider_provision.is_some(),
+                provider_auth.is_some(),
+                local_models.is_some(),
+                agent_chat_permission_port.is_some(),
+            ],
+        )?;
         let agent_chat_enabled = capability_profile.agent_chat_enabled();
         let reviewed_plan_enabled = capability_profile.reviewed_plans_enabled();
         let maintenance_enabled = capability_profile.runtime_maintenance_enabled();

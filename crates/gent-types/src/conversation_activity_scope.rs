@@ -1,4 +1,24 @@
-use super::{ConversationActivityFact, ConversationActivityScope};
+use serde::{Deserialize, Serialize};
+
+use super::ConversationActivityFact;
+use crate::HostEpoch;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationActivityScope {
+    pub conversation_id: String,
+    pub run_id: String,
+    pub turn_id: String,
+    pub host_epoch: HostEpoch,
+    pub cursor: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationActivityPage {
+    pub facts: Vec<ConversationActivityFact>,
+    pub next_after_cursor: Option<u64>,
+}
 
 impl ConversationActivityFact {
     #[must_use]

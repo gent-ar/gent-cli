@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentChatSelection, AgentChatSideQuestionFailureCode, AgentChatSideQuestionStatus,
-    ConversationMessageDelivery, ConversationWaitTarget, DurableTurnPhase, GoalRecord, HostEpoch,
+    ConversationMessageDelivery, ConversationWaitTarget, DurableTurnPhase, GoalRecord,
     PlanArtifact, PromptHoldReason, RootActivity, TokenUsage, ToolActivity, TurnPhase, WorkPhase,
 };
 
@@ -10,22 +10,13 @@ pub const CONVERSATION_ACTIVITY_SCHEMA_VERSION: u16 = 1;
 
 #[path = "conversation_activity_scope.rs"]
 mod scope;
+pub use scope::{ConversationActivityPage, ConversationActivityScope};
 #[path = "conversation_activity_turn.rs"]
 mod turn;
 pub use turn::{
     ActivityWorkKind, ContextClearCommand, ModelDownloadPhase, TurnTerminalCause,
     WorkspaceFileChange,
 };
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationActivityScope {
-    pub conversation_id: String,
-    pub run_id: String,
-    pub turn_id: String,
-    pub host_epoch: HostEpoch,
-    pub cursor: u64,
-}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -299,13 +290,6 @@ pub enum ConversationActivityFact {
         command_id: String,
         text: String,
     },
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationActivityPage {
-    pub facts: Vec<ConversationActivityFact>,
-    pub next_after_cursor: Option<u64>,
 }
 
 #[cfg(test)]
