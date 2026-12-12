@@ -11,9 +11,7 @@ use gent_protocol::{
     ProviderReadinessFrame, PublicRunInterruptRequest, PublicRunResponse, PublicRunResumeRequest,
     PublicRunStartRequest, ReviewedPlanFrame, WorkspaceDocumentsFrame, WorkspaceGitFrame,
 };
-use gent_runtime::{
-    ConversationActivityRead, TurnFollowRead, TurnFollowRequest, TurnFollowService,
-};
+use gent_runtime::{ConversationActivityRead, TurnFollowRead, TurnFollowRequest};
 use gent_types::{
     CapabilitySet, Command, ConversationContentCursor, ConversationContentPage,
     ConversationListItem, ConversationStatus, ConversationTimeline, DecisionCommand,
@@ -102,6 +100,9 @@ impl RuntimeApi for RuntimeFacade {
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
         chat_reads::follow(self, conversation_id, after_cursor, bounded)
     }
+    fn agent_chat_summary_changes(&self, after: u64) -> Result<crate::api::SummaryChanges, String> {
+        chat_reads::summary_changes(self, after)
+    }
     fn automations(&self, frame: AutomationFrame) -> Result<AutomationFrame, String> {
         self.exchange_automation(frame)
     }
@@ -128,10 +129,7 @@ impl RuntimeApi for RuntimeFacade {
         self.confirm_prompt_provider_provision(frame, progress)
     }
     fn agent_chat_turn_follow(&self, request: TurnFollowRequest) -> Result<TurnFollowRead, String> {
-        let source = self.turn_follow_source.as_ref().ok_or_else(|| {
-            "agent-chat turn follow is unavailable while gentd is observer-disabled".to_owned()
-        })?;
-        TurnFollowService::read(source, &request).map_err(display)
+        chat_reads::turn_follow(self, &request)
     }
     fn conversation_activity(
         &self,

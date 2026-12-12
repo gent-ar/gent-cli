@@ -37,10 +37,24 @@ fn summary_with_mcp(
     facade: &RuntimeFacade,
     mut summary: gent_types::AgentChatConversationSummary,
 ) -> gent_types::AgentChatConversationSummary {
-    summary.mcp_server_count = facade.mcp_server_count;
-    summary
+    let rules = facade
+        .coordinator
+        .current_conversation_config(&summary.conversation_id)
+        .ok()
+        .flatten()
+        .map(|config| config.disallowed_tools)
+        .unwrap_or_default();
+    summary.mcp_server_names = facade
         .mcp_server_names
-        .clone_from(&facade.mcp_server_names);
+        .iter()
+        .filter(|name| !crate::conversation_scoped_mcp::server_is_disallowed(name, &rules))
+        .cloned()
+        .collect();
+    summary.mcp_server_count = summary
+        .mcp_server_names
+        .len()
+        .try_into()
+        .unwrap_or(u16::MAX);
     summary
 }
 
@@ -168,6 +182,11 @@ fn projection_reads(
         .as_ref()
         .ok_or_else(|| "agent-chat projection is observer-disabled".to_owned())
 }
+
+pub(super) use summaries::{summary_changes, turn_follow};
+
+#[path = "runtime_facade_summary_changes.rs"]
+mod summaries;
 
 #[path = "runtime_facade_projection_decode.rs"]
 mod decode;

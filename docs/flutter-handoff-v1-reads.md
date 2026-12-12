@@ -77,6 +77,14 @@ skip the merged ones. A lifecycle event never carries more than 64 KiB of provid
 `queued` and a stored send reads `awaitingReadiness`).
 
 
+## Summaries of every conversation
+
+With `agent-chat-summary-follow-v1`, `followSummaries{requestId, afterCursor:{value}}` streams a
+`summary` delta whenever a conversation that is not archived changes its summary: a rename, a
+cleared name, a generated title or recap, a selection switch or a saved configuration, made by any
+client. Each delta carries the latest summary of one conversation; `afterCursor:{value:0}` first
+reports every conversation that has one. Resume from the highest delta cursor received.
+
 ## Bounded restore and the full output of a command
 
 With `agent-chat-bounded-output-v1` a restore can skip the bulk of long command output and read it

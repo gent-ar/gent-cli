@@ -15,6 +15,7 @@ mod agent_chat_conversation_config_ledger;
 mod agent_chat_ledger;
 pub use agent_chat_ledger::ModelDownloadReport;
 mod agent_chat_projection_ledger;
+pub use agent_chat_projection_ledger::{SummaryChange, SummaryChanges};
 mod agent_chat_queue_activity;
 mod agent_chat_queue_commands;
 mod agent_chat_read_ledger;

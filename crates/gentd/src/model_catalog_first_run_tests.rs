@@ -105,7 +105,6 @@ fn a_fresh_install_without_hosted_providers_chats_with_the_default_local_model()
             None,
             None,
             None,
-            0,
             Vec::new(),
             None,
         )
@@ -248,7 +247,6 @@ async fn the_most_recent_in_conversation_switch_becomes_the_next_new_conversatio
         None,
         None,
         None,
-        0,
         Vec::new(),
         None,
     )

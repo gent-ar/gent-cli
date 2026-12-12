@@ -19,6 +19,12 @@ use gent_types::{
     RuntimeUpdateCheckRequest,
 };
 
+pub(crate) struct SummaryChanges {
+    pub(crate) through_cursor: u64,
+    pub(crate) deltas: Vec<AgentChatProjectionDelta>,
+    pub(crate) more: bool,
+}
+
 pub(crate) fn stamped_status(
     status: Result<HostStatus, gent_runtime::RuntimeError>,
 ) -> Result<HostStatus, String> {
@@ -189,6 +195,9 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
         _: Option<&mut crate::agent_chat_projection_transport::bounded::BoundedOutput>,
     ) -> Result<Vec<AgentChatProjectionDelta>, String> {
         Err("agent-chat projection is unavailable while gentd is observer-disabled".into())
+    }
+    fn agent_chat_summary_changes(&self, _: u64) -> Result<SummaryChanges, String> {
+        Err("agent-chat summaries are unavailable while gentd is observer-disabled".into())
     }
     fn provider_readiness(
         &self,

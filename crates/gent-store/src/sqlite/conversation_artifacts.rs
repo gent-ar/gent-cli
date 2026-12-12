@@ -22,7 +22,28 @@ pub(super) fn create(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     insert(&transaction, artifact)?;
+    if matches!(artifact.status, ConversationArtifactStatus::Completed)
+        && listed(&transaction, &artifact.conversation_id)?
+    {
+        super::agent_chat_projection_ledger::append_summary(
+            &transaction,
+            &artifact.conversation_id,
+            &format!("artifact:{}", artifact.artifact_id),
+        )?;
+    }
     transaction.commit().map_err(storage_error)
+}
+
+fn listed(connection: &Connection, conversation_id: &str) -> Result<bool, LedgerError> {
+    connection
+        .query_row(
+            "SELECT 1 FROM agent_chat_conversations WHERE conversation_id = ?1",
+            [conversation_id],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|row| row.is_some())
+        .map_err(storage_error)
 }
 
 pub(super) fn rename(
@@ -48,17 +69,11 @@ pub(super) fn rename(
         "conversation rename receipt is bound to another conversation or title".into(),
     );
     receipted(ledger, &command, conflict, |transaction| {
-        transaction
-            .query_row(
-                "SELECT 1 FROM agent_chat_conversations WHERE conversation_id = ?1",
-                [&conversation_id.0],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .ok_or(LedgerError::Rejected(
+        if !listed(transaction, &conversation_id.0)? {
+            return Err(LedgerError::Rejected(
                 AgentChatRejection::ConversationNotFound,
-            ))?;
+            ));
+        }
         let current = latest(
             transaction,
             &conversation_id.0,

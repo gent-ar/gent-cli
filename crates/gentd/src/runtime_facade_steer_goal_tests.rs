@@ -114,7 +114,6 @@ async fn harness() -> Harness {
         None,
         None,
         None,
-        0,
         Vec::new(),
         None,
     )

@@ -119,7 +119,6 @@ pub(super) async fn facade_with(
         None,
         None,
         None,
-        0,
         Vec::new(),
         side_questions,
     )

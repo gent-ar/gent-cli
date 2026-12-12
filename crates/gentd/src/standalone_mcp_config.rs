@@ -114,13 +114,6 @@ impl StandaloneMcpConfig {
         &self.path
     }
 
-    pub(crate) fn server_count(&self) -> Result<u16, String> {
-        self.codex_servers()?
-            .as_object()
-            .map(|servers| servers.len().try_into().unwrap_or(u16::MAX))
-            .ok_or_else(|| "MCP config is invalid".into())
-    }
-
     pub(crate) fn server_names(&self) -> Result<Vec<String>, String> {
         let mut names = self
             .codex_servers()?

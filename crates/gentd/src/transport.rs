@@ -3,8 +3,7 @@
 use std::io::ErrorKind;
 
 use gent_protocol::{
-    AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
-    AGENT_CHAT_TURN_FOLLOW_CAPABILITY, AgentChatIntentFrame, AgentChatProjectionFrame,
+    AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_TURN_FOLLOW_CAPABILITY, AgentChatIntentFrame,
     AgentChatTurnFollowFrame, EVENT_STREAM_CAPABILITY, EventStreamFrame, WireFrame, negotiate,
     read_frame, read_json_frame, write_frame,
 };
@@ -150,30 +149,11 @@ where
                 .await;
             }
         }
-        if extensions.supports(AGENT_CHAT_PROJECTION_CAPABILITY) {
-            if let Ok(AgentChatProjectionFrame::FollowConversation {
-                request_id,
-                conversation_id,
-                after_cursor,
-                bounded_through,
-                owner_epoch,
-            }) = serde_json::from_value(raw.clone())
-            {
-                let bounded = extensions
-                    .supports(gent_protocol::AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY)
-                    .then(|| bounded_through.unwrap_or_else(|| after_cursor.clone()));
-                drop(operation);
-                return crate::agent_chat_projection_transport::serve(
-                    stream,
-                    runtime,
-                    request_id,
-                    conversation_id,
-                    after_cursor,
-                    bounded,
-                    owner_epoch,
-                )
-                .await;
-            }
+        if let Some(follow) =
+            crate::agent_chat_projection_transport::Follow::requested(&extensions.0, &raw)
+        {
+            drop(operation);
+            return follow.serve(stream, runtime).await;
         }
         if dispatch_extension(&mut stream, &runtime, &extensions, &raw).await? {
             continue;

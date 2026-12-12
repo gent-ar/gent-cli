@@ -29,6 +29,62 @@ pub(super) fn append_summary(
         .map_err(storage_error)
 }
 
+#[derive(Debug)]
+pub struct SummaryChange {
+    pub conversation_id: String,
+    pub cursor: u64,
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct SummaryChanges {
+    pub through_cursor: u64,
+    pub changes: Vec<SummaryChange>,
+}
+
+const SUMMARY_CHANGES: &str = "SELECT e.conversation_id, MAX(e.cursor), json_extract(e.payload, '$.runId') FROM agent_chat_projection_events e WHERE e.cursor > ?1 AND e.cursor <= ?2 AND e.kind = 'summary' AND NOT EXISTS (SELECT 1 FROM archived_conversations a WHERE a.conversation_id = e.conversation_id) GROUP BY e.conversation_id ORDER BY 2 LIMIT ?3";
+
+impl SqliteLedger {
+    pub fn agent_chat_summary_changes(
+        &self,
+        after_cursor: u64,
+        limit: u16,
+    ) -> Result<SummaryChanges, LedgerError> {
+        let connection = self.lock()?;
+        let tail = connection
+            .query_row(
+                "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
+                [],
+                |row| row.get::<_, u64>(0),
+            )
+            .map_err(storage_error)?
+            .max(after_cursor);
+        let mut statement = connection
+            .prepare_cached(SUMMARY_CHANGES)
+            .map_err(storage_error)?;
+        let changes = statement
+            .query_map(params![after_cursor, tail, limit], |row| {
+                Ok(SummaryChange {
+                    conversation_id: row.get(0)?,
+                    cursor: row.get(1)?,
+                    run_id: row.get(2)?,
+                })
+            })
+            .map_err(storage_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(storage_error)?;
+        let through_cursor = if changes.len() < usize::from(limit) {
+            tail
+        } else {
+            changes.last().map_or(tail, |change| change.cursor)
+        };
+        Ok(SummaryChanges {
+            through_cursor,
+            changes,
+        })
+    }
+}
+
 impl AgentChatProjectionLedger for SqliteLedger {
     fn agent_chat_projection_page(
         &self,

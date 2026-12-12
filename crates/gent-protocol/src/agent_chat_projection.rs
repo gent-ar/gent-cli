@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const AGENT_CHAT_PROJECTION_CAPABILITY: &str = "agent-chat-projection-v1";
 pub const AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY: &str = "agent-chat-projection-window-v1";
 pub const AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY: &str = "agent-chat-bounded-output-v1";
+pub const AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY: &str = "agent-chat-summary-follow-v1";
 pub const BOUNDED_OUTPUT_TAIL_BYTES: u64 = 64 * 1024;
 pub const MAX_TOOL_OUTPUT_PAGE_BYTES: u32 = 1024 * 1024;
 pub const COMMAND_CATALOG_ID: &str = "commands";
@@ -142,6 +143,10 @@ pub enum AgentChatProjectionFrame {
         bounded_through: Option<ProjectionCursor>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner_epoch: Option<HostEpoch>,
+    },
+    FollowSummaries {
+        request_id: String,
+        after_cursor: ProjectionCursor,
     },
     Delta {
         request_id: String,

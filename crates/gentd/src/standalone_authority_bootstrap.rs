@@ -53,7 +53,6 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let _provider_groups = daemon_bootstrap::stop_provider_groups_left_behind(&data_dir)?;
     let mcp = stages::mcp_settings(&args, &data_dir)?;
     let mcp_config = mcp.config;
-    let mcp_server_count = mcp.server_count;
     let mcp_server_names = mcp.server_names;
     let verified_release = authority_release.as_ref().and_then(|release| {
         release
@@ -144,7 +143,6 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         Some(authority.provider_readiness_port()),
         prompt_provider_provision,
         Some(provider_auth),
-        mcp_server_count,
         mcp_server_names,
         Some(side_question_runners),
     )?

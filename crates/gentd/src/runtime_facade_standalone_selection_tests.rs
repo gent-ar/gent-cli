@@ -48,7 +48,6 @@ fn standalone_facade_accepts_curated_claurst_create_and_agent_switch() {
         None,
         None,
         None,
-        0,
         Vec::new(),
         None,
     )
@@ -128,7 +127,6 @@ fn standalone_facade_rejects_unlisted_claurst_models() {
         None,
         None,
         None,
-        0,
         Vec::new(),
         None,
     )
@@ -177,7 +175,6 @@ fn reading_an_unknown_conversation_is_a_typed_not_found_rejection() {
         None,
         None,
         None,
-        0,
         Vec::new(),
         None,
     )

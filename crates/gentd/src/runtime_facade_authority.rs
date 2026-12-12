@@ -31,7 +31,6 @@ impl RuntimeFacade {
             Arc<dyn crate::prompt_provider_provision_boundary::PromptProviderProvisionPort>,
         >,
         provider_auth: Option<Arc<dyn crate::provider_auth_api::ProviderAuthPort>>,
-        mcp_server_count: u16,
         mcp_server_names: Vec<String>,
         agent_chat_side_question_runners: Option<
             crate::agent_chat_side_question_runners::AgentChatSideQuestionRunnerSources,
@@ -61,7 +60,6 @@ impl RuntimeFacade {
             prompt_provider_provision,
             provider_auth,
             Some(local_models),
-            mcp_server_count,
             mcp_server_names,
             permission_port,
             Arc::new(selection_gate),

@@ -12,6 +12,9 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 #[path = "agent_chat_projection_bounded.rs"]
 pub(crate) mod bounded;
 use bounded::BoundedOutput;
+#[path = "agent_chat_summary_follow.rs"]
+mod follow;
+pub(crate) use follow::Follow;
 
 use crate::{
     api::RuntimeApi,

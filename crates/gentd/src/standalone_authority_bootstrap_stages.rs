@@ -9,7 +9,6 @@ use crate::{
 
 pub(super) struct StandaloneMcpSettings {
     pub(super) config: Option<StandaloneMcpConfig>,
-    pub(super) server_count: u16,
     pub(super) server_names: Vec<String>,
 }
 
@@ -29,11 +28,6 @@ pub(super) fn mcp_settings(
     if let Some(config) = &config {
         config.follow_source(std::time::Duration::from_secs(1));
     }
-    let server_count = config
-        .as_ref()
-        .map(StandaloneMcpConfig::server_count)
-        .transpose()?
-        .unwrap_or_default();
     let server_names = config
         .as_ref()
         .map(StandaloneMcpConfig::server_names)
@@ -41,7 +35,6 @@ pub(super) fn mcp_settings(
         .unwrap_or_default();
     Ok(StandaloneMcpSettings {
         config,
-        server_count,
         server_names,
     })
 }
