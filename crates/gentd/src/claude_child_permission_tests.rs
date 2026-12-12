@@ -44,6 +44,7 @@ fn asking_pool() -> (Pool, AgentChatConversationId, String) {
                     serde_json::json!({"questions": [{"question": "Which file?"}]}),
                 ),
                 child_id: Some("background".into()),
+                started_tool: None,
             },
         )],
     );
@@ -162,6 +163,7 @@ fn a_subagent_permission_is_answered_at_once_and_never_waits_for_the_user() {
                 tool_name: "write_file".into(),
                 operation_preview: Some(serde_json::json!({"file_path": "/workspace-a/c.rs"})),
                 child_id: Some("background".into()),
+                started_tool: None,
             }),
             ClaudeRunnerEffect::PermissionRequest(ClaudePermissionRequest {
                 request_id: "child-output".into(),
@@ -169,6 +171,7 @@ fn a_subagent_permission_is_answered_at_once_and_never_waits_for_the_user() {
                 tool_name: "StructuredOutput".into(),
                 operation_preview: Some(serde_json::json!({"verdict": "pass"})),
                 child_id: Some("background".into()),
+                started_tool: None,
             }),
         ],
     );
@@ -189,4 +192,34 @@ fn a_subagent_permission_is_answered_at_once_and_never_waits_for_the_user() {
         pending(&pool, &conversation, &run_id).as_deref(),
         Some("child-ask")
     );
+}
+
+#[test]
+fn an_approved_command_of_an_agent_claude_never_streamed_is_not_a_tool_of_the_turn() {
+    let (mut pool, conversation, run_id) = asking_pool();
+    emit(
+        &mut pool,
+        &run_id,
+        vec![ClaudeRunnerEffect::PermissionRequest(
+            ClaudePermissionRequest {
+                request_id: "workflow-bash".into(),
+                tool_use_id: "tool-workflow-bash".into(),
+                tool_name: "Bash".into(),
+                operation_preview: Some(serde_json::json!({"command": "ls"})),
+                child_id: Some("workflow-agent".into()),
+                started_tool: None,
+            },
+        )],
+    );
+    let tool_facts = pool
+        .ledger
+        .read_conversation_activity_page(&conversation.0, &run_id, 0, 50)
+        .unwrap()
+        .facts
+        .into_iter()
+        .filter(|fact| {
+            matches!(fact, ConversationActivityFact::ToolActivity { activity, .. } if activity.tool_use_id == "tool-workflow-bash")
+        })
+        .count();
+    assert_eq!(tool_facts, 0);
 }

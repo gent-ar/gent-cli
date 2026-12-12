@@ -25,6 +25,7 @@ fn request(id: &str, tool_name: &str, input: serde_json::Value) -> ClaudeRunnerE
         tool_name: tool_name.into(),
         operation_preview: Some(input),
         child_id: None,
+        started_tool: None,
     })
 }
 

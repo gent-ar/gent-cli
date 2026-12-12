@@ -96,6 +96,7 @@ fn permission_request_retains_suggestions_privately_and_writes_only_its_response
                 tool_name: "Bash".into(),
                 operation_preview: Some(serde_json::json!({"command":"private command"})),
                 child_id: None,
+                started_tool: None,
             }
         )]
     );
@@ -367,4 +368,49 @@ fn runner_reads_steer_lifecycle_session_state_and_interrupts_through_the_protoco
         serde_json::from_slice(state.writes.lock().unwrap().last().unwrap()).unwrap();
     assert_eq!(interrupt["type"], "control_request");
     assert_eq!(interrupt["request"]["subtype"], "interrupt");
+}
+
+#[test]
+fn permission_request_names_the_tool_claude_streamed_and_nothing_for_an_unstreamed_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = Arc::new(State::default());
+    let mut runner = runner(directory.path(), &state);
+    state.output.lock().unwrap().extend([
+        br#"{"type":"assistant","parent_tool_use_id":"agent-1","message":{"content":[{"type":"tool_use","id":"child-bash","name":"Bash","input":{"command":"ls"}}]}}
+"#.to_vec(),
+        br#"{"type":"control_request","request_id":"request-child","request":{"subtype":"can_use_tool","tool_use_id":"child-bash","tool_name":"Bash","input":{"command":"ls"}}}
+"#.to_vec(),
+        br#"{"type":"control_request","request_id":"request-workflow","request":{"subtype":"can_use_tool","tool_use_id":"workflow-bash","tool_name":"Bash","input":{"command":"ls"},"agent_id":"workflow-agent"}}
+"#.to_vec(),
+    ]);
+    let mut requests = Vec::new();
+    while let Some(effects) = runner.poll("run-1").unwrap() {
+        requests.extend(effects.into_iter().filter_map(|effect| match effect {
+            ClaudeRunnerEffect::PermissionRequest(request) => Some(request),
+            _ => None,
+        }));
+        if requests.len() == 2 {
+            break;
+        }
+    }
+    let started: Vec<_> = requests
+        .iter()
+        .map(|request| {
+            (
+                request.tool_use_id.as_str(),
+                request
+                    .started_tool
+                    .as_ref()
+                    .and_then(|tool| tool.parent_tool_use_id.as_deref()),
+                request.started_tool.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        started,
+        [
+            ("child-bash", Some("agent-1"), true),
+            ("workflow-bash", None, false),
+        ]
+    );
 }

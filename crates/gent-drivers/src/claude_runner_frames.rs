@@ -26,7 +26,9 @@ pub(super) fn normalize<P: ProviderProcess>(
             Ok(request) if run.plans_for_review && request.tool_name == "ExitPlanMode" => {
                 submit_plan_for_review(run, &request.request_id)
             }
-            Ok(request) => vec![ClaudeRunnerEffect::PermissionRequest(request)],
+            Ok(request) => vec![ClaudeRunnerEffect::PermissionRequest(with_started_tool(
+                run, request,
+            ))],
             Err(classification) => reject_control_request(run, &frame, classification),
         };
     }
@@ -213,6 +215,16 @@ where
             )]
         }),
         _ => None,
+    }
+}
+
+fn with_started_tool<P>(
+    run: &OwnedRun<P>,
+    request: crate::claude_control::ClaudePermissionRequest,
+) -> crate::claude_control::ClaudePermissionRequest {
+    crate::claude_control::ClaudePermissionRequest {
+        started_tool: run.started_tools.get(&request.tool_use_id).cloned(),
+        ..request
     }
 }
 

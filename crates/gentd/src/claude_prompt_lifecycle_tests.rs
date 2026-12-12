@@ -282,6 +282,14 @@ fn standalone_claude_submits_follow_up_to_one_live_conversation_and_relays_permi
                     serde_json::json!({"file_path":"/workspace-a/main.rs", "content":"hello"}),
                 ),
                 child_id: None,
+                started_tool: Some(gent_types::ToolActivity {
+                    tool_use_id: "tool-a".into(),
+                    tool_name: "write_file".into(),
+                    phase: gent_types::ToolPhase::Started,
+                    input: None,
+                    output_digest: None,
+                    parent_tool_use_id: None,
+                }),
             },
         ),
     ]);

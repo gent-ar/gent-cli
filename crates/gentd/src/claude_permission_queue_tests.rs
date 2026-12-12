@@ -21,6 +21,7 @@ fn tool(id: &str, tool_name: &str, preview: serde_json::Value) -> ClaudeRunnerEf
         tool_name: tool_name.into(),
         operation_preview: Some(preview),
         child_id: None,
+        started_tool: None,
     })
 }
 

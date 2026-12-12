@@ -1,10 +1,8 @@
 use gent_ports::{AgentChatProjectionLedger, Ledger};
 use gent_store::SqliteLedger;
-use gent_types::{
-    AgentChatConversationId, ConversationActivityFact, HostEpoch, ToolPhase, TurnPhase,
-};
+use gent_types::{AgentChatConversationId, ConversationActivityFact, HostEpoch, TurnPhase};
 
-use super::support::{child, conversation, ended, prompt_turn, record, scope, tool};
+use super::support::{child, child_tool, conversation, ended, prompt_turn, record, scope};
 
 fn window_end(path: &std::path::Path, turn: &str) -> u64 {
     rusqlite::Connection::open(path)
@@ -62,7 +60,7 @@ fn restart_derives_old_row_ends_by_their_turn_without_writing_or_moving_the_wind
         &turn,
         1,
         vec![
-            tool("old", &turn, 1, "command", ToolPhase::Started),
+            child_tool("old", &turn, "command", "agent-agent"),
             child("old", &turn, "agent"),
             ConversationActivityFact::Terminal {
                 scope: scope("old", &turn, 1),

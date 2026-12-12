@@ -23,6 +23,7 @@ pub struct ClaudePermissionRequest {
     pub tool_name: String,
     pub operation_preview: Option<Value>,
     pub child_id: Option<String>,
+    pub started_tool: Option<gent_types::ToolActivity>,
 }
 
 /// The closed response selected after Gent's durable permission policy resolves a request.
@@ -70,6 +71,7 @@ pub fn parse_permission_request(
                 .or_else(|| string(frame, "agent_id"))
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned),
+            started_tool: None,
         },
         suggestions,
     ))

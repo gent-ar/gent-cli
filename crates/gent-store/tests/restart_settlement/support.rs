@@ -102,6 +102,25 @@ pub(super) fn tool(
     }
 }
 
+pub(super) fn child_tool(
+    name: &str,
+    turn: &str,
+    id: &str,
+    parent: &str,
+) -> ConversationActivityFact {
+    ConversationActivityFact::ToolActivity {
+        scope: scope(name, turn, 1),
+        activity: ToolActivity {
+            tool_use_id: id.into(),
+            tool_name: "Bash".into(),
+            phase: ToolPhase::Started,
+            input: None,
+            output_digest: None,
+            parent_tool_use_id: Some(parent.into()),
+        },
+    }
+}
+
 pub(super) fn child(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
     ConversationActivityFact::SubagentStarted {
         scope: scope(name, turn, 1),

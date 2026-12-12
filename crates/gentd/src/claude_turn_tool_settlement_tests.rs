@@ -86,3 +86,30 @@ fn a_completed_turn_leaves_background_child_tools_running() {
     let facts = tool_phases_then_terminal(&scenario);
     assert!(!facts.contains(&("child".to_owned(), "failed".to_owned())));
 }
+
+#[test]
+fn a_ready_turn_closes_its_foreground_tools_and_leaves_child_tools_open() {
+    let mut scenario = joined_scenario();
+    scenario.runner.0.lock().unwrap().effects.push_back(vec![
+        tool("agent", "Agent", ToolPhase::Started, None),
+        tool("agent", "Agent", ToolPhase::Completed, None),
+        tool("child", "Bash", ToolPhase::Started, Some("agent")),
+        tool("unanswered", "Bash", ToolPhase::Started, None),
+        phase(TurnPhase::Ready),
+    ]);
+    scenario.host.tick().unwrap();
+    let facts = tool_phases_then_terminal(&scenario);
+    let tail = &facts[facts.len() - 2..];
+    assert_eq!(
+        tail,
+        [
+            ("unanswered".to_owned(), "completed".to_owned()),
+            ("terminal".to_owned(), "ready".to_owned()),
+        ]
+    );
+    assert!(
+        !facts
+            .iter()
+            .any(|(id, phase)| id == "child" && phase != "started")
+    );
+}

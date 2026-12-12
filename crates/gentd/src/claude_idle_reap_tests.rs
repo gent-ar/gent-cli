@@ -177,6 +177,7 @@ fn a_background_child_question_after_the_turn_settled_is_asked_without_reopening
                     serde_json::json!({"questions": [{"question": "Which file?"}]}),
                 ),
                 child_id: Some("background".into()),
+                started_tool: None,
             }),
         ],
     );
@@ -252,6 +253,7 @@ fn a_continuation_turn_claude_starts_after_its_result_is_its_own_turn_and_can_as
                 tool_name: "write_file".into(),
                 operation_preview: Some(serde_json::json!({"file_path": "/workspace-a/c.rs"})),
                 child_id: None,
+                started_tool: None,
             }),
         ],
     );

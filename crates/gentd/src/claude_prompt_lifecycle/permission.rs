@@ -109,25 +109,15 @@ where
                     None,
                 )
                 .map_err(RuntimeError::from)?;
-            self.record_wire(
-                run_id,
-                host_epoch,
-                &PublicWireFact::Lifecycle(NormalizedLifecycleSignal::ToolActivity {
-                    activity: gent_types::ToolActivity {
-                        tool_use_id: request.tool_use_id,
-                        tool_name: request.tool_name,
-                        phase: if behavior == ClaudePermissionBehavior::Allow {
-                            ToolPhase::Started
-                        } else {
-                            ToolPhase::Failed
-                        },
-                        output_digest: None,
-                        input: request.operation_preview,
-                        parent_tool_use_id: None,
-                    },
-                }),
-            )?;
-            return Ok(ClaudePermissionRecord { facts: 1 });
+            let refused = (behavior != ClaudePermissionBehavior::Allow)
+                .then(|| started_tool_fact(&request, ToolPhase::Failed))
+                .flatten();
+            if let Some(fact) = &refused {
+                self.record_wire(run_id, host_epoch, fact)?;
+            }
+            return Ok(ClaudePermissionRecord {
+                facts: u16::from(refused.is_some()),
+            });
         }
         let digest = format!(
             "{:x}",
@@ -163,21 +153,16 @@ where
                     phase: TurnPhase::WaitingPermission,
                 },
             ));
-        for fact in root_waits.into_iter().chain([PublicWireFact::Lifecycle(
-            NormalizedLifecycleSignal::ToolActivity {
-                activity: gent_types::ToolActivity {
-                    tool_use_id: request.tool_use_id,
-                    tool_name: request.tool_name,
-                    phase: ToolPhase::WaitingPermission,
-                    output_digest: None,
-                    input: request.operation_preview,
-                    parent_tool_use_id: None,
-                },
-            },
-        )]) {
-            self.record_wire(run_id, host_epoch, &fact)?;
+        let facts: Vec<_> = root_waits
+            .into_iter()
+            .chain(started_tool_fact(&request, ToolPhase::WaitingPermission))
+            .collect();
+        for fact in &facts {
+            self.record_wire(run_id, host_epoch, fact)?;
         }
-        Ok(ClaudePermissionRecord { facts: 2 })
+        Ok(ClaudePermissionRecord {
+            facts: u16::try_from(facts.len()).unwrap_or(u16::MAX),
+        })
     }
 
     pub(super) fn answers_itself(
@@ -231,6 +216,23 @@ where
             },
         ))
     }
+}
+
+fn started_tool_fact(
+    request: &ClaudePermissionRequest,
+    phase: ToolPhase,
+) -> Option<PublicWireFact> {
+    let started = request.started_tool.clone()?;
+    Some(PublicWireFact::Lifecycle(
+        NormalizedLifecycleSignal::ToolActivity {
+            activity: gent_types::ToolActivity {
+                phase,
+                output_digest: None,
+                input: request.operation_preview.clone().or(started.input),
+                ..started
+            },
+        },
+    ))
 }
 
 fn normalized(request: &ClaudePermissionRequest) -> PermissionRequest {

@@ -29,6 +29,24 @@ pub(super) fn settle_unfinished_turn(
     )
 }
 
+pub(super) fn settle_finished_turn(
+    transaction: &Transaction<'_>,
+    turn_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let mut root_tools = open_facts(transaction, OPEN_TOOLS, &turn_id)?;
+    root_tools.retain(|fact| {
+        matches!(fact, ConversationActivityFact::ToolActivity { activity, .. } if activity.parent_tool_use_id.is_none() && activity.phase == ToolPhase::Started)
+    });
+    settle(
+        transaction,
+        [root_tools, Vec::new()],
+        ToolPhase::Completed,
+        host_epoch,
+        Placement::InTurn,
+    )
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Placement {
     InTurn,

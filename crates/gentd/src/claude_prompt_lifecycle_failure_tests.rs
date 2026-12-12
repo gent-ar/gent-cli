@@ -163,6 +163,7 @@ fn accepted_user_interrupt_settles_claude_as_interrupted_instead_of_failed() {
                 tool_name: "write_file".into(),
                 operation_preview: None,
                 child_id: None,
+                started_tool: None,
             },
         ),
     ]);

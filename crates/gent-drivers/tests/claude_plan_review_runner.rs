@@ -122,6 +122,7 @@ fn an_exit_plan_request_outside_plan_mode_stays_a_permission_request() {
                 tool_name: "ExitPlanMode".into(),
                 operation_preview: Some(serde_json::json!({"plan":"1. Add README.md"})),
                 child_id: None,
+                started_tool: None,
             }
         )]
     );

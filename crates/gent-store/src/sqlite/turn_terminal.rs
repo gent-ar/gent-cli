@@ -51,10 +51,11 @@ pub(super) fn settle_open_work(
     phase: &TurnPhase,
 ) -> Result<(), LedgerError> {
     pending_permission_ledger::settle_for_turn(transaction, turn_id)?;
-    if *phase != TurnPhase::Ready {
-        super::tool_settlement::settle_unfinished_turn(transaction, turn_id, host_epoch)?;
+    if *phase == TurnPhase::Ready {
+        super::tool_settlement::settle_finished_turn(transaction, turn_id, host_epoch)
+    } else {
+        super::tool_settlement::settle_unfinished_turn(transaction, turn_id, host_epoch)
     }
-    Ok(())
 }
 
 pub(super) fn unfinished_terminal_cursor(
