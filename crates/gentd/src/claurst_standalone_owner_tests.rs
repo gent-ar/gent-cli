@@ -786,7 +786,7 @@ fn a_real_conversation_switch_leaves_the_running_llama_process_untouched() {
 fn write_llama_fixture(path: &Path) {
     write_executable(
         path,
-        "#!/bin/sh\ntrap 'exit 0' TERM INT\nprintf '%s\\n' 'srv  llama_server: listening on http://127.0.0.1:18080' >&2\nwhile :; do sleep 1; done\n",
+        "#!/bin/sh\ntrap 'exit 0' TERM INT\nprintf '%s\\n' '0.00.001.000 I srv  server_on_li: listening on http://127.0.0.1:18080' >&2\nwhile :; do sleep 1; done\n",
     );
 }
 
