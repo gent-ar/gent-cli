@@ -9,11 +9,12 @@ use gent_types::{
 };
 use serde_json::Value;
 
-use super::{OUTPUT_TAIL_BYTES, Output, UserCommandLaunch, UserCommands, end};
+use super::output::OUTPUT_TAIL_BYTES;
+use super::{Output, UserCommandLaunch, UserCommands, end};
 
-const CONVERSATION: &str = "conversation";
+pub(super) const CONVERSATION: &str = "conversation";
 
-fn ledger(workspace: &std::path::Path) -> SqliteLedger {
+pub(super) fn ledger(workspace: &std::path::Path) -> SqliteLedger {
     let ledger = SqliteLedger::in_memory().unwrap();
     ledger
         .create_agent_chat_conversation_in_workspace(
@@ -39,7 +40,7 @@ fn ledger(workspace: &std::path::Path) -> SqliteLedger {
     ledger
 }
 
-fn launch(
+pub(super) fn launch(
     commands: &UserCommands,
     ledger: &SqliteLedger,
     receipt: &str,
@@ -65,7 +66,7 @@ fn launch(
     );
 }
 
-fn facts(ledger: &SqliteLedger, command_id: &str) -> Vec<Value> {
+pub(super) fn facts(ledger: &SqliteLedger, command_id: &str) -> Vec<Value> {
     let mut cursor = 0;
     let mut facts = Vec::new();
     loop {
@@ -89,7 +90,7 @@ fn facts(ledger: &SqliteLedger, command_id: &str) -> Vec<Value> {
     }
 }
 
-fn ended(ledger: &SqliteLedger, command_id: &str) -> Value {
+pub(super) fn ended(ledger: &SqliteLedger, command_id: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(end) = facts(ledger, command_id)

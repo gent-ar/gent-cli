@@ -241,3 +241,17 @@ async fn an_invalid_command_or_unknown_conversation_is_refused_with_its_typed_co
     assert_eq!(unknown["body"]["code"], "conversationNotFound", "{unknown}");
     assert!(command_facts(&runtime, &conversation_id, "bad").is_empty());
 }
+
+#[test]
+fn a_conversation_without_a_workspace_runs_its_commands_in_the_home_directory() {
+    let home = directories::BaseDirs::new()
+        .unwrap()
+        .home_dir()
+        .to_path_buf();
+    assert_eq!(super::working_directory(None), Some(home));
+    let workspace = std::env::temp_dir().join("workspace");
+    assert_eq!(
+        super::working_directory(Some(workspace.to_string_lossy().into_owned())),
+        Some(workspace)
+    );
+}

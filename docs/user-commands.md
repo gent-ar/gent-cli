@@ -43,17 +43,30 @@ conversation's current run.
   starting on a whole UTF-8 character) and `totalOutputBytes` (every byte printed, 0 on the start). The end fact
   alone is enough to render the finished row.
 - `userCommandOutput` with `commandId` and `text`: what the command printed since the previous
-  part, at most once a second, each part at most 64 KiB and ending on a whole UTF-8 character.
+  part, written at most once a second and once more after the process exits, before the end fact.
+  Each part is at most 64 KiB and ends on a whole UTF-8 character. The parts of one command hold
+  at most the first 1 MiB it printed, in order and without gaps; output past that is counted in
+  `totalOutputBytes` and its last 64 KiB is the end fact's `output`. A client that shows a finished
+  command renders the end fact's `output`, which is the tail, not the parts.
 
 Each fact has a stable identity (`user-command:<id>:started`, `:output:<n>`, `:ended`), so a
 repeated write is one fact.
 
 ## Process
 
-Gentd runs `sh -c <command>` (Unix) or `cmd /C <command>` (Windows) in the conversation's
-workspace with stdin closed, in its own process group. Stop kills the whole tree. After the shell
+Gentd runs `sh -c <command>` (Unix). On Windows it runs `cmd /D /V:ON /S /C "chcp 65001 >nul & cmd
+/S /C "!GENT_USER_COMMAND!""` with the command in `GENT_USER_COMMAND`: the nested shell starts after
+the code page change, so its output is UTF-8, and a quoted program path with spaces runs as typed,
+with the same parsing as `cmd /C` at a prompt. The command runs in the
+conversation's workspace, or in the user's home directory when the conversation has none, with
+stdin closed, in its own process group. Stop kills the whole tree; a stop that arrives before the
+process is registered still ends the command `interrupted` without starting it. After the shell
 exits Gentd waits up to one second for the output pipes, so a background grandchild holding them
 cannot keep the row running.
+
+A running command is recorded with Gentd's provider processes: an orderly Gentd shutdown kills its
+tree, on Windows the daemon's kill-on-close job ends it if Gentd crashes, and on Unix the next Gentd
+start stops a group left behind.
 
 ## Liveness
 

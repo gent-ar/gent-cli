@@ -43,7 +43,7 @@ impl RuntimeFacade {
                             conversation_id: run.conversation_id.0.clone(),
                             command_id: started.command_id.clone(),
                             command: run.command.clone(),
-                            workspace_path: started.workspace_path.map(Into::into),
+                            workspace_path: working_directory(started.workspace_path),
                         },
                     );
                 }
@@ -83,6 +83,12 @@ impl RuntimeFacade {
             _ => Ok(None),
         }
     }
+}
+
+fn working_directory(workspace: Option<String>) -> Option<std::path::PathBuf> {
+    workspace.map(Into::into).or_else(|| {
+        directories::BaseDirs::new().map(|directories| directories.home_dir().to_path_buf())
+    })
 }
 
 #[cfg(test)]
