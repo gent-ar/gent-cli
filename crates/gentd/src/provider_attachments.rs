@@ -94,19 +94,43 @@ pub(crate) fn turn_files(
 }
 
 fn saved_file(workspace: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let unavailable = |_| "attachment file storage in the workspace is unavailable".to_owned();
+    let unavailable = || "attachment file storage in the workspace is unavailable".to_owned();
     let root = workspace.join(".gent");
-    let directory = root
-        .join("attachments")
-        .join(&hex::encode(Sha256::digest(bytes))[..16]);
-    std::fs::create_dir_all(&directory).map_err(unavailable)?;
-    let ignore = root.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "*\n").map_err(unavailable)?;
+    let attachments = root.join("attachments");
+    let directory = attachments.join(&hex::encode(Sha256::digest(bytes))[..16]);
+    for level in [&root, &attachments, &directory] {
+        match std::fs::create_dir(level) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                return Err(unavailable());
+            }
+            _ if redirected(level) => return Err(unavailable()),
+            _ => {}
+        }
     }
+    let ignore = root.join(".gitignore");
     let path = directory.join(file_name(name));
-    std::fs::write(&path, bytes).map_err(unavailable)?;
+    if redirected(&ignore) || redirected(&path) {
+        return Err(unavailable());
+    }
+    if !ignore.exists() {
+        std::fs::write(&ignore, "*\n").map_err(|_| unavailable())?;
+    }
+    std::fs::write(&path, bytes).map_err(|_| unavailable())?;
     Ok(path)
+}
+
+fn redirected(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            metadata.file_attributes() & 0x400 != 0
+        }
+        #[cfg(not(windows))]
+        {
+            metadata.file_type().is_symlink()
+        }
+    })
 }
 
 fn file_name(name: &str) -> String {
@@ -126,9 +150,29 @@ fn file_name(name: &str) -> String {
         .collect::<String>();
     if cleaned.trim_start_matches('.').is_empty() {
         "attachment.txt".into()
+    } else if windows_device(&cleaned) {
+        format!("_{cleaned}")
     } else {
         cleaned
     }
+}
+
+fn windows_device(name: &str) -> bool {
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered = base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"))
+        .is_some_and(|port| {
+            let mut digits = port.chars();
+            digits.next().is_some_and(|digit| {
+                digit.is_ascii_digit() || matches!(digit, '\u{b9}' | '\u{b2}' | '\u{b3}')
+            }) && digits.next().is_none()
+        });
+    numbered || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
 }
 
 pub(crate) fn claurst_images(
@@ -166,89 +210,5 @@ fn image(media_type: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use gent_types::AttachmentMetadata;
-    use serde_json::json;
-    use sha2::{Digest, Sha256};
-
-    use super::{ResolvedTurnAttachment, claude_content, codex_local_images, prompt_with_files};
-
-    fn image(bytes: &[u8]) -> ResolvedTurnAttachment {
-        ResolvedTurnAttachment {
-            metadata: AttachmentMetadata {
-                attachment_id: "attachment-a".into(),
-                display_name: "image.png".into(),
-                media_type: "image/png".into(),
-                byte_len: bytes.len() as u64,
-                digest_sha256: hex::encode(Sha256::digest(bytes)),
-                storage_key: "sha256/image".into(),
-            },
-            bytes: bytes.to_vec(),
-        }
-    }
-
-    #[test]
-    fn claude_images_are_base64_content_blocks() {
-        let attachments = vec![image(b"png")];
-
-        assert_eq!(
-            claude_content(&attachments),
-            vec![
-                json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"cG5n"}})
-            ]
-        );
-    }
-
-    #[test]
-    fn codex_images_are_materialized_only_under_the_owned_root() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().join("owned");
-        let attachments = vec![image(b"png")];
-
-        let encoded = codex_local_images(&attachments, &root).unwrap();
-        let path = encoded[0]["path"].as_str().unwrap();
-
-        assert_eq!(encoded[0]["type"], "localImage");
-        assert!(Path::new(path).starts_with(&root));
-        assert_eq!(std::fs::read(path).unwrap(), b"png");
-        assert!(!encoded[0].to_string().contains("attachment-a"));
-    }
-
-    #[test]
-    fn text_attachments_are_inlined_within_the_input_limit() {
-        let workspace = tempfile::tempdir().unwrap();
-        let files = [("notes.txt", "text/plain", b"notes".as_slice())];
-        let prompt = prompt_with_files("Read this", files, workspace.path(), 64).unwrap();
-        assert!(prompt.contains("Attached file: notes.txt\n```text\nnotes\n```"));
-        assert!(prompt.len() <= 64);
-        let images = [("image.png", "image/png", b"png".as_slice())];
-        assert_eq!(
-            prompt_with_files("Read this", images, workspace.path(), 64).unwrap(),
-            "Read this"
-        );
-        assert!(!workspace.path().join(".gent").exists());
-    }
-
-    #[test]
-    fn a_text_attachment_past_the_input_limit_is_saved_in_the_workspace_and_named_by_path() {
-        let workspace = tempfile::tempdir().unwrap();
-        let text = format!("{}END-MARKER", "x".repeat(4_096));
-        let files = [("../Pasted text.html", "text/html", text.as_bytes())];
-        let prompt = prompt_with_files("Read this", files, workspace.path(), 1_024).unwrap();
-        let path = prompt
-            .split("saved at ")
-            .nth(1)
-            .and_then(|tail| tail.split("; read it").next())
-            .unwrap();
-        assert!(Path::new(path).starts_with(workspace.path().join(".gent").join("attachments")));
-        assert!(path.ends_with("Pasted_text.html"));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
-        assert!(!prompt.contains("END-MARKER"));
-        assert_eq!(
-            std::fs::read_to_string(workspace.path().join(".gent").join(".gitignore")).unwrap(),
-            "*\n"
-        );
-    }
-}
+#[path = "provider_attachments_tests.rs"]
+mod tests;
