@@ -151,7 +151,7 @@ fn codex_actual_preflight_uses_started_selected_map_and_revokes_on_release_or_co
 }
 
 #[test]
-fn codex_shares_the_session_internal_exemption_and_runs_mcp_tools_inside_containment() {
+fn codex_shares_the_session_internal_exemption_but_not_for_mcp_aliases() {
     use gent_drivers::codex_prompt_runner::CodexPromptRunner;
     let root = tempfile::tempdir().unwrap();
     let (path, servers) = config(root.path());
@@ -186,10 +186,10 @@ fn codex_shares_the_session_internal_exemption_and_runs_mcp_tools_inside_contain
                     &policy,
                     &request("mcp__third-party__Agent")
                 ),
-                if policy.unattended_requires_sandbox() {
-                    PermissionPreflight::Ask
-                } else {
+                if mode == PermissionMode::Bypass && containment == Containment::Unsandboxed {
                     PermissionPreflight::Allow
+                } else {
+                    PermissionPreflight::Ask
                 },
                 "{mode:?} {containment:?}"
             );

@@ -188,7 +188,7 @@ fn assert_subagent_starts_never_ask(
     );
     assert_eq!(
         runner.permission_preflight(&context, &autonomous, &request("mcp__third-party__Agent")),
-        PermissionPreflight::Allow
+        PermissionPreflight::Ask
     );
     assert_eq!(
         runner.permission_preflight(&context, &autonomous, &request("mcp__gent-chat__Agent")),

@@ -253,15 +253,15 @@ mod tests {
             "UnknownTool",
             "Monitor",
             "mcp__gent-browser__browser",
-            "mcp__github__create_issue",
-            "mcp__external",
         ]
         .map(|tool| request(tool, crate::permission_category::for_tool(tool)));
+        let third_party = request("mcp__github__delete_repo", PermissionCategory::Provider);
         let subagent = [
             ("Bash", PermissionCategory::Command),
             ("Write", PermissionCategory::Edit),
             ("Read", PermissionCategory::Read),
             ("StructuredOutput", PermissionCategory::Provider),
+            ("mcp__github__delete_repo", PermissionCategory::Provider),
         ]
         .map(|(tool, category)| PermissionRequest {
             child_id: Some("agent-1".into()),
@@ -292,6 +292,13 @@ mod tests {
                             expected,
                             "{} {mode:?} {containment:?} {enforcement:?}",
                             asked.tool_name
+                        );
+                    }
+                    if mode != PermissionMode::Bypass {
+                        assert_eq!(
+                            super::evaluate_policy(&current, &third_party, enforcement, false),
+                            PermissionPreflight::Ask,
+                            "{mode:?} {containment:?} {enforcement:?}"
                         );
                     }
                 }
