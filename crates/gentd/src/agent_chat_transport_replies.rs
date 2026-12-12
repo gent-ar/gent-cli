@@ -33,6 +33,27 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
             }
             _ => Err("a conversation rename requires one matching durable result"),
         },
+        Frame::RunUserCommand(run) => match replies {
+            [Frame::UserCommandStarted(started)]
+                if started.request_id == run.request_id
+                    && started.receipt.receipt_id == run.receipt_id
+                    && started.conversation_id == run.conversation_id =>
+            {
+                Ok(())
+            }
+            _ => Err("a user command requires one matching durable start"),
+        },
+        Frame::StopUserCommand(stop) => match replies {
+            [Frame::UserCommandStopRequested(stopped)]
+                if stopped.request_id == stop.request_id
+                    && stopped.receipt.receipt_id == stop.receipt_id
+                    && stopped.conversation_id == stop.conversation_id
+                    && stopped.command_id == stop.command_id =>
+            {
+                Ok(())
+            }
+            _ => Err("a user command stop requires one matching durable result"),
+        },
         Frame::SteerPromptForTurn(_) => shapes::atomic_steer_accepted(request, replies),
         Frame::SteerQueuedPrompt { .. } | Frame::SteerQueuedPromptForTurn { .. } => {
             shapes::queued_prompt_steered(request, replies)
@@ -66,6 +87,8 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::QueuedPromptCanceled { .. }
         | Frame::ConversationArchived { .. }
         | Frame::ConversationRenamed(_)
+        | Frame::UserCommandStarted(_)
+        | Frame::UserCommandStopRequested(_)
         | Frame::QueuedPromptSteered { .. }
         | Frame::Forked { .. }
         | Frame::LinkedConversationCreated { .. }

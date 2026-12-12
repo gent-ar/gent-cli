@@ -21,6 +21,7 @@ mod agent_chat_rename;
 mod agent_chat_sessions;
 mod agent_chat_side_question;
 mod agent_chat_steer;
+mod agent_chat_user_command;
 mod attachments;
 mod automations;
 mod conversation_activity;

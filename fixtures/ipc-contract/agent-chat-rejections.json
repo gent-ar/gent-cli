@@ -174,6 +174,16 @@
     {
       "frame": {
         "body": {
+          "code": "userCommandInvalid",
+          "message": "the command is empty, longer than 65536 bytes, or contains a NUL character"
+        },
+        "type": "error"
+      },
+      "wireHex": "0000008c7b2274797065223a226572726f72222c22626f6479223a7b22636f6465223a2275736572436f6d6d616e64496e76616c6964222c226d657373616765223a2274686520636f6d6d616e6420697320656d7074792c206c6f6e676572207468616e2036353533362062797465732c206f7220636f6e7461696e732061204e554c20636861726163746572227d7d"
+    },
+    {
+      "frame": {
+        "body": {
           "code": "unknownCommand",
           "message": "/nope is not a command in this conversation's catalog"
         },

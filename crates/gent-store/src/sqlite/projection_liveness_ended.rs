@@ -19,6 +19,7 @@ const THROUGH_EVENT: &str = "SELECT coalesce(json_extract(p.payload, '$.activity
 const PROJECTION_OF_EVENT: &str = "SELECT p.cursor FROM events e JOIN agent_chat_projection_events p ON p.source_event_id IN ('activity:' || e.event_id, 'lifecycle:' || e.event_id) WHERE e.cursor = ?1";
 const LATEST_TOOL: &str = "SELECT cursor, json_extract(payload, '$.activity.phase') FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.activity.toolUseId') = ?2 AND json_extract(payload, '$.type') = 'toolActivity' ORDER BY cursor DESC LIMIT 1";
 const TURN_TERMINAL: &str = "SELECT cursor, json_extract(payload, '$.phase'), json_extract(payload, '$.cause') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.type') = 'terminal' AND json_extract(payload, '$.phase') <> 'ready' ORDER BY cursor DESC LIMIT 1";
+const USER_COMMAND_LATEST: &str = "SELECT cursor, json_extract(payload, '$.phase') FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.type') = 'userCommand' AND json_extract(payload, '$.commandId') = ?2 ORDER BY cursor DESC LIMIT 1";
 const SUBAGENT_LATEST: &str = "SELECT cursor, json_extract(payload, '$.activity.cursor'), json_extract(payload, '$.activity.phase') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'workPhase' AND cursor > ?2 AND json_extract(payload, '$.activity.kind') = 'subagent' AND json_extract(payload, '$.activity.workId') = ?3 AND json_extract(payload, '$.activity.runId') = ?4 ORDER BY cursor DESC LIMIT 1";
 
 #[derive(Clone, Copy)]
@@ -62,6 +63,7 @@ pub(super) fn read(
             Item::Decision => ends.decision(id, opened)?,
             Item::Steer => ends.steer(id, opened)?,
             Item::Linked => ends.linked(id, opened)?,
+            Item::UserCommand => ends.user_command(id, opened)?,
             Item::LifecycleChild | Item::LifecycleCommand => {
                 if !runs.contains_key(&opened.run_id) {
                     runs.insert(opened.run_id.clone(), work(connection, &opened.run_id, 0)?);
@@ -250,6 +252,44 @@ impl Ends<'_> {
                 phase,
                 end_cursor,
             },
+        }))
+    }
+
+    fn user_command(
+        &self,
+        command_id: &str,
+        opened: &Opened,
+    ) -> Result<Option<EndedItem>, LedgerError> {
+        let Some((cursor, phase)) = self
+            .connection
+            .query_row(
+                USER_COMMAND_LATEST,
+                params![self.conversation_id, command_id],
+                |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(storage_error)?
+        else {
+            return Ok(None);
+        };
+        let phase: WorkPhase = decode(&phase)?;
+        let (phase, end_cursor) = if phase.is_live() {
+            if !self.stale(cursor) {
+                return Ok(None);
+            }
+            (WorkPhase::Interrupted, None)
+        } else {
+            match self.after_page(cursor)? {
+                Some(end_cursor) => (phase, Some(end_cursor)),
+                None => return Ok(None),
+            }
+        };
+        Ok(Some(EndedItem::Command {
+            run_id: opened.run_id.clone(),
+            turn_id: None,
+            command_id: command_id.into(),
+            phase,
+            end_cursor,
         }))
     }
 

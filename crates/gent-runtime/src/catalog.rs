@@ -1,3 +1,4 @@
+use gent_protocol::AGENT_CHAT_USER_COMMAND_CAPABILITY;
 use gent_protocol::PROVIDER_AUTH_LOGOUT_CAPABILITY;
 use gent_protocol::conversation_links::CONVERSATION_LINKS_CAPABILITY;
 use gent_protocol::{
@@ -106,6 +107,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         ),
         (agent_chat, gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_RENAME_CAPABILITY),
+        (agent_chat, AGENT_CHAT_USER_COMMAND_CAPABILITY),
         (agent_chat, "agent-chat-steer-turn-claude-v1"),
         (agent_chat, "agent-chat-steer-turn-codex-v1"),
         (agent_chat, "agent-chat-steer-turn-claurst-v1"),

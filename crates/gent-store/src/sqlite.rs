@@ -27,6 +27,8 @@ mod agent_chat_stop;
 mod agent_chat_terminal_settlement;
 #[cfg(test)]
 mod agent_chat_terminal_settlement_tests;
+mod agent_chat_user_command;
+pub use agent_chat_user_command::{UserCommandEnd, UserCommandStart};
 mod agent_chat_workspace_changes;
 pub use agent_chat_workspace_changes::WorkspaceChangeTurn;
 mod agent_chat_workspace_ledger;

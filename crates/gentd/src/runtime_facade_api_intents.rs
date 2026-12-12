@@ -28,6 +28,9 @@ impl RuntimeFacade {
             return Ok(replies);
         }
         let host_epoch = self.host_epoch()?;
+        if let Some(reply) = self.user_command_intent(host_epoch, &frame)? {
+            return Ok(vec![reply]);
+        }
         if let Some(reply) = self.targeted_steer_intent(host_epoch, &frame)? {
             return Ok(vec![reply]);
         }

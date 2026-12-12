@@ -40,6 +40,8 @@ pub enum AgentChatRejection {
     PromptTooLarge,
     #[error("the title is longer than 120 bytes or contains a control character")]
     TitleInvalid,
+    #[error("the command is empty, longer than 65536 bytes, or contains a NUL character")]
+    UserCommandInvalid,
 }
 
 impl AgentChatRejection {
@@ -65,6 +67,7 @@ impl AgentChatRejection {
             Self::NothingToInterrupt => "nothingToInterrupt",
             Self::PromptTooLarge => "promptTooLarge",
             Self::TitleInvalid => "titleInvalid",
+            Self::UserCommandInvalid => "userCommandInvalid",
         }
     }
 }

@@ -200,6 +200,10 @@ fn negotiated_requirements(
             gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,
             "conversation rename was not negotiated",
         )],
+        AgentChatIntentFrame::RunUserCommand(_) | AgentChatIntentFrame::StopUserCommand(_) => &[(
+            gent_protocol::AGENT_CHAT_USER_COMMAND_CAPABILITY,
+            "user commands were not negotiated",
+        )],
         AgentChatIntentFrame::SteerPromptForTurn(_) => &[
             (
                 gent_protocol::AGENT_CHAT_STEER_ENQUEUE_CAPABILITY,
@@ -224,6 +228,8 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::CancelQueuedPrompt { .. }
             | AgentChatIntentFrame::ArchiveConversation { .. }
             | AgentChatIntentFrame::RenameConversation(_)
+            | AgentChatIntentFrame::RunUserCommand(_)
+            | AgentChatIntentFrame::StopUserCommand(_)
             | AgentChatIntentFrame::SteerQueuedPrompt { .. }
             | AgentChatIntentFrame::SteerQueuedPromptForTurn { .. }
             | AgentChatIntentFrame::SteerPromptForTurn(_)

@@ -37,6 +37,10 @@ pub use crate::agent_chat_side_question::{
     AGENT_CHAT_SIDE_QUESTION_CAPABILITY, AgentChatSideQuestionFrame,
 };
 pub use crate::agent_chat_steer::{AGENT_CHAT_STEER_ENQUEUE_CAPABILITY, AgentChatSteerPrompt};
+pub use crate::agent_chat_user_command::{
+    AGENT_CHAT_USER_COMMAND_CAPABILITY, AgentChatRunUserCommand, AgentChatStopUserCommand,
+    AgentChatUserCommandStarted, AgentChatUserCommandStopRequested, MAX_USER_COMMAND_BYTES,
+};
 pub use crate::attachments::{ATTACHMENTS_CAPABILITY, AttachmentFrame};
 pub use crate::automations::{AUTOMATIONS_CAPABILITY, AutomationFrame, AutomationFrameError};
 pub use crate::conversation_activity::{

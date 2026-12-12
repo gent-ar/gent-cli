@@ -101,6 +101,18 @@ pub(super) fn text(fact: &ConversationActivityFact) -> (String, Color) {
         ConversationActivityFact::SideQuestionSettled { status, .. } => {
             (format!("Side question · {status:?}"), Color::Cyan)
         }
+        ConversationActivityFact::UserCommand {
+            command,
+            phase,
+            exit_code,
+            ..
+        } => (
+            exit_code.map_or_else(
+                || format!("Command · {phase:?} · {}", clip(command)),
+                |code| format!("Command · {phase:?} · exit code {code} · {}", clip(command)),
+            ),
+            Color::Yellow,
+        ),
         _ => (String::new(), Color::DarkGray),
     }
 }

@@ -99,6 +99,10 @@ pub enum AgentChatIntentFrame {
     },
     RenameConversation(crate::AgentChatRename),
     ConversationRenamed(crate::AgentChatRenamed),
+    RunUserCommand(crate::AgentChatRunUserCommand),
+    UserCommandStarted(crate::AgentChatUserCommandStarted),
+    StopUserCommand(crate::AgentChatStopUserCommand),
+    UserCommandStopRequested(crate::AgentChatUserCommandStopRequested),
     SteerQueuedPromptForTurn {
         request_id: AgentChatRequestId,
         receipt_id: gent_types::ReceiptId,

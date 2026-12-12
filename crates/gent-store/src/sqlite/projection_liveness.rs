@@ -14,7 +14,7 @@ mod ended;
 mod page;
 
 const RUNS: &str = "SELECT run_id FROM runs WHERE conversation_id = ?1";
-const RECENT_ACTIVITY: &str = "SELECT json_extract(payload, '$.type'), json_extract(payload, '$.turnId'), coalesce(json_extract(payload, '$.activity.toolUseId'), json_extract(payload, '$.childId'), json_extract(payload, '$.workId')), coalesce(json_extract(payload, '$.activity.phase'), json_extract(payload, '$.phase')), json_extract(payload, '$.kind') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor > ?3 AND json_extract(payload, '$.type') IN ('toolActivity', 'subagentStarted', 'workPhase') ORDER BY cursor";
+const RECENT_ACTIVITY: &str = "SELECT json_extract(payload, '$.type'), json_extract(payload, '$.turnId'), coalesce(json_extract(payload, '$.activity.toolUseId'), json_extract(payload, '$.childId'), json_extract(payload, '$.workId'), json_extract(payload, '$.commandId')), coalesce(json_extract(payload, '$.activity.phase'), json_extract(payload, '$.phase')), json_extract(payload, '$.kind') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor > ?3 AND json_extract(payload, '$.type') IN ('toolActivity', 'subagentStarted', 'workPhase', 'userCommand') ORDER BY cursor";
 const LATEST_ROOT_PHASE: &str = "SELECT json_extract(payload, '$.phase') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.type') = 'rootPhase' ORDER BY cursor DESC LIMIT 1";
 
 impl SqliteLedger {
@@ -162,6 +162,7 @@ fn recent_activity(
         .map_err(storage_error)?;
     let mut tools = std::collections::BTreeMap::new();
     let mut children = std::collections::BTreeMap::new();
+    let mut commands = std::collections::BTreeMap::new();
     while let Some(row) = rows.next().map_err(storage_error)? {
         let kind: String = row.get(0).map_err(storage_error)?;
         let turn_id: Option<String> = row.get(1).map_err(storage_error)?;
@@ -180,6 +181,9 @@ fn recent_activity(
             "subagentStarted" => {
                 children.entry(id).or_insert((turn_id, true));
             }
+            "userCommand" => {
+                commands.insert(id, (None, phase.as_deref() == Some("running")));
+            }
             _ if row
                 .get::<_, Option<String>>(4)
                 .map_err(storage_error)?
@@ -197,7 +201,11 @@ fn recent_activity(
             _ => {}
         }
     }
-    for (kind, entries) in [(LiveWorkKind::Tool, tools), (LiveWorkKind::Child, children)] {
+    for (kind, entries) in [
+        (LiveWorkKind::Tool, tools),
+        (LiveWorkKind::Child, children),
+        (LiveWorkKind::Command, commands),
+    ] {
         for (work_id, (turn_id, open)) in entries {
             if open {
                 live.insert(LiveWork {

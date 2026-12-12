@@ -5,7 +5,7 @@ use rusqlite::{Connection, ToSql, params};
 
 use super::super::queries::storage_error;
 
-const COLUMNS: &str = "SELECT cursor, coalesce(json_extract(payload, '$.activity.runId'), json_extract(payload, '$.runId')), coalesce(json_extract(payload, '$.activity.turnId'), json_extract(payload, '$.turnId')), coalesce(json_extract(payload, '$.activity.type'), json_extract(payload, '$.lifecycle.event.type'), json_extract(payload, '$.lifecycle.signal.type')), coalesce(json_extract(payload, '$.activity.activity.toolUseId'), json_extract(payload, '$.activity.childId'), json_extract(payload, '$.activity.decisionId'), json_extract(payload, '$.activity.messageId'), json_extract(payload, '$.activity.childConversationId'), json_extract(payload, '$.lifecycle.event.child_id'), json_extract(payload, '$.lifecycle.signal.child_id'), json_extract(payload, '$.lifecycle.event.command_id'), json_extract(payload, '$.lifecycle.signal.command_id')), json_extract(payload, '$.activity.receiptId'), json_extract(payload, '$.activity.hostEpoch'), json_extract(payload, '$.activity.phase') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind IN ('activity', 'lifecycle', 'transcript')";
+const COLUMNS: &str = "SELECT cursor, coalesce(json_extract(payload, '$.activity.runId'), json_extract(payload, '$.runId')), coalesce(json_extract(payload, '$.activity.turnId'), json_extract(payload, '$.turnId')), coalesce(json_extract(payload, '$.activity.type'), json_extract(payload, '$.lifecycle.event.type'), json_extract(payload, '$.lifecycle.signal.type')), coalesce(json_extract(payload, '$.activity.activity.toolUseId'), json_extract(payload, '$.activity.childId'), json_extract(payload, '$.activity.decisionId'), json_extract(payload, '$.activity.messageId'), json_extract(payload, '$.activity.childConversationId'), json_extract(payload, '$.lifecycle.event.child_id'), json_extract(payload, '$.lifecycle.signal.child_id'), json_extract(payload, '$.lifecycle.event.command_id'), json_extract(payload, '$.lifecycle.signal.command_id'), json_extract(payload, '$.activity.commandId')), json_extract(payload, '$.activity.receiptId'), json_extract(payload, '$.activity.hostEpoch'), json_extract(payload, '$.activity.phase') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind IN ('activity', 'lifecycle', 'transcript')";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Item {
@@ -16,6 +16,7 @@ pub(super) enum Item {
     Linked,
     LifecycleChild,
     LifecycleCommand,
+    UserCommand,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -90,6 +91,7 @@ fn collect(
             Some("linkedConversationState") => Item::Linked,
             Some("childStarted" | "childPhase") => Item::LifecycleChild,
             Some("commandPhase") => Item::LifecycleCommand,
+            Some("userCommand") => Item::UserCommand,
             _ => continue,
         };
         let Some(id) = row.get::<_, Option<String>>(4).map_err(storage_error)? else {

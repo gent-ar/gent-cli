@@ -65,6 +65,21 @@ pub(super) fn timeline_lines(facts: &[ConversationActivityFact]) -> Vec<Line<'st
 #[path = "render_activity_links.rs"]
 mod links;
 
+fn steer_rejection(reason: &str, provider_message: Option<&str>) -> (String, Color) {
+    let text = match reason {
+        "deliveryUnprovable" => {
+            "Steer delivery could not be confirmed; automatic replay blocked".into()
+        }
+        "providerRejected" => format!(
+            "Provider refused the prompt for now ({}); retrying while the turn runs",
+            provider_message.unwrap_or("no reason given")
+        ),
+        "providerUnconfirmed" => "Prompt was not taken into the turn; it runs next".into(),
+        _ => "Steer rejected; prompt remains queued".into(),
+    };
+    (text, Color::Yellow)
+}
+
 fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
     let cursor = fact.scope().cursor;
     let (text, color) = match fact {
@@ -141,37 +156,11 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
             "Send now requested · stopping the turn".into(),
             Color::Yellow,
         ),
-        ConversationActivityFact::PromptSteerRejected { reason, .. }
-            if reason == "deliveryUnprovable" =>
-        {
-            (
-                "Steer delivery could not be confirmed; automatic replay blocked".into(),
-                Color::Yellow,
-            )
-        }
         ConversationActivityFact::PromptSteerRejected {
             reason,
             provider_message,
             ..
-        } if reason == "providerRejected" => (
-            format!(
-                "Provider refused the prompt for now ({}); retrying while the turn runs",
-                provider_message.as_deref().unwrap_or("no reason given")
-            ),
-            Color::Yellow,
-        ),
-        ConversationActivityFact::PromptSteerRejected { reason, .. }
-            if reason == "providerUnconfirmed" =>
-        {
-            (
-                "Prompt was not taken into the turn; it runs next".into(),
-                Color::Yellow,
-            )
-        }
-        ConversationActivityFact::PromptSteerRejected { .. } => (
-            "Steer rejected; prompt remains queued".into(),
-            Color::Yellow,
-        ),
+        } => steer_rejection(reason, provider_message.as_deref()),
         ConversationActivityFact::PromptSteered { .. } => {
             ("Prompt joined the running turn".into(), Color::Cyan)
         }
@@ -213,6 +202,8 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
         | ConversationActivityFact::ModelDownloadProgress { .. }
         | ConversationActivityFact::LinkedConversationState { .. }
         | ConversationActivityFact::SideQuestionSettled { .. }
+        | ConversationActivityFact::UserCommand { .. }
+        | ConversationActivityFact::UserCommandOutput { .. }
         | ConversationActivityFact::SelectionUpdated { .. } => links::text(fact),
     };
     Line::styled(format!("#{cursor}  {text}"), Style::default().fg(color))

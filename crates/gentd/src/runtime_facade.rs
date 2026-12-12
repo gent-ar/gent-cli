@@ -65,6 +65,8 @@ mod side_questions;
 mod targeted_steer;
 #[path = "runtime_facade_transcript_import.rs"]
 mod transcript_import;
+#[path = "runtime_facade_user_commands.rs"]
+mod user_commands;
 pub(crate) use model_catalog::transport::ModelCatalogPort;
 
 #[cfg(test)]
@@ -115,6 +117,7 @@ pub(crate) struct RuntimeFacade {
     dependency_actions: DependencyActionService<SqliteLedger, ObserverDependencyExecutor>,
     public_runs: DaemonPublicRuns,
     runtime_update_checks: Option<DaemonRuntimeUpdateChecks>,
+    user_commands: Option<crate::user_command_runner::UserCommands>,
 }
 
 impl RuntimeFacade {
@@ -293,6 +296,8 @@ impl RuntimeFacade {
             coordinator,
             dependencies,
             dependency_actions: DependencyActionService::new(ledger, ObserverDependencyExecutor),
+            user_commands: agent_chat_enabled
+                .then(crate::user_command_runner::UserCommands::default),
         })
     }
 }

@@ -280,6 +280,25 @@ pub enum ConversationActivityFact {
         failure_code: Option<AgentChatSideQuestionFailureCode>,
         failure_reason: Option<String>,
     },
+    UserCommand {
+        #[serde(flatten)]
+        scope: ConversationActivityScope,
+        command_id: String,
+        command: String,
+        phase: WorkPhase,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        output: String,
+        #[serde(default)]
+        total_output_bytes: u64,
+    },
+    UserCommandOutput {
+        #[serde(flatten)]
+        scope: ConversationActivityScope,
+        command_id: String,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

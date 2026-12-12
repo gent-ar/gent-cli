@@ -146,6 +146,7 @@ pub(super) fn validate_chat_rejections(records: &[FixtureFrame]) -> Result<(), S
         AgentChatRejection::NothingToInterrupt,
         AgentChatRejection::PromptTooLarge,
         AgentChatRejection::TitleInvalid,
+        AgentChatRejection::UserCommandInvalid,
     ]
     .map(AgentChatRejection::code);
     let name = || String::from("context");

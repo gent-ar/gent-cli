@@ -258,6 +258,7 @@ mod transport_shutdown;
 mod transport_windows;
 #[cfg(all(test, windows))]
 mod transport_windows_tests;
+mod user_command_runner;
 #[cfg(windows)]
 mod windows_claurst_resources;
 #[cfg(windows)]

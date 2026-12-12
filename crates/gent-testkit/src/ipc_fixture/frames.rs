@@ -98,7 +98,11 @@ pub(super) fn validate_chat_intents(records: &[FixtureFrame]) -> Result<(), Stri
             AgentChatIntentFrame::ArchiveConversation { .. },
             AgentChatIntentFrame::ConversationArchived { .. },
             AgentChatIntentFrame::RenameConversation(_),
-            AgentChatIntentFrame::ConversationRenamed(_)
+            AgentChatIntentFrame::ConversationRenamed(_),
+            AgentChatIntentFrame::RunUserCommand(_),
+            AgentChatIntentFrame::UserCommandStarted(_),
+            AgentChatIntentFrame::StopUserCommand(_),
+            AgentChatIntentFrame::UserCommandStopRequested(_)
         ]
     )
     .then_some(())
