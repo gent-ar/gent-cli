@@ -117,7 +117,7 @@ def prepare(root, spec, ordinary_digest, expires):
         raise ValueError("ordinary authority digest malformed")
     files = [pin(root, spec[k], maximum) for k, maximum in (("helper",64<<20),("node",512<<20),("gent",128<<20))]
     entries = {role: pin(root, spec["mcpEntries"][role], 2<<20) for role in ROLES}
-    if len({x["path"] for x in [*files,*entries.values()]}) != 6:
+    if len({x["path"] for x in [*files,*entries.values()]}) != len(files) + len(entries):
         raise ValueError("duplicate resource paths")
     network_digest = network_manifest(root, spec["network"])
     return {"schema":1,"authorityReleaseSha256":ordinary_digest,"expiresAtUnixSeconds":expires,"revoked":False,
