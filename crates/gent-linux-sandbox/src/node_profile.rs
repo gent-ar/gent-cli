@@ -10,14 +10,12 @@ use std::{
 pub enum Role {
     Browser,
     GentCanvas,
-    MateCanvas,
 }
 impl Role {
     pub fn from_server(name: &str) -> Option<Self> {
         match name {
             "gent-browser" => Some(Self::Browser),
             "gent-canvas" => Some(Self::GentCanvas),
-            "mate-canvas" => Some(Self::MateCanvas),
             _ => None,
         }
     }

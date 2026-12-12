@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 #[ignore = "explicit read-only actual installed MCP contract measurement; no server execution"]
-fn actual_installed_seven_server_contract_materializes_without_host_secrets() {
+fn actual_installed_six_server_contract_materializes_without_host_secrets() {
     let source =
         PathBuf::from(std::env::var_os("GENT_MCP_CONTRACT_SOURCE").expect("explicit host config"));
     let output =
@@ -15,7 +15,6 @@ fn actual_installed_seven_server_contract_materializes_without_host_secrets() {
         "gent-chat",
         "gent-forge",
         "gent-goal",
-        "mate-canvas",
     ];
     assert_eq!(
         config.servers().keys().cloned().collect::<Vec<_>>(),
@@ -24,7 +23,7 @@ fn actual_installed_seven_server_contract_materializes_without_host_secrets() {
     let worker = config.materialize(&output, &routes(&names)).unwrap();
     let bytes = std::fs::read(&worker.path).unwrap();
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(value["mcpServers"].as_object().unwrap().len(), 7);
+    assert_eq!(value["mcpServers"].as_object().unwrap().len(), 6);
     for server in config.servers().values() {
         for secret in server.env.values().filter(|value| value.len() >= 16) {
             assert!(
@@ -35,7 +34,7 @@ fn actual_installed_seven_server_contract_materializes_without_host_secrets() {
         }
     }
     println!(
-        "actual-contract servers=7 transformed-http=7 host-env-values-copied=0 sourceSha256={}",
+        "actual-contract servers=6 transformed-http=6 host-env-values-copied=0 sourceSha256={}",
         config.source_sha256()
     );
     drop(worker.handle);
@@ -70,7 +69,7 @@ fn routes(names: &[&str]) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn preserves_all_seven_servers_without_copying_host_secrets_or_programs() {
+fn preserves_all_six_servers_without_copying_host_secrets_or_programs() {
     let temp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(temp.path()).unwrap();
     let names = [
@@ -80,10 +79,9 @@ fn preserves_all_seven_servers_without_copying_host_secrets_or_programs() {
         "gent-chat",
         "gent-forge",
         "gent-goal",
-        "mate-canvas",
     ];
     let config = HostMcpConfig::capture(&write(&root, &document(&root, &names))).unwrap();
-    assert_eq!(config.servers().len(), 7);
+    assert_eq!(config.servers().len(), 6);
     assert_eq!(config.source_sha256().len(), 64);
     assert!(!format!("{config:?}").contains("host-only"));
     let worker = config.materialize(&root, &routes(&names)).unwrap();
@@ -99,7 +97,7 @@ fn preserves_all_seven_servers_without_copying_host_secrets_or_programs() {
         assert!(!text.contains(forbidden));
     }
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(value["mcpServers"].as_object().unwrap().len(), 7);
+    assert_eq!(value["mcpServers"].as_object().unwrap().len(), 6);
     for name in names {
         let server = &value["mcpServers"][name];
         assert_eq!(server["type"], "http");

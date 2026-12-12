@@ -93,7 +93,7 @@ fn finite(p: &Payload, ordinary: &str, now: u64) -> bool {
             .keys()
             .map(String::as_str)
             .collect::<BTreeSet<_>>()
-            == BTreeSet::from(["gent-browser", "gent-canvas", "mate-canvas"])
+            == BTreeSet::from(["gent-browser", "gent-canvas"])
         && relative(&p.network.path)
         && digest(&p.network.manifest_sha256)
         && [
@@ -370,7 +370,7 @@ mod tests {
                 path: "network".into(),
                 manifest_sha256: "c".repeat(64),
             },
-            mcp_entries: ["gent-browser", "gent-canvas", "mate-canvas"]
+            mcp_entries: ["gent-browser", "gent-canvas"]
                 .into_iter()
                 .map(|name| (name.into(), file(&format!("mcp/{name}.js"))))
                 .collect(),
@@ -423,7 +423,7 @@ mod tests {
                 "revoked" => p.revoked = true,
                 "hard-cpu" => p.cpu_policy = "hard-total".into(),
                 "missing-entry" => {
-                    p.mcp_entries.remove("mate-canvas");
+                    p.mcp_entries.remove("gent-canvas");
                 }
                 "extra-entry" => {
                     p.mcp_entries

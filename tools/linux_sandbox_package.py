@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 
-ROLES = ("gent-browser", "gent-canvas", "mate-canvas")
+ROLES = ("gent-browser", "gent-canvas")
 
 def relative(value):
     p = Path(value)

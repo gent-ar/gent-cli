@@ -140,7 +140,7 @@ def archive_members(package,root,target):
     envelope=json.loads(data("authority/linux-sandbox.json",65536),object_pairs_hook=unique_object)
     if set(envelope)!={"keyId","payload","signatureHex"}or not re.fullmatch(r"[0-9a-f]{128}",envelope["signatureHex"]):raise ValueError("signed companion envelope required")
     p=envelope["payload"]
-    if p["schema"]!=1 or p["platform"]!=target or p["revoked"]is not False or set(p["mcpEntries"])!={"gent-browser","gent-canvas","mate-canvas"}:raise ValueError("finite companion contract required")
+    if p["schema"]!=1 or p["platform"]!=target or p["revoked"]is not False or set(p["mcpEntries"])!={"gent-browser","gent-canvas"}:raise ValueError("finite companion contract required")
     pins=[p["helper"],p["node"],p["gent"],*p["mcpEntries"].values()]
     names={"authority/linux-sandbox.json"};expected={}
     for pin in pins:

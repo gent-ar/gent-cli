@@ -6,7 +6,7 @@ use crate::standalone_mcp_config::CHAT_SERVER_NAME;
 
 const CONVERSATION_ARGUMENT: &str = "--conversation-id";
 const CONVERSATION_CONFIG_DIRECTORY: &str = "conversation-mcp";
-const CONVERSATION_SCOPED_SERVERS: [&str; 2] = [CHAT_SERVER_NAME, "gent-browser"];
+const CONVERSATION_SCOPED_SERVERS: [&str; 3] = [CHAT_SERVER_NAME, "gent-browser", "gent-canvas"];
 
 pub(crate) fn server_is_disallowed(name: &str, rules: &[String]) -> bool {
     let all_tools = format!("mcp__{name}__*");
@@ -156,11 +156,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_chat_and_browser_servers_learn_the_conversation() {
+    fn only_the_chat_browser_and_canvas_servers_learn_the_conversation() {
         let servers = json!({
             "gent-chat": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "chat"]},
             "gent-goal": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "goal"]},
-            "gent-browser": {"command": "node", "args": ["browser.js"]}
+            "gent-browser": {"command": "node", "args": ["browser.js"]},
+            "gent-canvas": {"command": "node", "args": ["canvas.js"]},
+            "gent-forge": {"command": "node", "args": ["forge.js"]}
         });
         let scoped = scope_server_map(&servers, "conversation-1");
         assert_eq!(
@@ -179,6 +181,11 @@ mod tests {
             scoped["gent-browser"]["args"],
             json!(["browser.js", "--conversation-id", "conversation-1"])
         );
+        assert_eq!(
+            scoped["gent-canvas"]["args"],
+            json!(["canvas.js", "--conversation-id", "conversation-1"])
+        );
+        assert_eq!(scoped["gent-forge"], servers["gent-forge"]);
     }
 
     #[test]

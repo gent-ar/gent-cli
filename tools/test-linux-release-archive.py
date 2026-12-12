@@ -6,12 +6,12 @@ from linux_service_unit import render_installed
 
 class ArchiveTests(unittest.TestCase):
  def fixture(self,mutation=None):
-  data=b'x'*128;digest=hashlib.sha256(data).hexdigest();paths=['runtime/linux-sandbox/helper','runtime/node/bin/node','gent',*[f'runtime/linux-sandbox/mcp/{r}.js'for r in ('gent-browser','gent-canvas','mate-canvas')]]
+  data=b'x'*128;digest=hashlib.sha256(data).hexdigest();paths=['runtime/linux-sandbox/helper','runtime/node/bin/node','gent',*[f'runtime/linux-sandbox/mcp/{r}.js'for r in ('gent-browser','gent-canvas')]]
   files={p:(data,0o755)for p in paths};pin=lambda p:{'path':p,'sha256':digest,'bytes':128}
   required=['usr/bin/slirp4netns','usr/sbin/iptables','usr/sbin/ip6tables','usr/sbin/iptables-restore','usr/sbin/ip6tables-restore']
   network='runtime/linux-sandbox/network';manifest=json.dumps({'schema':1,'files':[{'path':p,'sha256':digest}for p in required]}).encode()
   files.update({network+'/'+p:(data,0o755)for p in required});files[network+'/manifest.json']=(manifest,0o644)
-  payload={'schema':1,'platform':'x86_64-unknown-linux-gnu','revoked':False,'helper':pin(paths[0]),'node':pin(paths[1]),'gent':pin(paths[2]),'network':{'path':network,'manifestSha256':hashlib.sha256(manifest).hexdigest()},'mcpEntries':{r:pin(paths[i+3])for i,r in enumerate(('gent-browser','gent-canvas','mate-canvas'))}}
+  payload={'schema':1,'platform':'x86_64-unknown-linux-gnu','revoked':False,'helper':pin(paths[0]),'node':pin(paths[1]),'gent':pin(paths[2]),'network':{'path':network,'manifestSha256':hashlib.sha256(manifest).hexdigest()},'mcpEntries':{r:pin(paths[i+3])for i,r in enumerate(('gent-browser','gent-canvas'))}}
   # Deliberately invalid signature: this is NOT collector/production authorization.
   files['authority/linux-sandbox.json']=(json.dumps({'keyId':'consistency-only','payload':payload,'signatureHex':'00'*64}).encode(),0o644)
   if mutation:mutation(files)
@@ -21,7 +21,7 @@ class ArchiveTests(unittest.TestCase):
     info=tarfile.TarInfo('root/'+name);info.size=len(content);info.mode=mode;archive.addfile(info,io.BytesIO(content))
   buffer.seek(0);return tarfile.open(fileobj=buffer,mode='r:gz')
  def test_consistent_finite_archive_only(self):
-  with self.fixture()as archive:self.assertEqual(len(archive_members(archive,'root','x86_64-unknown-linux-gnu')),13)
+  with self.fixture()as archive:self.assertEqual(len(archive_members(archive,'root','x86_64-unknown-linux-gnu')),12)
  def test_mutation_extra_and_nonexec(self):
   changes=[lambda f:f.update({'runtime/linux-sandbox/helper':(b'y'*128,0o755)}),lambda f:f.update({'runtime/linux-sandbox/extra':(b'x',0o644)}),lambda f:f.update({'runtime/linux-sandbox/network/usr/bin/slirp4netns':(b'x'*128,0o644)})]
   for change in changes:
