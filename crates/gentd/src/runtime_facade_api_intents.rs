@@ -4,7 +4,7 @@ use gent_types::HostEpoch;
 
 use super::{RuntimeFacade, prompt_admission};
 use crate::{
-    agent_chat_api::{self, PromptCommitWake},
+    agent_chat_api::{self, IntentContext, PromptCommitWake},
     agent_chat_intent_error::AgentChatIntentError,
 };
 
@@ -60,18 +60,21 @@ impl RuntimeFacade {
                 &entries,
             )?]);
         }
-        if prompt_admission::prompt_intent(&frame)
+        let workspace_baseline = if prompt_admission::prompt_intent(&frame)
             && let Some(conversation_id) = prompt_admission::admitted_conversation(&frame)
-            && let Err(error) = crate::workspace_changes_recorder::capture_baseline(
+        {
+            crate::workspace_changes_recorder::prepare_baseline(
                 &self.transcript_import_ledger,
                 conversation_id,
-                host_epoch,
             )
-        {
-            eprintln!(
-                "workspace baseline for conversation {conversation_id} was not recorded: {error}"
-            );
-        }
+            .map_err(gent_runtime::RuntimeError::Ledger)?
+        } else {
+            None
+        };
+        let context = IntentContext {
+            host_epoch,
+            workspace_baseline: workspace_baseline.as_deref(),
+        };
         let replies = if let Some(ingress) = &self.ordinary_prompt_ingress {
             let _permit = prompt_admission::prompt_intent(&frame)
                 .then(|| ingress.acquire_prompt())
@@ -83,7 +86,7 @@ impl RuntimeFacade {
                 &self.agent_chat_prompts,
                 &self.agent_chat_switches,
                 &self.agent_chat_forks,
-                host_epoch,
+                context,
                 frame,
                 &mut ingress,
             )
@@ -93,7 +96,7 @@ impl RuntimeFacade {
                 &self.agent_chat_prompts,
                 &self.agent_chat_switches,
                 &self.agent_chat_forks,
-                host_epoch,
+                context,
                 frame,
             )
         }?;

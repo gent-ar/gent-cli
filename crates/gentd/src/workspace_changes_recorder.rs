@@ -1,36 +1,24 @@
 use std::path::Path;
 
 use gent_git::workspace_changes::{changes_since, snapshot_tree};
+use gent_ports::LedgerError;
 use gent_store::SqliteLedger;
-use gent_types::HostEpoch;
 
 use crate::ordinary_lifecycle_control::OrdinaryLifecycleControl;
 
 const TURN_PAGE: usize = 64;
 
-pub(crate) fn capture_baseline(
+pub(crate) fn prepare_baseline(
     ledger: &SqliteLedger,
     conversation_id: &str,
-    host_epoch: HostEpoch,
-) -> Result<(), String> {
-    if ledger
-        .has_workspace_baseline(conversation_id)
-        .map_err(|error| error.to_string())?
-    {
-        return Ok(());
+) -> Result<Option<String>, LedgerError> {
+    if ledger.has_workspace_baseline(conversation_id)? {
+        return Ok(None);
     }
-    let Some(workspace) = ledger
-        .conversation_workspace_path(conversation_id)
-        .map_err(|error| error.to_string())?
-    else {
-        return Ok(());
+    let Some(workspace) = ledger.conversation_workspace_path(conversation_id)? else {
+        return Ok(None);
     };
-    let Ok(tree) = snapshot_tree(Path::new(&workspace)) else {
-        return Ok(());
-    };
-    ledger
-        .record_workspace_baseline(conversation_id, &tree, host_epoch)
-        .map_err(|error| error.to_string())
+    Ok(snapshot_tree(Path::new(&workspace)).ok())
 }
 
 pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, String> {

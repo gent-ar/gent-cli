@@ -25,6 +25,30 @@ fn baseline_event_id(conversation_id: &str) -> String {
     format!("agent-chat-workspace-baseline:{conversation_id}")
 }
 
+pub(super) fn append_workspace_baseline(
+    transaction: &rusqlite::Transaction<'_>,
+    conversation_id: &str,
+    tree: &str,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let event_id = baseline_event_id(conversation_id);
+    if find_event(transaction, &event_id)?.is_some() {
+        return Ok(());
+    }
+    append_event(
+        transaction,
+        &Event {
+            cursor: 0,
+            receipt_id: ReceiptId(event_id.clone()),
+            event_id,
+            host_epoch,
+            kind: "agentChatWorkspaceBaseline".into(),
+            payload: serde_json::json!({ "conversationId": conversation_id, "tree": tree }),
+        },
+    )?;
+    Ok(())
+}
+
 impl SqliteLedger {
     pub fn agent_chat_projection_head(&self) -> Result<u64, LedgerError> {
         self.lock()?
@@ -64,21 +88,7 @@ impl SqliteLedger {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
-        let event_id = baseline_event_id(conversation_id);
-        if find_event(&transaction, &event_id)?.is_some() {
-            return Ok(());
-        }
-        append_event(
-            &transaction,
-            &Event {
-                cursor: 0,
-                receipt_id: ReceiptId(event_id.clone()),
-                event_id,
-                host_epoch,
-                kind: "agentChatWorkspaceBaseline".into(),
-                payload: serde_json::json!({ "conversationId": conversation_id, "tree": tree }),
-            },
-        )?;
+        append_workspace_baseline(&transaction, conversation_id, tree, host_epoch)?;
         transaction.commit().map_err(storage_error)
     }
 

@@ -9,6 +9,7 @@ use gent_types::{
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::super::SqliteLedger;
+use super::super::agent_chat_workspace_changes::append_workspace_baseline;
 use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
 use super::prompt_dispatch::require_open;
 #[path = "prompt_identity.rs"]
@@ -17,7 +18,9 @@ mod identity;
 mod prompt_attachments;
 #[path = "prompt_retry.rs"]
 mod retry;
-use identity::{command_for, digest, disposition, idempotency_key, stable_identity};
+use identity::{
+    command_for, digest, disposition, idempotency_key, stable_identity, user_origin, validate,
+};
 use prompt_attachments::attach_available;
 use retry::{existing, reject_receipt_id_collision};
 
@@ -28,14 +31,36 @@ impl AgentChatPromptLedger for SqliteLedger {
         run: &AgentChatRunId,
         turn: &str,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, Some(run), &user_origin(prompt), Some(turn))
+        save(
+            self,
+            prompt,
+            Some(run),
+            &user_origin(prompt),
+            Some(turn),
+            None,
+        )
     }
 
     fn save_agent_chat_prompt(
         &self,
         prompt: &AgentChatPromptCreate,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, &user_origin(prompt), None)
+        save(self, prompt, None, &user_origin(prompt), None, None)
+    }
+
+    fn save_agent_chat_prompt_with_workspace_baseline(
+        &self,
+        prompt: &AgentChatPromptCreate,
+        tree: &str,
+    ) -> Result<AgentChatPromptSaved, LedgerError> {
+        let origin = user_origin(prompt);
+        let result = save(self, prompt, None, &origin, None, Some(tree));
+        if matches!(result, Err(LedgerError::Busy(_))) {
+            // Preserve the snapshot across one transient writer timeout. The receipt fence
+            // keeps the operation idempotent if the original result was already settled.
+            return save(self, prompt, None, &origin, None, Some(tree));
+        }
+        result
     }
 
     fn save_agent_chat_prompt_with_origin(
@@ -43,7 +68,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         prompt: &AgentChatPromptCreate,
         origin: &AgentChatPromptOrigin,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, origin, None)
+        save(self, prompt, None, origin, None, None)
     }
 
     fn save_agent_chat_prompt_for_run(
@@ -57,13 +82,8 @@ impl AgentChatPromptLedger for SqliteLedger {
             Some(expected_run_id),
             &user_origin(prompt),
             None,
+            None,
         )
-    }
-}
-
-fn user_origin(prompt: &AgentChatPromptCreate) -> AgentChatPromptOrigin {
-    AgentChatPromptOrigin::User {
-        client_request_id: Some(prompt.request_id.0.clone()),
     }
 }
 
@@ -73,12 +93,20 @@ fn save(
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
     steer_turn: Option<&str>,
+    workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     let mut connection = ledger.lock()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
-    let saved = save_in(&transaction, prompt, expected_run_id, origin, steer_turn)?;
+    let saved = save_in(
+        &transaction,
+        prompt,
+        expected_run_id,
+        origin,
+        steer_turn,
+        workspace_baseline,
+    )?;
     transaction.commit().map_err(storage_error)?;
     Ok(saved)
 }
@@ -89,6 +117,7 @@ pub(in crate::sqlite) fn save_in(
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
     steer_turn: Option<&str>,
+    workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     validate(prompt)?;
     let mut command = command_for(prompt);
@@ -141,6 +170,14 @@ pub(in crate::sqlite) fn save_in(
         return Err(LedgerError::Invariant(
             "agent chat prompt run is no longer the durable current run".into(),
         ));
+    }
+    if let Some(tree) = workspace_baseline {
+        append_workspace_baseline(
+            transaction,
+            &prompt.conversation_id.0,
+            tree,
+            prompt.host_epoch,
+        )?;
     }
     let message = insert_prompt(transaction, prompt, &run_id)?;
     attach_available(transaction, &message.turn_id, &prompt.attachment_ids)?;
@@ -202,40 +239,6 @@ pub(in crate::sqlite) fn save_in(
         delivery: prompt.disposition.delivery(),
         tool_source_ids: prompt.tool_source_ids.clone(),
     })
-}
-
-fn validate(prompt: &AgentChatPromptCreate) -> Result<(), LedgerError> {
-    gent_types::validate_tool_source_ids(&prompt.tool_source_ids)
-        .map_err(|error| LedgerError::Invariant(error.to_string()))?;
-    if prompt.text.len() > gent_types::MAX_PROMPT_BYTES {
-        return Err(LedgerError::Rejected(
-            gent_types::AgentChatRejection::PromptTooLarge,
-        ));
-    }
-    if [
-        &prompt.request_id.0,
-        &prompt.receipt_id.0,
-        &prompt.conversation_id.0,
-    ]
-    .into_iter()
-    .any(|value| value.trim().is_empty())
-        || (prompt.text.is_empty() && prompt.attachment_ids.is_empty())
-        || prompt.text.contains('\0')
-        || prompt
-            .attachment_ids
-            .iter()
-            .any(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control))
-        || {
-            let mut ids = prompt.attachment_ids.clone();
-            ids.sort_unstable();
-            ids.windows(2).any(|pair| pair[0] == pair[1])
-        }
-    {
-        return Err(LedgerError::Invariant(
-            "agent chat prompt identity or text is invalid".into(),
-        ));
-    }
-    Ok(())
 }
 
 fn current_run(

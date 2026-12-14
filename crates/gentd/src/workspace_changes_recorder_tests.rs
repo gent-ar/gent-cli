@@ -12,7 +12,7 @@ use gent_types::{
     WorkspaceFileChange, WorkspaceRecord,
 };
 
-use super::{capture_baseline, record_after};
+use super::{prepare_baseline, record_after};
 
 fn git(directory: &std::path::Path, args: &[&str]) {
     assert!(
@@ -61,19 +61,27 @@ fn conversation(
     conversation_id
 }
 
-fn finished_turn(ledger: &SqliteLedger, conversation_id: &AgentChatConversationId, key: &str) {
-    let saved = ledger
-        .save_agent_chat_prompt(&AgentChatPromptCreate {
-            request_id: AgentChatRequestId(format!("request-{key}")),
-            receipt_id: ReceiptId(format!("receipt-{key}")),
-            host_epoch: HostEpoch(1),
-            conversation_id: conversation_id.clone(),
-            disposition: AgentChatPromptDisposition::Send,
-            text: "write files".into(),
-            attachment_ids: vec![],
-            tool_source_ids: vec![],
-        })
-        .unwrap();
+fn finished_turn(
+    ledger: &SqliteLedger,
+    conversation_id: &AgentChatConversationId,
+    key: &str,
+    workspace_baseline: Option<&str>,
+) {
+    let prompt = AgentChatPromptCreate {
+        request_id: AgentChatRequestId(format!("request-{key}")),
+        receipt_id: ReceiptId(format!("receipt-{key}")),
+        host_epoch: HostEpoch(1),
+        conversation_id: conversation_id.clone(),
+        disposition: AgentChatPromptDisposition::Send,
+        text: "write files".into(),
+        attachment_ids: vec![],
+        tool_source_ids: vec![],
+    };
+    let saved = match workspace_baseline {
+        Some(tree) => ledger.save_agent_chat_prompt_with_workspace_baseline(&prompt, tree),
+        None => ledger.save_agent_chat_prompt(&prompt),
+    }
+    .unwrap();
     crate::readiness_test_support::release(ledger, &saved);
     ledger
         .claim_agent_chat_prompt_dispatch("daemon", HostEpoch(1), AgentChatProvider::Claude)
@@ -121,12 +129,20 @@ fn a_finished_turn_records_the_files_a_shell_wrote_since_the_first_prompt() {
     let unversioned = conversation(&ledger, "plain", &plain.path().canonicalize().unwrap());
     let head = ledger.agent_chat_projection_head().unwrap();
 
-    capture_baseline(&ledger, &conversation_id.0, HostEpoch(1)).unwrap();
-    capture_baseline(&ledger, &unversioned.0, HostEpoch(1)).unwrap();
+    let baseline = prepare_baseline(&ledger, &conversation_id.0)
+        .unwrap()
+        .unwrap();
+    assert!(!ledger.has_workspace_baseline(&conversation_id.0).unwrap());
+    assert!(prepare_baseline(&ledger, &unversioned.0).unwrap().is_none());
     fs::write(workspace.join("heredoc.txt"), "one\ntwo\n").unwrap();
     fs::write(workspace.join("existing.txt"), "kept\nmore\n").unwrap();
-    finished_turn(&ledger, &conversation_id, "git");
-    finished_turn(&ledger, &unversioned, "plain");
+    finished_turn(&ledger, &conversation_id, "git", Some(&baseline));
+    finished_turn(&ledger, &unversioned, "plain", None);
+    assert!(
+        prepare_baseline(&ledger, &conversation_id.0)
+            .unwrap()
+            .is_none()
+    );
 
     let cursor = record_after(&ledger, head).unwrap();
     assert!(cursor > head);
@@ -164,7 +180,12 @@ fn commits_without_a_terminal_advance_to_the_head_and_a_later_terminal_records_o
     git(&workspace, &["init", "--quiet"]);
     let conversation_id = conversation(&ledger, "git", &workspace);
     let start = ledger.agent_chat_projection_head().unwrap();
-    capture_baseline(&ledger, &conversation_id.0, HostEpoch(1)).unwrap();
+    let baseline = prepare_baseline(&ledger, &conversation_id.0)
+        .unwrap()
+        .unwrap();
+    ledger
+        .record_workspace_baseline(&conversation_id.0, &baseline, HostEpoch(1))
+        .unwrap();
     ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {
             request_id: AgentChatRequestId("request-waiting".into()),
@@ -184,7 +205,7 @@ fn commits_without_a_terminal_advance_to_the_head_and_a_later_terminal_records_o
     assert_eq!(cursor, head);
 
     fs::write(workspace.join("written.txt"), "one\n").unwrap();
-    finished_turn(&ledger, &conversation_id, "git");
+    finished_turn(&ledger, &conversation_id, "git", None);
     let cursor = record_after(&ledger, cursor).unwrap();
     assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);
     let cursor = record_after(&ledger, cursor).unwrap();

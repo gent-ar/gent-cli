@@ -32,6 +32,17 @@ pub trait AgentChatPromptLedger: Send + Sync {
         prompt: &AgentChatPromptCreate,
     ) -> Result<AgentChatPromptSaved, LedgerError>;
 
+    /// Saves a prompt and its first workspace baseline in the same transaction.
+    fn save_agent_chat_prompt_with_workspace_baseline(
+        &self,
+        _: &AgentChatPromptCreate,
+        _: &str,
+    ) -> Result<AgentChatPromptSaved, LedgerError> {
+        Err(LedgerError::Invariant(
+            "atomic prompt workspace baseline is unavailable".into(),
+        ))
+    }
+
     /// Saves a prompt only if the conversation still selects the reviewed run.
     ///
     /// The default fails closed so existing read/persistence fakes cannot accidentally claim

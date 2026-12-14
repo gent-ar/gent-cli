@@ -13,7 +13,9 @@ use gent_types::{
     ReceiptId,
 };
 
-use crate::agent_chat_api::{PromptCommitWake, PromptWake, exchange, exchange_with_wake};
+use crate::agent_chat_api::{
+    IntentContext, PromptCommitWake, PromptWake, exchange, exchange_with_wake,
+};
 
 struct Wake {
     calls: Cell<u8>,
@@ -55,7 +57,10 @@ fn generic_prompt_persistence_holds_send_without_notifying_lifecycle() {
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         create(),
     )
     .unwrap();
@@ -73,7 +78,10 @@ fn generic_prompt_persistence_holds_send_without_notifying_lifecycle() {
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         AgentChatIntentFrame::SendPrompt {
             request_id: AgentChatRequestId("prompt-request".into()),
             receipt_id: ReceiptId("prompt-receipt".into()),
@@ -101,7 +109,10 @@ fn unavailable_generic_wake_cannot_make_a_held_prompt_claimable() {
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         create(),
     )
     .unwrap();
@@ -122,7 +133,10 @@ fn unavailable_generic_wake_cannot_make_a_held_prompt_claimable() {
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         AgentChatIntentFrame::SendPrompt {
             request_id: AgentChatRequestId("prompt-request".into()),
             receipt_id: ReceiptId("prompt-receipt".into()),
@@ -158,7 +172,10 @@ fn readiness_authority_receives_queued_prompts_without_changing_queued_delivery(
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         create(),
     )
     .unwrap();
@@ -179,7 +196,10 @@ fn readiness_authority_receives_queued_prompts_without_changing_queued_delivery(
         &prompts,
         &switches,
         &forks,
-        gent_types::HostEpoch(1),
+        IntentContext {
+            host_epoch: gent_types::HostEpoch(1),
+            workspace_baseline: None,
+        },
         AgentChatIntentFrame::QueuePrompt {
             request_id: AgentChatRequestId("queue-request".into()),
             receipt_id: ReceiptId("queue-receipt".into()),

@@ -80,14 +80,28 @@ impl<L: AgentChatPromptLedger> AgentChatPromptService<L> {
         &self,
         request: &AgentChatPromptRequest,
     ) -> Result<AgentChatPromptResult, RuntimeError> {
+        self.submit_with_workspace_baseline(request, None)
+    }
+
+    /// Persists an optional first Git baseline together with the prompt receipt.
+    pub fn submit_with_workspace_baseline(
+        &self,
+        request: &AgentChatPromptRequest,
+        workspace_baseline: Option<&str>,
+    ) -> Result<AgentChatPromptResult, RuntimeError> {
         gent_types::validate_tool_source_ids(&request.tool_source_ids)
             .map_err(|error| gent_ports::LedgerError::Invariant(error.to_string()))?;
         if self.authority != AgentChatPromptAuthority::Approved {
             return Ok(AgentChatPromptResult::DeniedObserver);
         }
-        Ok(AgentChatPromptResult::Saved(Box::new(
-            self.ledger.save_agent_chat_prompt(&to_create(request))?,
-        )))
+        let create = to_create(request);
+        let saved = match workspace_baseline {
+            Some(tree) => self
+                .ledger
+                .save_agent_chat_prompt_with_workspace_baseline(&create, tree)?,
+            None => self.ledger.save_agent_chat_prompt(&create)?,
+        };
+        Ok(AgentChatPromptResult::Saved(Box::new(saved)))
     }
 
     /// Persists a prompt only when the exact reviewed run remains current.

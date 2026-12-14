@@ -3,12 +3,13 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use gent_ports::{ClaurstPromptAttachment, ClaurstSourceId, PrivateClaurstBridge};
-use gent_types::AgentChatPromptSaved;
+use gent_runtime::AgentChatPromptDispatchResult;
+use gent_types::{AgentChatPromptSaved, AgentChatProvider};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 use tokio::task::JoinHandle;
 
 use super::compaction::Work;
-use super::{ActivePrompt, ClaurstLifecycleLedger, ClaurstPromptLifecycle};
+use super::{ActivePrompt, ClaurstLifecycleLedger, ClaurstPromptLifecycle, display};
 use crate::claurst_runtime_factory::ClaurstRuntimeFactory;
 
 #[derive(Debug)]
@@ -53,6 +54,42 @@ where
     B: PrivateClaurstBridge,
     F: ClaurstRuntimeFactory,
 {
+    pub(super) async fn claim_and_start(&mut self) -> Result<bool, String>
+    where
+        L: 'static,
+    {
+        let running = self
+            .active
+            .values()
+            .map(|active| active.saved.run_id.clone())
+            .collect::<Vec<_>>();
+        let coordinator_id = self.coordinator_id.clone();
+        let host_epoch = self.host_epoch;
+        let result = crate::transport::off_runtime(&self.dispatches, move |dispatches| {
+            dispatches.claim_excluding_runs(
+                &coordinator_id,
+                host_epoch,
+                AgentChatProvider::Claurst,
+                &running,
+            )
+        })
+        .await
+        .map_err(display)?;
+        match result {
+            Err(gent_runtime::RuntimeError::Ledger(gent_ports::LedgerError::Busy(_))) => {
+                // Retry the unclaimed work without blocking IPC or stopping the cadence.
+                tokio::time::sleep(crate::ordinary_lifecycle_cadence::ACTIVE_POLL_INTERVAL).await;
+                Ok(true)
+            }
+            Err(error) => Err(display(error)),
+            Ok(
+                AgentChatPromptDispatchResult::DeniedObserver
+                | AgentChatPromptDispatchResult::Empty,
+            ) => Ok(false),
+            Ok(AgentChatPromptDispatchResult::Claimed(saved)) => self.start_claimed(*saved).await,
+        }
+    }
+
     pub(super) fn attachment_prompt(
         &self,
         saved: &AgentChatPromptSaved,

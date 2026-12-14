@@ -1,4 +1,7 @@
-use gent_types::{AgentChatPromptCreate, AgentChatPromptDisposition, Command};
+use gent_ports::LedgerError;
+use gent_types::{
+    AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptOrigin, Command,
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -36,4 +39,44 @@ pub(super) const fn disposition(value: AgentChatPromptDisposition) -> &'static s
         AgentChatPromptDisposition::Send => "send",
         AgentChatPromptDisposition::Queue => "queue",
     }
+}
+
+pub(super) fn user_origin(prompt: &AgentChatPromptCreate) -> AgentChatPromptOrigin {
+    AgentChatPromptOrigin::User {
+        client_request_id: Some(prompt.request_id.0.clone()),
+    }
+}
+
+pub(super) fn validate(prompt: &AgentChatPromptCreate) -> Result<(), LedgerError> {
+    gent_types::validate_tool_source_ids(&prompt.tool_source_ids)
+        .map_err(|error| LedgerError::Invariant(error.to_string()))?;
+    if prompt.text.len() > gent_types::MAX_PROMPT_BYTES {
+        return Err(LedgerError::Rejected(
+            gent_types::AgentChatRejection::PromptTooLarge,
+        ));
+    }
+    if [
+        &prompt.request_id.0,
+        &prompt.receipt_id.0,
+        &prompt.conversation_id.0,
+    ]
+    .into_iter()
+    .any(|value| value.trim().is_empty())
+        || (prompt.text.is_empty() && prompt.attachment_ids.is_empty())
+        || prompt.text.contains('\0')
+        || prompt
+            .attachment_ids
+            .iter()
+            .any(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control))
+        || {
+            let mut ids = prompt.attachment_ids.clone();
+            ids.sort_unstable();
+            ids.windows(2).any(|pair| pair[0] == pair[1])
+        }
+    {
+        return Err(LedgerError::Invariant(
+            "agent chat prompt identity or text is invalid".into(),
+        ));
+    }
+    Ok(())
 }
