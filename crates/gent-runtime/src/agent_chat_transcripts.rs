@@ -132,6 +132,13 @@ mod tests {
             })
         }
 
+        fn interrupted_reply_before(
+            &self,
+            _: &gent_types::ConversationMessage,
+        ) -> Result<Option<String>, LedgerError> {
+            unreachable!("transcript ingress does not read interrupted replies")
+        }
+
         fn normalized_transcript_page(
             &self,
             _: &AgentChatConversationId,

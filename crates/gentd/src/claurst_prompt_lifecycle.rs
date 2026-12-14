@@ -209,7 +209,7 @@ where
 #[async_trait]
 impl<L, B, F> AsyncOrdinaryLifecycleHost for ClaurstPromptLifecycle<L, B, F>
 where
-    L: ClaurstLifecycleLedger + Send,
+    L: ClaurstLifecycleLedger + 'static,
     B: PrivateClaurstBridge + Send + std::fmt::Debug,
     F: ClaurstRuntimeFactory,
 {

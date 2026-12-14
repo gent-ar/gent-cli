@@ -5,6 +5,15 @@ use gent_types::ConversationContentPage;
 use crate::LedgerError;
 
 pub trait ConversationContentReader: Send + Sync {
+    /// Reads the immutable ordinal only if the message belongs to this conversation.
+    /// # Errors
+    /// Returns an error when the ordinal cannot be read from durable storage.
+    fn conversation_message_ordinal(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<Option<u64>, LedgerError>;
+
     /// Reads a bounded newest-first page before an exclusive immutable ordinal.
     ///
     /// # Errors

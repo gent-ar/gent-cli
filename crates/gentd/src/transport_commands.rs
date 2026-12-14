@@ -9,7 +9,10 @@ pub(super) async fn command_frame<R: RuntimeApi>(
 ) -> Result<WireFrame, String> {
     match serde_json::from_value::<WireFrame>(raw) {
         Ok(WireFrame::OnboardingRequest) => Ok(WireFrame::Onboarding(runtime.onboarding())),
-        Ok(WireFrame::StatusRequest) => runtime.status().map(WireFrame::Status),
+        Ok(WireFrame::StatusRequest) => super::off_runtime(runtime, |runtime| runtime.status())
+            .await
+            .map_err(|error| error.to_string())?
+            .map(WireFrame::Status),
         Ok(WireFrame::DoctorRequest) => Ok(WireFrame::DoctorReport(runtime.doctor())),
         Ok(WireFrame::DependencyPlanRequest(request)) => {
             Ok(WireFrame::DependencyPlan(runtime.dependency_plan(request)))

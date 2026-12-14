@@ -17,14 +17,19 @@ fn selection(mode: AgentChatMode) -> AgentChatSelection {
 
 fn ledger() -> SqliteLedger {
     let ledger = SqliteLedger::in_memory().unwrap();
+    create_conversation(&ledger, "conversation", "run");
+    ledger
+}
+
+fn create_conversation(ledger: &SqliteLedger, conversation: &str, run: &str) {
     ledger
         .create_agent_chat_conversation_in_workspace(
             &AgentChatConversationCreate {
-                receipt_id: ReceiptId("create".into()),
-                idempotency_key: "create".into(),
+                receipt_id: ReceiptId(format!("create-{conversation}")),
+                idempotency_key: format!("create-{conversation}"),
                 host_epoch: HostEpoch(1),
-                conversation_id: AgentChatConversationId("conversation".into()),
-                run_id: AgentChatRunId("run".into()),
+                conversation_id: AgentChatConversationId(conversation.into()),
+                run_id: AgentChatRunId(run.into()),
                 selection: selection(AgentChatMode::Agent),
             },
             &WorkspaceRecord {
@@ -33,7 +38,6 @@ fn ledger() -> SqliteLedger {
             },
         )
         .unwrap();
-    ledger
 }
 
 fn summaries(ledger: &SqliteLedger, after: u64) -> Vec<(u64, serde_json::Value)> {
@@ -60,6 +64,43 @@ fn switch(ledger: &SqliteLedger, key: &str) -> AgentChatSelectionSwitched {
             context_policy: ContextPolicy::Preserve,
         })
         .unwrap()
+}
+
+#[test]
+fn summary_follow_pages_latest_changes_and_then_advances_past_unrelated_events() {
+    let ledger = ledger();
+    create_conversation(&ledger, "other", "other-run");
+    let tail = {
+        let connection = ledger.lock().unwrap();
+        super::append_summary(&connection, "conversation", "first").unwrap();
+        super::append_summary(&connection, "other", "other").unwrap();
+        super::append_summary(&connection, "conversation", "latest").unwrap();
+        connection.execute(
+            "INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload)
+             VALUES ('conversation', 'unrelated', 'activity', '{}')",
+            [],
+        ).unwrap();
+        u64::try_from(connection.last_insert_rowid()).unwrap()
+    };
+
+    let first = ledger.agent_chat_summary_changes(0, 1).unwrap();
+    assert_eq!(first.changes.len(), 1);
+    assert_eq!(first.changes[0].conversation_id, "other");
+    assert_eq!(first.changes[0].run_id.as_deref(), Some("other-run"));
+    let second = ledger
+        .agent_chat_summary_changes(first.through_cursor, 2)
+        .unwrap();
+    assert_eq!(second.changes.len(), 1);
+    assert_eq!(second.changes[0].conversation_id, "conversation");
+    assert_eq!(second.changes[0].cursor, tail - 1);
+    assert_eq!(second.through_cursor, tail);
+    assert!(
+        ledger
+            .agent_chat_summary_changes(tail, 2)
+            .unwrap()
+            .changes
+            .is_empty()
+    );
 }
 
 #[test]

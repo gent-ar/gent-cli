@@ -1,6 +1,6 @@
 use gent_ports::LedgerError;
 use gent_types::{AgentChatConversationId, AgentChatRunId};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 
 use super::super::super::queries::storage_error;
@@ -10,19 +10,16 @@ pub(super) fn message_ordinal(
     source_conversation_id: &str,
     message_id: &str,
 ) -> Result<u64, LedgerError> {
-    transaction
-        .query_row(
-            "SELECT ordinal FROM conversation_message_ordinals WHERE conversation_id = ?1 AND message_id = ?2",
-            params![source_conversation_id, message_id],
-            |row| row.get::<_, u64>(0),
+    super::super::super::conversation_prompts::message_ordinal(
+        transaction,
+        source_conversation_id,
+        message_id,
+    )?
+    .ok_or_else(|| {
+        LedgerError::Invariant(
+            "agent chat fork point does not belong to the source conversation".into(),
         )
-        .optional()
-        .map_err(storage_error)?
-        .ok_or_else(|| {
-            LedgerError::Invariant(
-                "agent chat fork point does not belong to the source conversation".into(),
-            )
-        })
+    })
 }
 
 pub(super) struct SourceMessage {

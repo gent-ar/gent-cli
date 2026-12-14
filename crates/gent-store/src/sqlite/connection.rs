@@ -28,16 +28,19 @@ impl SqliteLedger {
         if !path.try_exists().map_err(storage_error)? {
             return Ok(None);
         }
-        let connection = Connection::open_with_flags(
-            path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(storage_error)?;
+        let connection = open_host_reader(path)?;
         super::queries::host_ingress(&connection).map(Some)
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, LedgerError> {
-        Self::from_connection(Connection::open(path).map_err(storage_error)?)
+        let path = path.as_ref();
+        let connection = Connection::open(path).map_err(storage_error)?;
+        let on_disk = connection.path().is_some_and(|path| !path.is_empty());
+        let mut ledger = Self::from_connection(connection)?;
+        if on_disk {
+            ledger.host_reader = Some(Arc::new(Mutex::new(open_host_reader(path)?)));
+        }
+        Ok(ledger)
     }
 
     pub fn in_memory() -> Result<Self, LedgerError> {
@@ -54,8 +57,22 @@ impl SqliteLedger {
         fresh_schema::apply(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            host_reader: None,
             commits: CommitNotifier::new(),
         })
+    }
+
+    pub(super) fn read_host_ingress(&self) -> Result<gent_ports::HostIngress, LedgerError> {
+        // WAL readers can observe the last committed epoch while a write is busy.
+        // Keep this lightweight status read independent of the shared writer lock.
+        match &self.host_reader {
+            Some(reader) => super::queries::host_ingress(
+                &*reader
+                    .lock()
+                    .map_err(|error| LedgerError::Storage(error.to_string()))?,
+            ),
+            None => super::queries::host_ingress(&*self.lock()?),
+        }
     }
 
     pub fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -77,6 +94,14 @@ impl SqliteLedger {
             .map(|connection| self.commits.guard(connection))
             .map_err(|error| LedgerError::Storage(error.to_string()))
     }
+}
+
+fn open_host_reader(path: &Path) -> Result<Connection, LedgerError> {
+    Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(storage_error)
 }
 
 #[cfg(test)]
@@ -133,5 +158,25 @@ mod runtime_owner_reads {
             Some(expected)
         );
         assert_eq!(ledger.host_ingress().unwrap(), expected);
+    }
+
+    #[test]
+    fn host_status_can_read_the_committed_epoch_while_the_writer_is_locked() {
+        let root = tempfile::tempdir().unwrap();
+        let ledger = SqliteLedger::open(root.path().join("gent.db")).unwrap();
+        let before = ledger.host_ingress().unwrap();
+        let writer = ledger.lock().unwrap();
+        let status_reader = ledger.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || send.send(status_reader.host_ingress()));
+        let observed = receive.recv_timeout(Duration::from_secs(2));
+        drop(writer);
+        reader.join().unwrap().unwrap();
+        assert_eq!(observed.unwrap().unwrap(), before);
+        ledger.close_ingress(before.epoch).unwrap();
+        assert_eq!(
+            ledger.host_ingress().unwrap().mode,
+            gent_ports::IngressMode::Closed
+        );
     }
 }

@@ -59,6 +59,18 @@ impl History {
 }
 
 impl ConversationContentReader for History {
+    fn conversation_message_ordinal(
+        &self,
+        _: &str,
+        message_id: &str,
+    ) -> Result<Option<u64>, LedgerError> {
+        Ok(self
+            .entries
+            .iter()
+            .find(|entry| entry.message_id == message_id)
+            .map(|entry| entry.ordinal))
+    }
+
     fn read_conversation_content(
         &self,
         conversation_id: &str,
@@ -93,6 +105,13 @@ impl TranscriptLedger for History {
         _: &NormalizedTranscriptAppend,
     ) -> Result<NormalizedTranscriptEvent, LedgerError> {
         unreachable!("context projection never writes transcripts")
+    }
+
+    fn interrupted_reply_before(
+        &self,
+        _: &gent_types::ConversationMessage,
+    ) -> Result<Option<String>, LedgerError> {
+        unreachable!("context projection does not look up a single interrupted reply")
     }
 
     fn normalized_transcript_page(
@@ -148,6 +167,20 @@ fn long_history_keeps_the_newest_bounded_turns_instead_of_failing() {
 }
 
 #[test]
+fn a_held_prompt_can_recover_its_boundary_after_hundreds_of_newer_messages() {
+    let artifact = ConversationContextArtifactService::new(History::new(250, 8))
+        .project_before_message(AgentChatConversationId("conversation".into()), "message-20")
+        .unwrap();
+
+    assert_eq!(artifact.context_through_ordinal, 19);
+    assert_eq!(artifact.entries.last().unwrap().ordinal, 19);
+    assert_eq!(
+        artifact.transcript_events.last().unwrap().turn_id,
+        "turn-19"
+    );
+}
+
+#[test]
 fn oversized_history_drops_the_oldest_turns_within_the_byte_bound() {
     let artifact = project(History::new(12, 60 * 1024), 12);
     assert!(serde_json::to_vec(&artifact).unwrap().len() <= 512 * 1024);
@@ -159,6 +192,49 @@ fn oversized_history_drops_the_oldest_turns_within_the_byte_bound() {
             .iter()
             .any(|entry| entry.turn_id == event.turn_id)
     }));
+}
+
+#[test]
+fn escaped_history_fits_when_a_provider_starts_a_fresh_session() {
+    let mut history = History::new(25, 8);
+    for event in &mut history.events {
+        event.text = r#"{ "path": "X:\Dev\video-studio" }"#.repeat(680);
+    }
+
+    let artifact = ConversationContextArtifactService::new(history)
+        .project_before_message(AgentChatConversationId("conversation".into()), "message-25")
+        .unwrap();
+
+    assert!(serde_json::to_vec(&artifact).unwrap().len() <= 512 * 1024);
+    assert!(artifact.earlier_history_omitted);
+    assert_eq!(artifact.context_through_ordinal, 24);
+    assert_eq!(artifact.entries.last().unwrap().ordinal, 24);
+    assert_eq!(
+        artifact.transcript_events.last().unwrap().turn_id,
+        "turn-24"
+    );
+}
+
+#[test]
+fn a_single_prompt_larger_than_the_context_budget_is_omitted() {
+    let mut history = History::new(1, 8);
+    history.entries[0].text = "x".repeat(600 * 1024);
+
+    let artifact = project(history, 1);
+
+    assert!(artifact.earlier_history_omitted);
+    assert_eq!(artifact.context_through_ordinal, 1);
+    assert!(artifact.entries.is_empty());
+    assert!(artifact.transcript_events.is_empty());
+    let input = gent_drivers::conversation_context_input::render_fresh_conversation_input(
+        &artifact, "continue", 1_024,
+    )
+    .unwrap();
+    assert_eq!(
+        input.window(),
+        gent_drivers::conversation_context_input::HistoryWindow::Truncated
+    );
+    assert!(input.prompt().contains("Earlier history was omitted"));
 }
 
 fn child_run(policy: ContextPolicy, through: u64) -> AgentChatRunContext {

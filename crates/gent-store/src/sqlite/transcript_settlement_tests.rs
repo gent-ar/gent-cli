@@ -1,6 +1,6 @@
 use gent_ports::{
     AgentChatProjectionLedger, AgentChatPromptLedger, AgentChatReadLedger,
-    AgentChatWorkspaceLedger, TranscriptLedger,
+    AgentChatWorkspaceLedger, ConversationPromptLedger, TranscriptLedger,
 };
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
@@ -209,6 +209,34 @@ fn settling_an_interrupted_turn_appends_its_unfinished_reply_after_every_committ
             .iter()
             .any(|event| event.turn_id == steer)
     );
+}
+
+#[test]
+fn a_follow_up_reads_only_the_settled_interrupted_reply_from_its_previous_turn() {
+    let (_directory, ledger) = conversation();
+    let first = prompt(&ledger, "first");
+    stream(&ledger, &first, &[("partial", ANSWER, "unfinished", true)]);
+    settle(&ledger, &first, DurableTurnPhase::Interrupted);
+
+    let second = prompt(&ledger, "second");
+    let messages = ledger.list_run_messages("run").unwrap();
+    assert_eq!(ledger.interrupted_reply_before(&messages[0]).unwrap(), None);
+    assert_eq!(
+        ledger
+            .interrupted_reply_before(&messages[1])
+            .unwrap()
+            .as_deref(),
+        Some("unfinished")
+    );
+    let mut switched = messages[1].clone();
+    switched.run_id = "other-run".into();
+    assert_eq!(ledger.interrupted_reply_before(&switched).unwrap(), None);
+
+    stream(&ledger, &second, &[("final", ANSWER, "finished", false)]);
+    settle(&ledger, &second, DurableTurnPhase::Completed);
+    prompt(&ledger, "third");
+    let messages = ledger.list_run_messages("run").unwrap();
+    assert_eq!(ledger.interrupted_reply_before(&messages[2]).unwrap(), None);
 }
 
 #[test]

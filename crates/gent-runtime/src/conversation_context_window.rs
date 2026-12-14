@@ -4,6 +4,7 @@ use gent_types::{
     ConversationContentEntry, INTERRUPTED_REPLY_EVENT_PREFIX, NormalizedTranscriptEvent,
     NormalizedTranscriptKind,
 };
+use serde::Serialize;
 
 const ITEM_OVERHEAD_BYTES: usize = 256;
 
@@ -19,44 +20,63 @@ pub(crate) fn drop_oldest_until_within(
     entries: &mut VecDeque<ConversationContentEntry>,
     events: &mut VecDeque<NormalizedTranscriptEvent>,
     limit: usize,
-) -> bool {
-    let mut size = entries
-        .iter()
-        .map(|entry| weight(&entry.text))
-        .chain(events.iter().map(|event| weight(&event.text)))
-        .sum::<usize>();
-    let dropped = size > limit;
-    while size > limit {
-        let imported = events
+) -> Result<bool, serde_json::Error> {
+    let mut measured_entries = measure_items(entries.drain(..))?;
+    let mut measured_events = measure_items(events.drain(..))?;
+    // Each measured item includes a comma. The final item in each array needs none.
+    let mut size = measured_entries.iter().map(|(_, size)| size).sum::<usize>()
+        + measured_events.iter().map(|(_, size)| size).sum::<usize>();
+    let mut dropped = false;
+    while size
+        - usize::from(!measured_entries.is_empty())
+        - usize::from(!measured_events.is_empty())
+        > limit
+    {
+        dropped = true;
+        let imported = measured_events
             .front()
-            .is_some_and(|event| event.event_id.starts_with("import:"));
-        let removed = if imported || entries.len() <= 1 {
-            events.pop_front().map(|event| weight(&event.text))
+            .is_some_and(|(event, _)| event.event_id.starts_with("import:"));
+        if imported || measured_entries.len() <= 1 && !measured_events.is_empty() {
+            if let Some((_, event_size)) = measured_events.pop_front() {
+                size -= event_size;
+            }
         } else {
-            drop_oldest_turn(entries, events)
-        };
-        let Some(removed) = removed else {
-            return dropped;
-        };
-        size -= removed;
+            size -= drop_oldest_turn(&mut measured_entries, &mut measured_events);
+        }
     }
-    dropped
+    entries.extend(measured_entries.into_iter().map(|(entry, _)| entry));
+    events.extend(measured_events.into_iter().map(|(event, _)| event));
+    Ok(dropped)
 }
 
 fn drop_oldest_turn(
-    entries: &mut VecDeque<ConversationContentEntry>,
-    events: &mut VecDeque<NormalizedTranscriptEvent>,
-) -> Option<usize> {
-    let entry = entries.pop_front()?;
-    let mut removed = weight(&entry.text);
-    events.retain(|event| {
+    entries: &mut VecDeque<(ConversationContentEntry, usize)>,
+    events: &mut VecDeque<(NormalizedTranscriptEvent, usize)>,
+) -> usize {
+    let (entry, mut removed) = entries.pop_front().expect("an over-budget turn remains");
+    events.retain(|(event, size)| {
         let owned = event.turn_id == entry.turn_id;
         if owned {
-            removed += weight(&event.text);
+            removed += size;
         }
         !owned
     });
-    Some(removed)
+    removed
+}
+
+fn measure_items<T: Serialize>(
+    items: impl Iterator<Item = T>,
+) -> serde_json::Result<VecDeque<(T, usize)>> {
+    items
+        .map(|item| {
+            let size = json_len(&item)? + 1;
+            Ok((item, size))
+        })
+        .collect()
+}
+
+pub(crate) fn json_len(value: &impl Serialize) -> serde_json::Result<usize> {
+    serde_json::to_vec(value).map(|bytes| bytes.len())
 }
 
 pub(crate) const fn weight(text: &str) -> usize {

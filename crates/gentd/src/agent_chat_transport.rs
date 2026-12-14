@@ -53,9 +53,20 @@ where
     dispatch_port(stream, runtime, capabilities, raw).await
 }
 
-fn waiting_frame(capabilities: &CapabilitySet, raw: &Value) -> Option<AgentChatIntentFrame> {
+pub(super) fn waiting_frame(
+    capabilities: &CapabilitySet,
+    raw: &Value,
+) -> Option<AgentChatIntentFrame> {
     let frame = serde_json::from_value::<AgentChatIntentFrame>(raw.clone()).ok()?;
     let off_thread = match frame {
+        AgentChatIntentFrame::SendPrompt { .. }
+        | AgentChatIntentFrame::SendPromptWithTools { .. }
+        | AgentChatIntentFrame::QueuePrompt { .. }
+        | AgentChatIntentFrame::QueuePromptWithTools { .. }
+        | AgentChatIntentFrame::ContinueFromSavedHistory { .. } => capabilities
+            .0
+            .iter()
+            .any(|capability| capability == AGENT_CHAT_INTENTS_CAPABILITY),
         AgentChatIntentFrame::WaitForConversations { .. }
         | AgentChatIntentFrame::CreateLinkedConversation {
             wait_seconds: Some(_),

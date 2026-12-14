@@ -103,15 +103,31 @@ fn an_unprompted_warm_process_expires_before_a_served_one() {
         idle("served-long", 10, true, true),
     ];
 
-    assert_eq!(super::expired(runs), ["unprompted", "served-long"]);
+    assert_eq!(super::expired(runs, false), ["unprompted", "served-long"]);
 }
 
 #[test]
 fn a_superseded_run_is_reaped_immediately() {
     assert_eq!(
-        super::expired([idle("old", 0, false, false), idle("new", 0, false, true)]),
+        super::expired(
+            [idle("old", 0, false, false), idle("new", 0, false, true)],
+            false
+        ),
         ["old"]
     );
+}
+
+#[test]
+fn either_low_physical_memory_or_low_commit_reaps_recent_idle_sessions() {
+    let mib = 1024 * 1024;
+    assert!(!super::low_memory_headroom(512 * mib, Some(1024 * mib)));
+    assert!(!super::low_memory_headroom(512 * mib, None));
+    for (physical, commit) in [(511 * mib, None), (2048 * mib, Some(1023 * mib))] {
+        let current = [idle("warm", 0, false, true), idle("served", 1, true, true)];
+        let pressure = super::low_memory_headroom(physical, commit);
+        assert!(pressure);
+        assert_eq!(super::expired(current, pressure), ["warm", "served"]);
+    }
 }
 
 #[test]

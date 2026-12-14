@@ -80,7 +80,8 @@ pub fn render_fresh_conversation_input(
         return Err(ConversationContextInputError::InvalidContext);
     }
     validate_context(context)?;
-    let (prompt, window) = if context.entries.is_empty()
+    let (prompt, window) = if !context.earlier_history_omitted
+        && context.entries.is_empty()
         && context.transcript_events.is_empty()
         && context.summary.is_none()
     {
@@ -211,7 +212,8 @@ fn validate_context(
     }
     if (context.context_through_ordinal > 0
         && context.entries.is_empty()
-        && context.summary.is_none())
+        && context.summary.is_none()
+        && (!context.earlier_history_omitted || !context.transcript_events.is_empty()))
         || (context.context_through_ordinal == 0 && !context.entries.is_empty())
         || digest_entries(&context.entries) != context.content_digest_sha256
         || !valid_digest(&context.transcript_digest_sha256)

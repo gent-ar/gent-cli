@@ -2,14 +2,36 @@
 
 use gent_ports::{LedgerError, TranscriptLedger};
 use gent_types::{
-    AgentChatConversationId, NormalizedTranscriptAppend, NormalizedTranscriptEvent,
-    NormalizedTranscriptKind, NormalizedTranscriptPage,
+    AgentChatConversationId, ConversationMessage, INTERRUPTED_REPLY_EVENT_PREFIX,
+    NormalizedTranscriptAppend, NormalizedTranscriptEvent, NormalizedTranscriptKind,
+    NormalizedTranscriptPage,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::{SqliteLedger, queries::storage_error};
 
 const MAX_PAGE_LIMIT: u16 = 100;
+
+const INTERRUPTED_REPLY_BEFORE: &str = "
+    WITH previous AS (
+        SELECT p.message_id FROM conversation_message_ordinals current
+        JOIN conversation_message_ordinals p ON p.conversation_id = current.conversation_id
+        WHERE current.message_id = ?1 AND current.conversation_id = ?2 AND p.ordinal < current.ordinal
+        ORDER BY p.ordinal DESC LIMIT 1
+    ), reply AS (
+        SELECT e.turn_id, e.cursor, e.event_id, e.text
+        FROM agent_chat_transcript_events e
+        WHERE e.turn_id = (
+            SELECT m.turn_id FROM previous p JOIN conversation_messages m ON m.message_id = p.message_id
+            WHERE m.run_id = ?3
+        ) AND e.kind = 'assistantMessage' AND e.is_partial = 0
+        ORDER BY e.cursor DESC LIMIT 1
+    )
+    SELECT event_id, text FROM reply r
+    WHERE NOT EXISTS (
+        SELECT 1 FROM agent_chat_transcript_events e WHERE e.turn_id = r.turn_id
+          AND e.kind = 'assistantMessage' AND e.is_partial = 1 AND e.cursor > r.cursor
+    )";
 
 impl TranscriptLedger for SqliteLedger {
     fn append_normalized_transcript(
@@ -27,6 +49,25 @@ impl TranscriptLedger for SqliteLedger {
         limit: u16,
     ) -> Result<NormalizedTranscriptPage, LedgerError> {
         page(self, conversation_id, after_cursor, limit)
+    }
+
+    fn interrupted_reply_before(
+        &self,
+        message: &ConversationMessage,
+    ) -> Result<Option<String>, LedgerError> {
+        let connection = self.lock()?;
+        let reply = connection
+            .prepare_cached(INTERRUPTED_REPLY_BEFORE)
+            .map_err(storage_error)?
+            .query_row(
+                params![message.message_id, message.conversation_id, message.run_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        Ok(reply
+            .filter(|(event_id, _)| event_id.starts_with(INTERRUPTED_REPLY_EVENT_PREFIX))
+            .map(|(_, text)| text))
     }
 }
 

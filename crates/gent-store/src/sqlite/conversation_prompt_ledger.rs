@@ -28,6 +28,15 @@ impl ConversationPromptLedger for SqliteLedger {
 }
 
 impl ConversationContentReader for SqliteLedger {
+    fn conversation_message_ordinal(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<Option<u64>, LedgerError> {
+        let connection = self.lock()?;
+        conversation_prompts::message_ordinal(&connection, conversation_id, message_id)
+    }
+
     fn read_conversation_content(
         &self,
         conversation_id: &str,

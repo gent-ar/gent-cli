@@ -254,14 +254,16 @@ fn idle_expired<'a>(
             Some((conversation, *since.get_or_insert(now)))
         })
         .collect::<Vec<_>>();
-    crate::provider_warm_pool::expired(idle.into_iter().map(|(conversation, since)| {
-        crate::provider_warm_pool::IdleRun {
-            run_id: conversation,
-            idle_for: now.saturating_duration_since(since),
-            served: true,
-            current: true,
-        }
-    }))
+    crate::provider_warm_pool::expired(
+        idle.into_iter()
+            .map(|(conversation, since)| crate::provider_warm_pool::IdleRun {
+                run_id: conversation,
+                idle_for: now.saturating_duration_since(since),
+                served: true,
+                current: true,
+            }),
+        crate::provider_warm_pool::under_memory_pressure(),
+    )
 }
 
 fn shared_model(identity: &RuntimeIdentity, running: &mut ActiveRuntime) -> Option<SystemModel> {

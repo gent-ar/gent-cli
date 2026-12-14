@@ -114,11 +114,12 @@ use queries::{
 #[derive(Clone, Debug)]
 pub struct SqliteLedger {
     connection: Arc<Mutex<Connection>>,
+    host_reader: Option<Arc<Mutex<Connection>>>,
     commits: commit_notifier::CommitNotifier,
 }
 impl Ledger for SqliteLedger {
     fn host_ingress(&self) -> Result<HostIngress, LedgerError> {
-        host_ingress(&*self.lock()?)
+        self.read_host_ingress()
     }
     fn close_ingress(&self, epoch: HostEpoch) -> Result<HostIngress, LedgerError> {
         epoch::close_ingress(self, epoch)

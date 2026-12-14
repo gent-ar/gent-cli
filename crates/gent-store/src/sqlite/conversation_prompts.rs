@@ -12,6 +12,21 @@ use super::SqliteLedger;
 use super::conversations::conversation_id_for_run;
 use super::queries::{find_run, storage_error};
 
+pub(super) fn message_ordinal(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+    message_id: &str,
+) -> Result<Option<u64>, LedgerError> {
+    connection
+        .query_row(
+            "SELECT ordinal FROM conversation_message_ordinals WHERE conversation_id = ?1 AND message_id = ?2",
+            params![conversation_id, message_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage_error)
+}
+
 pub(super) fn save(
     ledger: &SqliteLedger,
     prompt: &ConversationPrompt,

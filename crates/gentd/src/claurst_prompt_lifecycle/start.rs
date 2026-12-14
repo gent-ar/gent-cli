@@ -21,25 +21,39 @@ where
     B: PrivateClaurstBridge,
     F: ClaurstRuntimeFactory,
 {
-    pub(super) async fn claim_and_start(&mut self) -> Result<bool, String> {
+    pub(super) async fn claim_and_start(&mut self) -> Result<bool, String>
+    where
+        L: 'static,
+    {
         let running = self
             .active
             .values()
             .map(|active| active.saved.run_id.clone())
             .collect::<Vec<_>>();
-        match self
-            .dispatches
-            .claim_excluding_runs(
-                &self.coordinator_id,
-                self.host_epoch,
+        let coordinator_id = self.coordinator_id.clone();
+        let host_epoch = self.host_epoch;
+        let result = crate::transport::off_runtime(&self.dispatches, move |dispatches| {
+            dispatches.claim_excluding_runs(
+                &coordinator_id,
+                host_epoch,
                 AgentChatProvider::Claurst,
                 &running,
             )
-            .map_err(display)?
-        {
-            AgentChatPromptDispatchResult::DeniedObserver
-            | AgentChatPromptDispatchResult::Empty => Ok(false),
-            AgentChatPromptDispatchResult::Claimed(saved) => self.start_claimed(*saved).await,
+        })
+        .await
+        .map_err(display)?;
+        match result {
+            Err(gent_runtime::RuntimeError::Ledger(gent_ports::LedgerError::Busy(_))) => {
+                // Retry the unclaimed work without blocking IPC or stopping the cadence.
+                tokio::time::sleep(crate::ordinary_lifecycle_cadence::ACTIVE_POLL_INTERVAL).await;
+                Ok(true)
+            }
+            Err(error) => Err(display(error)),
+            Ok(
+                AgentChatPromptDispatchResult::DeniedObserver
+                | AgentChatPromptDispatchResult::Empty,
+            ) => Ok(false),
+            Ok(AgentChatPromptDispatchResult::Claimed(saved)) => self.start_claimed(*saved).await,
         }
     }
 

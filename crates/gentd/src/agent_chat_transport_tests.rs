@@ -10,10 +10,16 @@ use serde_json::json;
 use tokio::io::duplex;
 
 use crate::agent_chat_intent_error::AgentChatIntentError;
-use crate::agent_chat_transport::{IntentPort, dispatch_port};
+use crate::agent_chat_transport::{IntentPort, dispatch_port, waiting_frame};
 
 #[derive(Clone)]
 struct FakePort;
+
+#[test]
+fn a_prompt_uses_the_blocking_worker_only_with_the_chat_intent_capability() {
+    assert!(waiting_frame(&capabilities(), &prompt()).is_some());
+    assert!(waiting_frame(&CapabilitySet::default(), &prompt()).is_none());
+}
 
 impl IntentPort for FakePort {
     fn exchange(

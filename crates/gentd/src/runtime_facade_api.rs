@@ -42,10 +42,7 @@ impl RuntimeApi for RuntimeFacade {
         self.exchange_provider_auth(frame)
     }
     fn capabilities(&self) -> Result<CapabilitySet, String> {
-        self.coordinator
-            .status()
-            .map(|status| status.capabilities)
-            .map_err(display)
+        Ok(self.coordinator.capabilities().clone())
     }
     fn status(&self) -> Result<HostStatus, String> {
         self.owner_status()

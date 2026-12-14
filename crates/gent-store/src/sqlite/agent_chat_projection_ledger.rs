@@ -42,7 +42,22 @@ pub struct SummaryChanges {
     pub changes: Vec<SummaryChange>,
 }
 
-const SUMMARY_CHANGES: &str = "SELECT e.conversation_id, MAX(e.cursor), json_extract(e.payload, '$.runId') FROM agent_chat_projection_events e WHERE e.cursor > ?1 AND e.cursor <= ?2 AND e.kind = 'summary' AND NOT EXISTS (SELECT 1 FROM archived_conversations a WHERE a.conversation_id = e.conversation_id) GROUP BY e.conversation_id ORDER BY 2 LIMIT ?3";
+// Follow can start at zero after an app restart. Look up each conversation's
+// latest summary with the (conversation_id, kind, cursor) index, even when the
+// cursor range spans millions of unrelated activity and transcript events.
+const SUMMARY_CHANGES: &str = "
+    SELECT c.conversation_id, e.cursor, json_extract(e.payload, '$.runId')
+    FROM agent_chat_conversations c
+    JOIN agent_chat_projection_events e ON e.cursor = (
+        SELECT p.cursor FROM agent_chat_projection_events p
+        WHERE p.conversation_id = c.conversation_id AND p.kind = 'summary'
+          AND p.cursor > ?1 AND p.cursor <= ?2
+        ORDER BY p.cursor DESC LIMIT 1
+    )
+    WHERE NOT EXISTS (
+        SELECT 1 FROM archived_conversations a WHERE a.conversation_id = c.conversation_id
+    )
+    ORDER BY e.cursor LIMIT ?3";
 
 impl SqliteLedger {
     pub fn agent_chat_summary_changes(

@@ -27,6 +27,9 @@ impl RuntimeFacade {
         let Some(ingress) = &self.ordinary_prompt_ingress else {
             return Ok(ProviderWarmOutcome::Unavailable);
         };
+        if crate::provider_warm_pool::under_memory_pressure() {
+            return Ok(ProviderWarmOutcome::Unavailable);
+        }
         let provider = self
             .agent_chat_reads
             .as_ref()

@@ -20,6 +20,10 @@ struct Reader {
 }
 
 impl ConversationContentReader for Reader {
+    fn conversation_message_ordinal(&self, _: &str, _: &str) -> Result<Option<u64>, LedgerError> {
+        unreachable!("this fixture projects an explicit history boundary")
+    }
+
     fn read_conversation_content(
         &self,
         _: &str,
@@ -38,6 +42,13 @@ impl TranscriptLedger for Reader {
         _: &NormalizedTranscriptAppend,
     ) -> Result<NormalizedTranscriptEvent, LedgerError> {
         unreachable!("context projection never writes transcripts")
+    }
+
+    fn interrupted_reply_before(
+        &self,
+        _: &gent_types::ConversationMessage,
+    ) -> Result<Option<String>, LedgerError> {
+        unreachable!("context projection does not look up a single interrupted reply")
     }
 
     fn normalized_transcript_page(

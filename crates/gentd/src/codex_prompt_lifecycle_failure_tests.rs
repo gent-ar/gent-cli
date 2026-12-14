@@ -1,6 +1,6 @@
 use gent_ports::{
     AgentChatPromptLedger, AgentChatReadLedger, AgentChatWorkspaceLedger, ConversationLedger,
-    Ledger,
+    Ledger, TranscriptLedger,
 };
 use gent_runtime::Coordinator;
 use gent_store::SqliteLedger;
@@ -8,8 +8,8 @@ use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatFailureCode,
     AgentChatMode, AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider,
     AgentChatRequestId, AgentChatRunId, AgentChatSelection, CapabilitySet, DurableTurnPhase,
-    HostEpoch, NormalizedLifecycleSignal, NormalizedTranscriptKind, ReceiptId, TurnPhase,
-    WorkspaceRecord,
+    HostEpoch, NormalizedLifecycleSignal, NormalizedTranscriptAppend, NormalizedTranscriptKind,
+    ReceiptId, TurnPhase, WorkspaceRecord,
 };
 
 use gent_drivers::PublicProvider;
@@ -156,6 +156,79 @@ fn an_unauthorized_codex_turn_fails_with_one_typed_sign_in_notice() {
             Some(AgentChatFailureCode::ProviderFailed)
         )]
     );
+}
+
+#[test]
+fn codex_accepts_a_follow_up_after_a_turn_with_large_escaped_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let (ledger, runner, mut host) = started_host(directory.path());
+    let conversation = AgentChatConversationId("conversation-a".into());
+    let first = &ledger.list_run_turns("run-a").unwrap()[0];
+    let mut cursor = 0;
+    for sequence in 0..22 {
+        cursor = ledger
+            .append_normalized_transcript(
+                &conversation,
+                &NormalizedTranscriptAppend {
+                    event_id: format!("tool-output-{sequence}"),
+                    turn_id: first.turn_id.clone(),
+                    run_id: "run-a".into(),
+                    kind: NormalizedTranscriptKind::ToolActivity,
+                    text: "\"\\\n".repeat(7_800),
+                    is_partial: false,
+                },
+            )
+            .unwrap()
+            .cursor;
+    }
+    let frames = [
+        serde_json::json!({"method":"turn/started","params":{"turn":{"id":"turn-a"}}}),
+        serde_json::json!({"method":"turn/completed","params":{"turn":{"id":"turn-a","status":"completed"}}}),
+    ];
+    let mut effects = vec![CodexRunnerEffect::Fact(PublicWireFact::SessionStarted {
+        provider_session_id: "thread-a".into(),
+    })];
+    effects.extend(frames.iter().flat_map(|frame| {
+        normalize_public_frame(PublicProvider::Codex, frame)
+            .into_iter()
+            .map(CodexRunnerEffect::Fact)
+    }));
+    runner.state.lock().unwrap().effects.push_back(effects);
+    host.poll_active(HostEpoch(1), 16).unwrap();
+    assert_eq!(
+        ledger.list_run_turns("run-a").unwrap()[0].phase,
+        DurableTurnPhase::Completed
+    );
+
+    let saved = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("follow-up".into()),
+            receipt_id: ReceiptId("follow-up".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation.clone(),
+            disposition: AgentChatPromptDisposition::Send,
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+            text: "hello again".into(),
+        })
+        .unwrap();
+    crate::readiness_test_support::release(&ledger, &saved);
+
+    let dispatch = host.dispatch_next(HostEpoch(1)).unwrap();
+    let notices = ledger
+        .normalized_transcript_page(&conversation, cursor, 32)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|event| event.kind == NormalizedTranscriptKind::Notice)
+        .map(|event| event.text)
+        .collect::<Vec<_>>();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(matches!(
+        dispatch,
+        CodexPromptDispatchOutcome::Started { .. }
+    ));
+    assert_eq!(runner.state.lock().unwrap().submitted, ["hello again"]);
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! Durable, cursor-ordered normalized transcript storage.
 
 use gent_types::{
-    AgentChatConversationId, NormalizedTranscriptAppend, NormalizedTranscriptEvent,
-    NormalizedTranscriptPage,
+    AgentChatConversationId, ConversationMessage, NormalizedTranscriptAppend,
+    NormalizedTranscriptEvent, NormalizedTranscriptPage,
 };
 
 use crate::LedgerError;
@@ -33,4 +33,12 @@ pub trait TranscriptLedger: Send + Sync {
         after_cursor: u64,
         limit: u16,
     ) -> Result<NormalizedTranscriptPage, LedgerError>;
+
+    /// Reads the previous prompt's settled interrupted reply, within the same run.
+    /// # Errors
+    /// Returns an error if the durable transcript cannot be read.
+    fn interrupted_reply_before(
+        &self,
+        message: &ConversationMessage,
+    ) -> Result<Option<String>, LedgerError>;
 }

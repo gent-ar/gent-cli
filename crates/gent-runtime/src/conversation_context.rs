@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::RuntimeError;
 use crate::conversation_context_window::{
-    UnfinishedReplies, drop_oldest_until_within, keep_newest,
+    UnfinishedReplies, drop_oldest_until_within, json_len, keep_newest,
 };
 
 const PAGE_LIMIT: u16 = 100;
@@ -100,29 +100,25 @@ impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifac
                 request.conversation_id.clone(),
             ));
         }
+        let mut artifact = FrozenConversationContext::cleared(request.conversation_id.clone());
+        artifact.context_through_ordinal = request.context_through_ordinal;
+        artifact.summary = summary;
+        // The empty artifact accounts for the envelope and summary. Both digests
+        // retain their encoded lengths, and changing false to true saves one byte.
+        let envelope_bytes = json_len(&artifact).map_err(context_encoding_error)?;
+        let budget = MAX_ENCODED_BYTES
+            .checked_sub(envelope_bytes)
+            .ok_or_else(|| invariant("conversation context envelope exceeds byte bound"))?;
         let mut entries = VecDeque::from(entries);
-        let squeezed =
-            drop_oldest_until_within(&mut entries, &mut transcript_events, MAX_ENCODED_BYTES);
-        let entries = Vec::from(entries);
-        let transcript_events = Vec::from(transcript_events);
-        let artifact = FrozenConversationContext {
-            conversation_id: request.conversation_id.clone(),
-            context_through_ordinal: request.context_through_ordinal,
-            content_digest_sha256: digest(&entries),
-            transcript_digest_sha256: FrozenConversationContext::transcript_digest(
-                &transcript_events,
-            ),
-            transcript_events,
-            entries,
-            summary,
-            earlier_history_omitted: omitted || dropped || squeezed,
-        };
-        (serde_json::to_vec(&artifact)
-            .map_err(|_| invariant("conversation context encoding failed"))?
-            .len()
-            <= MAX_ENCODED_BYTES)
-            .then_some(artifact)
-            .ok_or_else(|| invariant("conversation context exceeds byte bound"))
+        let squeezed = drop_oldest_until_within(&mut entries, &mut transcript_events, budget)
+            .map_err(context_encoding_error)?;
+        artifact.entries = Vec::from(entries);
+        artifact.transcript_events = Vec::from(transcript_events);
+        artifact.content_digest_sha256 = digest(&artifact.entries);
+        artifact.transcript_digest_sha256 =
+            FrozenConversationContext::transcript_digest(&artifact.transcript_events);
+        artifact.earlier_history_omitted = omitted || dropped || squeezed;
+        Ok(artifact)
     }
 
     fn entries(
@@ -296,4 +292,8 @@ fn digest(entries: &[ConversationContentEntry]) -> String {
 
 fn invariant(message: &str) -> RuntimeError {
     RuntimeError::Ledger(gent_ports::LedgerError::Invariant(message.into()))
+}
+
+fn context_encoding_error(_: serde_json::Error) -> RuntimeError {
+    invariant("conversation context encoding failed")
 }

@@ -99,7 +99,7 @@ where
         .await?;
         return Ok(true);
     }
-    match runtime.agent_chat_transcript(frame) {
+    match off_runtime(runtime, move |runtime| runtime.agent_chat_transcript(frame)).await? {
         Ok(AgentChatTranscriptFrame::Page(page)) => {
             write_json_frame(stream, &AgentChatTranscriptFrame::Page(page)).await?;
         }

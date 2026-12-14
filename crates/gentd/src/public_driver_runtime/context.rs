@@ -91,38 +91,8 @@ where
         &self,
         message: &ConversationMessage,
     ) -> Result<Option<String>, RuntimeError> {
-        let context = self
-            .contexts
-            .fresh_context_before_message(&message.conversation_id, &message.message_id)?;
-        let Some(previous) = context
-            .entries
-            .last()
-            .filter(|entry| entry.run_id == message.run_id)
-        else {
-            return Ok(None);
-        };
-        let Some(reply) = context.transcript_events.iter().rev().find(|event| {
-            event.turn_id == previous.turn_id
-                && event.kind == gent_types::NormalizedTranscriptKind::AssistantMessage
-        }) else {
-            return Ok(None);
-        };
-        if !reply
-            .event_id
-            .starts_with(gent_types::INTERRUPTED_REPLY_EVENT_PREFIX)
-        {
-            return Ok(None);
-        }
-        let settled_unfinished = self
-            .ledger
-            .normalized_transcript_page(
-                &AgentChatConversationId(message.conversation_id.clone()),
-                reply.cursor.saturating_sub(1),
-                1,
-            )?
-            .events
-            .first()
-            .is_some_and(|stored| stored.event_id == reply.event_id);
-        Ok(settled_unfinished.then(|| reply.text.clone()))
+        self.ledger
+            .interrupted_reply_before(message)
+            .map_err(RuntimeError::from)
     }
 }

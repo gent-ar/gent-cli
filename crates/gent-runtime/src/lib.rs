@@ -184,6 +184,11 @@ impl<L: Ledger> Coordinator<L> {
             capabilities,
         }
     }
+    #[must_use]
+    pub fn capabilities(&self) -> &CapabilitySet {
+        &self.capabilities
+    }
+
     pub fn status(&self) -> Result<HostStatus, RuntimeError> {
         Ok(HostStatus {
             host_epoch: self.ledger.host_ingress()?.epoch,

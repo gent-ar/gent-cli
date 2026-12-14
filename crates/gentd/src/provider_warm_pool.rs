@@ -11,6 +11,34 @@ const UNPROMPTED_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const SERVED_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 const FAILED_WARM_BACKOFF: Duration = Duration::from_secs(60);
 
+#[cfg(any(windows, test))]
+fn low_memory_headroom(available_physical: u64, available_commit: Option<u64>) -> bool {
+    // Keep room for work the user actually requests. A cold provider can need
+    // both resident memory and additional commit before the first response.
+    const PHYSICAL_RESERVE: u64 = 512 * 1024 * 1024;
+    const COMMIT_RESERVE: u64 = 1024 * 1024 * 1024;
+    available_physical < PHYSICAL_RESERVE
+        || available_commit.is_some_and(|available| available < COMMIT_RESERVE)
+}
+
+#[cfg(windows)]
+pub(crate) fn under_memory_pressure() -> bool {
+    let refresh =
+        sysinfo::RefreshKind::nothing().with_memory(sysinfo::MemoryRefreshKind::everything());
+    let memory = sysinfo::System::new_with_specifics(refresh);
+    // On Windows sysinfo subtracts physical RAM from both system commit counters.
+    // Their difference is exact once committed memory exceeds physical RAM.
+    let committed_above_ram = memory.used_swap();
+    let available_commit =
+        (committed_above_ram > 0).then(|| memory.total_swap().saturating_sub(committed_above_ram));
+    memory.total_memory() > 0 && low_memory_headroom(memory.available_memory(), available_commit)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn under_memory_pressure() -> bool {
+    false
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct WarmFailures(BTreeMap<String, Instant>);
 
@@ -104,15 +132,24 @@ pub(crate) fn reaped<E>(
     candidates: &[IdleCandidate],
     is_current: impl Fn(&str, &str) -> Result<bool, E>,
 ) -> Vec<String> {
-    expired(candidates.iter().map(|candidate| IdleRun {
-        run_id: &candidate.run_id,
-        idle_for: now.saturating_duration_since(candidate.since),
-        served: candidate.served,
-        current: !matches!(
-            is_current(&candidate.conversation_id, &candidate.run_id),
-            Ok(false)
-        ),
-    }))
+    if under_memory_pressure() {
+        return candidates
+            .iter()
+            .map(|candidate| candidate.run_id.clone())
+            .collect();
+    }
+    expired(
+        candidates.iter().map(|candidate| IdleRun {
+            run_id: &candidate.run_id,
+            idle_for: now.saturating_duration_since(candidate.since),
+            served: candidate.served,
+            current: !matches!(
+                is_current(&candidate.conversation_id, &candidate.run_id),
+                Ok(false)
+            ),
+        }),
+        false,
+    )
 }
 
 struct Room {
@@ -155,7 +192,10 @@ pub(crate) fn admission<'a>(
         .ok_or(ProviderWarmOutcome::PoolFull)
 }
 
-pub(crate) fn expired<'a>(runs: impl IntoIterator<Item = IdleRun<'a>>) -> Vec<String> {
+pub(crate) fn expired<'a>(
+    runs: impl IntoIterator<Item = IdleRun<'a>>,
+    under_pressure: bool,
+) -> Vec<String> {
     runs.into_iter()
         .filter(|run| {
             let timeout = if run.served {
@@ -163,7 +203,7 @@ pub(crate) fn expired<'a>(runs: impl IntoIterator<Item = IdleRun<'a>>) -> Vec<St
             } else {
                 UNPROMPTED_IDLE_TIMEOUT
             };
-            !run.current || run.idle_for >= timeout
+            under_pressure || !run.current || run.idle_for >= timeout
         })
         .map(|run| run.run_id.to_owned())
         .collect()
