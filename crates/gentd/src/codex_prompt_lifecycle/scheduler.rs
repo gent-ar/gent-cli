@@ -8,6 +8,7 @@ use gent_runtime::RuntimeError;
 use gent_types::HostEpoch;
 
 use super::{CodexPromptDispatchOutcome, CodexPromptLifecycle};
+use crate::public_driver_runtime::run_failure::storage_full;
 
 const MAX_POLLS_PER_TICK: usize = 16;
 
@@ -55,9 +56,11 @@ where
 
     #[must_use]
     pub(crate) fn needs_poll(&self) -> bool {
-        self.active
-            .values()
-            .any(|binding| !binding.liveness().idle())
+        self.storage_blocked.is_some()
+            || self
+                .active
+                .values()
+                .any(|binding| !binding.liveness().idle())
             || self.warm.values().any(|warm| !warm.ready)
     }
 
@@ -66,6 +69,7 @@ where
         host_epoch: HostEpoch,
         maximum: usize,
     ) -> Result<CodexPollBatch, RuntimeError> {
+        self.recover_storage_blocked_prompt(host_epoch)?;
         let run_ids = self
             .active
             .keys()
@@ -82,7 +86,15 @@ where
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    self.fail_run(run_id, host_epoch, error)?;
+                    if let Err(error) = self.fail_run(run_id, host_epoch, error) {
+                        if storage_full(&error)
+                            && let Some(binding) = self.active.get(run_id)
+                        {
+                            self.storage_blocked =
+                                Some((run_id.clone(), binding.prompt.message.message_id.clone()));
+                        }
+                        return Err(error);
+                    }
                     exited_runs += 1;
                 }
             }

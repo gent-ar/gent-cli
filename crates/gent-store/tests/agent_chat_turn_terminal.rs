@@ -1,7 +1,7 @@
 use gent_ports::{
     AgentChatProjectionLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
-    AgentChatQueuedPromptLedger, AgentChatWorkspaceLedger, ConversationActivityLedger,
-    ConversationLedger, Ledger,
+    AgentChatQueuedPromptLedger, AgentChatReadLedger, AgentChatWorkspaceLedger,
+    ConversationActivityLedger, ConversationLedger, Ledger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -173,6 +173,99 @@ fn an_interrupted_turn_reads_the_same_terminal_live_and_after_restore() {
         DurableTurnPhase::Interrupted,
         TurnPhase::Interrupted,
     );
+}
+
+#[test]
+fn storage_recovery_interrupts_only_the_owned_turn_and_delivers_the_next_prompt_once() {
+    let ledger = ledger();
+    let active = prompt(
+        &ledger,
+        "storage-interrupted",
+        AgentChatPromptDisposition::Send,
+    );
+    start(&ledger, &active);
+    let queued = prompt(
+        &ledger,
+        "queued-during-storage-pressure",
+        AgentChatPromptDisposition::Queue,
+    );
+
+    ledger
+        .interrupt_agent_chat_prompt_for_storage(
+            &active.message.message_id,
+            "other-owner",
+            HostEpoch(1),
+        )
+        .unwrap();
+    assert_eq!(
+        ledger
+            .find_turn(&active.message.turn_id)
+            .unwrap()
+            .unwrap()
+            .phase,
+        DurableTurnPhase::Active
+    );
+    for _ in 0..2 {
+        ledger
+            .interrupt_agent_chat_prompt_for_storage(
+                &active.message.message_id,
+                "daemon-a",
+                HostEpoch(1),
+            )
+            .unwrap();
+    }
+    assert_settled(
+        &ledger,
+        &active.message.turn_id,
+        DurableTurnPhase::Interrupted,
+        TurnPhase::Interrupted,
+    );
+    let transcript = ledger
+        .read_agent_chat_transcript(CONVERSATION, None, 25)
+        .unwrap();
+    assert_eq!(
+        transcript
+            .events
+            .iter()
+            .filter(|event| {
+                event.event_id.starts_with("storage-full:")
+                    && event.text == gent_ports::LedgerError::STORAGE_FULL_MESSAGE
+            })
+            .count(),
+        1
+    );
+    assert_eq!(
+        ledger
+            .claim_agent_chat_prompt_dispatch("daemon-a", HostEpoch(1), AgentChatProvider::Codex)
+            .unwrap()
+            .unwrap()
+            .message
+            .message_id,
+        queued.message.message_id
+    );
+    ledger
+        .interrupt_agent_chat_prompt_for_storage(
+            &queued.message.message_id,
+            "daemon-a",
+            HostEpoch(1),
+        )
+        .unwrap();
+    assert_eq!(
+        ledger
+            .claim_agent_chat_prompt_dispatch("daemon-a", HostEpoch(1), AgentChatProvider::Codex)
+            .unwrap()
+            .unwrap()
+            .message
+            .message_id,
+        queued.message.message_id
+    );
+    assert!(
+        ledger
+            .claim_agent_chat_prompt_dispatch("daemon-a", HostEpoch(1), AgentChatProvider::Codex)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(ledger.host_ingress().unwrap().epoch, HostEpoch(1));
 }
 
 #[test]

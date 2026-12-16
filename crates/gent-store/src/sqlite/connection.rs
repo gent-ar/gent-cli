@@ -16,6 +16,7 @@ pub(super) fn storage_error(error: impl std::fmt::Display + 'static) -> LedgerEr
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
             LedgerError::Busy(error.to_string())
         }
+        Some(rusqlite::ErrorCode::DiskFull) => LedgerError::storage_full(),
         _ => LedgerError::Storage(error.to_string()),
     }
 }
@@ -144,6 +145,45 @@ mod runtime_owner_reads {
         assert!(matches!(error, LedgerError::Busy(_)), "{error:?}");
         holder.execute_batch("ROLLBACK").unwrap();
         ledger.close_ingress(gent_types::HostEpoch(1)).unwrap();
+    }
+
+    #[test]
+    fn disk_full_rolls_back_the_write_and_the_same_ledger_can_recover() {
+        let root = tempfile::tempdir().unwrap();
+        let ledger = SqliteLedger::open(root.path().join("gent.db")).unwrap();
+        let run = |id: String| gent_ports::RunRecord {
+            run_id: id,
+            parent_run_id: None,
+            provider: "codex".into(),
+        };
+        let existing = run("existing-conversation".into());
+        ledger.create_run(&existing).unwrap();
+        let pending = run("new-conversation".repeat(4096));
+        let epoch = ledger.host_ingress().unwrap();
+        let page_count: u64 = ledger
+            .lock()
+            .unwrap()
+            .pragma_query_value(None, "page_count", |row| row.get(0))
+            .unwrap();
+        ledger
+            .lock()
+            .unwrap()
+            .pragma_update(None, "max_page_count", page_count)
+            .unwrap();
+
+        assert!(ledger.create_run(&pending).unwrap_err().is_storage_full());
+        assert_eq!(ledger.find_run(&pending.run_id).unwrap(), None);
+        assert_eq!(ledger.find_run(&existing.run_id).unwrap(), Some(existing));
+        assert_eq!(ledger.host_ingress().unwrap(), epoch);
+
+        ledger
+            .lock()
+            .unwrap()
+            .pragma_update(None, "max_page_count", page_count + 256)
+            .unwrap();
+        ledger.create_run(&pending).unwrap();
+        assert_eq!(ledger.find_run(&pending.run_id).unwrap(), Some(pending));
+        assert_eq!(ledger.host_ingress().unwrap(), epoch);
     }
 
     #[test]

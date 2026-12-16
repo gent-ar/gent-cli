@@ -75,6 +75,23 @@ pub enum LedgerError {
     #[error("ledger is busy: {0}")]
     Busy(String),
 }
+
+impl LedgerError {
+    // Retain the public error enum shape for downstream ledger implementations.
+    const DISK_FULL_REASON: &str = "SQLITE_FULL";
+    pub const STORAGE_FULL_MESSAGE: &str =
+        "Gent's storage is full. Free some disk space and try again.";
+
+    #[must_use]
+    pub fn storage_full() -> Self {
+        Self::Storage(Self::DISK_FULL_REASON.into())
+    }
+
+    #[must_use]
+    pub fn is_storage_full(&self) -> bool {
+        matches!(self, Self::Storage(reason) if reason == Self::DISK_FULL_REASON)
+    }
+}
 #[allow(clippy::missing_errors_doc)]
 pub trait Ledger: Send + Sync {
     fn host_ingress(&self) -> Result<HostIngress, LedgerError>;

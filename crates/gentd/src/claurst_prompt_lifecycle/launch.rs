@@ -10,7 +10,9 @@ use tokio::task::JoinHandle;
 
 use super::compaction::Work;
 use super::{ActivePrompt, ClaurstLifecycleLedger, ClaurstPromptLifecycle, display};
-use crate::claurst_runtime_factory::ClaurstRuntimeFactory;
+use crate::{
+    claurst_runtime_factory::ClaurstRuntimeFactory, ordinary_lifecycle_host::DriveFailure,
+};
 
 #[derive(Debug)]
 pub(super) struct Launch {
@@ -54,7 +56,7 @@ where
     B: PrivateClaurstBridge,
     F: ClaurstRuntimeFactory,
 {
-    pub(super) async fn claim_and_start(&mut self) -> Result<bool, String>
+    pub(super) async fn claim_and_start(&mut self) -> Result<bool, DriveFailure>
     where
         L: 'static,
     {
@@ -74,19 +76,25 @@ where
             )
         })
         .await
-        .map_err(display)?;
+        .map_err(|error| DriveFailure::Failed(display(error)))?;
         match result {
             Err(gent_runtime::RuntimeError::Ledger(gent_ports::LedgerError::Busy(_))) => {
                 // Retry the unclaimed work without blocking IPC or stopping the cadence.
                 tokio::time::sleep(crate::ordinary_lifecycle_cadence::ACTIVE_POLL_INTERVAL).await;
                 Ok(true)
             }
-            Err(error) => Err(display(error)),
+            Err(error) => Err(error.into()),
             Ok(
                 AgentChatPromptDispatchResult::DeniedObserver
                 | AgentChatPromptDispatchResult::Empty,
             ) => Ok(false),
-            Ok(AgentChatPromptDispatchResult::Claimed(saved)) => self.start_claimed(*saved).await,
+            Ok(AgentChatPromptDispatchResult::Claimed(saved)) => {
+                let result = self.start_claimed((*saved).clone()).await;
+                if matches!(result, Err(DriveFailure::StorageFull)) {
+                    self.storage_blocked = Some(*saved);
+                }
+                result
+            }
         }
     }
 
@@ -96,11 +104,11 @@ where
         text: &str,
         attachments: &[ClaurstPromptAttachment],
         summarizer: Option<&Arc<dyn crate::claurst_runtime_factory::ContextSummarizer>>,
-    ) -> Result<String, String> {
+    ) -> Result<String, DriveFailure> {
         let workspace = self
             .ledger
             .agent_chat_workspace_for_run(&saved.message.conversation_id, &saved.run_id.0)
-            .map_err(super::display)?;
+            .map_err(DriveFailure::from)?;
         let history_input_bytes = summarizer.map_or(
             gent_drivers::conversation_context_input::MAX_FRESH_CONTEXT_INPUT_BYTES,
             |summarizer| summarizer.window().history_input_bytes,
@@ -117,6 +125,7 @@ where
             std::path::Path::new(&workspace.canonical_path),
             history_input_bytes / 2,
         )
+        .map_err(DriveFailure::from)
     }
 
     pub(super) async fn launch_runtime(
@@ -124,7 +133,7 @@ where
         saved: AgentChatPromptSaved,
         source_id: ClaurstSourceId,
         launch: Launch,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         let runtime = Arc::clone(&self.runtime);
         let busy = self.busy_conversations();
         let prompt = saved.clone();
@@ -151,7 +160,7 @@ where
     pub(super) async fn drain_launch(
         &mut self,
         source_id: &ClaurstSourceId,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         let received = match self
             .active
             .get_mut(source_id)

@@ -72,6 +72,7 @@ pub(crate) struct ClaudePromptLifecycle<L, D, R> {
     runner: D,
     coordinator_id: String,
     active: BTreeMap<String, Binding>,
+    storage_blocked: Option<(String, String)>,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
     summary_hook: Option<Arc<dyn ClaudeSummaryHook>>,
@@ -109,6 +110,7 @@ where
             runner,
             coordinator_id,
             active: BTreeMap::new(),
+            storage_blocked: None,
             warm: BTreeMap::new(),
             warm_failures: crate::provider_warm_pool::WarmFailures::default(),
             summary_hook: None,
@@ -155,32 +157,49 @@ where
             }
             AgentChatPromptDispatchResult::Empty => Ok(ClaudePromptDispatchOutcome::Empty),
             AgentChatPromptDispatchResult::Claimed(prompt) => {
-                let held = match self.adopt_warm(&prompt) {
-                    Ok(held) => held,
-                    Err(error) => return self.fail_dispatch(&prompt, host_epoch, error),
-                };
-                if let Err(error) = self.release_outdated_session(&prompt.run_id.0) {
-                    return self.fail_dispatch(&prompt, host_epoch, error);
+                let result = self.dispatch_claimed(&prompt, host_epoch);
+                if result
+                    .as_ref()
+                    .err()
+                    .is_some_and(crate::public_driver_runtime::run_failure::storage_full)
+                {
+                    self.storage_blocked =
+                        Some((prompt.run_id.0.clone(), prompt.message.message_id.clone()));
                 }
-                let reuses_session = self.active.contains_key(&prompt.run_id.0)
-                    && self.runner.has_claude_session(&prompt.run_id.0);
-                if !reuses_session {
-                    self.make_room_for(&prompt)?;
-                }
-                let outcome = start::prompt(
-                    &self.runtime,
-                    &self.runner,
-                    &self.coordinator_id,
-                    &mut self.active,
-                    (*prompt).clone(),
-                    host_epoch,
-                )
-                .or_else(|error| self.fail_dispatch(&prompt, host_epoch, error));
-                self.mark_dispatched(&prompt.run_id.0);
-                self.flush_held(&prompt.run_id.0, host_epoch, held)?;
-                outcome
+                result
             }
         }
+    }
+
+    fn dispatch_claimed(
+        &mut self,
+        prompt: &AgentChatPromptSaved,
+        host_epoch: HostEpoch,
+    ) -> Result<ClaudePromptDispatchOutcome, RuntimeError> {
+        let held = match self.adopt_warm(prompt) {
+            Ok(held) => held,
+            Err(error) => return self.fail_dispatch(prompt, host_epoch, error),
+        };
+        if let Err(error) = self.release_outdated_session(&prompt.run_id.0) {
+            return self.fail_dispatch(prompt, host_epoch, error);
+        }
+        let reuses_session = self.active.contains_key(&prompt.run_id.0)
+            && self.runner.has_claude_session(&prompt.run_id.0);
+        if !reuses_session {
+            self.make_room_for(prompt)?;
+        }
+        let outcome = start::prompt(
+            &self.runtime,
+            &self.runner,
+            &self.coordinator_id,
+            &mut self.active,
+            prompt.clone(),
+            host_epoch,
+        )
+        .or_else(|error| self.fail_dispatch(prompt, host_epoch, error));
+        self.mark_dispatched(&prompt.run_id.0);
+        self.flush_held(&prompt.run_id.0, host_epoch, held)?;
+        outcome
     }
 
     pub(crate) fn interrupt(&mut self, run_id: &str) -> Result<(), RuntimeError> {

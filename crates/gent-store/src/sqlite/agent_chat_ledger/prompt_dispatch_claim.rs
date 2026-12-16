@@ -8,7 +8,7 @@ use rusqlite::{
 };
 
 use super::super::super::SqliteLedger;
-use super::super::super::agent_chat_queue_activity::append;
+use super::super::super::agent_chat_queue_activity::{append, release};
 use super::super::super::queries::storage_error;
 use super::super::super::turn_terminal;
 use super::helpers;
@@ -129,21 +129,7 @@ pub(super) fn claim_excluding_runs(
     let saved = helpers::saved(&transaction, &message_id)?;
     helpers::begin_turn(&transaction, &saved.message.turn_id, host_epoch)?;
     if saved.disposition == AgentChatPromptDisposition::Queue {
-        append(
-            &transaction,
-            format!("agent-chat-queue:{message_id}:released"),
-            saved.receipt.receipt_id.clone(),
-            ConversationActivityFact::PromptReleased {
-                scope: ConversationActivityScope {
-                    conversation_id: saved.message.conversation_id.clone(),
-                    run_id: saved.message.run_id.clone(),
-                    turn_id: saved.message.turn_id.clone(),
-                    host_epoch,
-                    cursor: 0,
-                },
-                message_id: message_id.clone(),
-            },
-        )?;
+        release(&transaction, &saved, host_epoch)?;
     }
     transaction.commit().map_err(storage_error)?;
     Ok(Some(saved))

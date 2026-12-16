@@ -22,10 +22,45 @@ impl Undelivered {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub(crate) enum DriveFailure {
+    #[error("{0}")]
     LedgerBusy(String),
+    #[error("{}", gent_ports::LedgerError::STORAGE_FULL_MESSAGE)]
+    StorageFull,
+    #[error("{0}")]
     Failed(String),
+}
+
+impl From<gent_runtime::RuntimeError> for DriveFailure {
+    fn from(error: gent_runtime::RuntimeError) -> Self {
+        match error {
+            gent_runtime::RuntimeError::Ledger(error) => error.into(),
+            error => Self::Failed(error.to_string()),
+        }
+    }
+}
+
+impl From<gent_ports::LedgerError> for DriveFailure {
+    fn from(error: gent_ports::LedgerError) -> Self {
+        match error {
+            error if error.is_storage_full() => Self::StorageFull,
+            gent_ports::LedgerError::Busy(message) => Self::LedgerBusy(message),
+            error => Self::Failed(error.to_string()),
+        }
+    }
+}
+
+impl From<String> for DriveFailure {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<&str> for DriveFailure {
+    fn from(error: &str) -> Self {
+        error.to_owned().into()
+    }
 }
 
 impl DriveFailure {
@@ -35,6 +70,9 @@ impl DriveFailure {
         >,
     ) -> Self {
         match error {
+            crate::provider_lifecycle_host::ProviderLifecycleHostError::Owner(
+                gent_runtime::RuntimeError::Ledger(error),
+            ) if error.is_storage_full() => Self::StorageFull,
             crate::provider_lifecycle_host::ProviderLifecycleHostError::Owner(
                 gent_runtime::RuntimeError::Ledger(gent_ports::LedgerError::Busy(_)),
             ) => Self::LedgerBusy(format!("{error:?}")),
@@ -138,11 +176,14 @@ where
 
     fn drive(&mut self) -> Result<(), DriveFailure> {
         self.host.drive().map(|_| ()).map_err(|error| {
-            eprintln!(
-                "{:#?} provider lifecycle drive failed: {error:?}",
-                self.provider
-            );
-            DriveFailure::of(&error)
+            let failure = DriveFailure::of(&error);
+            if !matches!(failure, DriveFailure::StorageFull) {
+                eprintln!(
+                    "{:#?} provider lifecycle drive failed: {error:?}",
+                    self.provider
+                );
+            }
+            failure
         })
     }
 

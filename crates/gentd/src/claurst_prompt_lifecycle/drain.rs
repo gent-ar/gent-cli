@@ -3,7 +3,9 @@ use gent_types::{AgentChatPromptSaved, DurableTurnPhase};
 
 use super::compaction::Work;
 use super::{ClaurstLifecycleLedger, ClaurstPromptLifecycle};
-use crate::claurst_runtime_factory::ClaurstRuntimeFactory;
+use crate::{
+    claurst_runtime_factory::ClaurstRuntimeFactory, ordinary_lifecycle_host::DriveFailure,
+};
 
 impl<L, B, F> ClaurstPromptLifecycle<L, B, F>
 where
@@ -72,7 +74,7 @@ where
             .ok_or_else(|| "the interrupt target turn is no longer active".into())
     }
 
-    pub(super) async fn drain_active(&mut self) -> Result<bool, String> {
+    pub(super) async fn drain_active(&mut self) -> Result<bool, DriveFailure> {
         let sources: Vec<_> = self.active.keys().cloned().collect();
         let mut progressed = false;
         for source_id in sources {
@@ -89,6 +91,10 @@ where
             }
             let drained = match self.ingress.drain(&source_id, self.host_epoch).await {
                 Ok(drained) => drained,
+                Err(error) if crate::public_driver_runtime::run_failure::storage_full(&error) => {
+                    // The private bridge can replay from the last committed checkpoint.
+                    return Err(DriveFailure::StorageFull);
+                }
                 Err(error) => {
                     let saved = self
                         .active
@@ -97,22 +103,26 @@ where
                         .saved;
                     let error = display(error);
                     let failure = self.stop_failed_runtime(&saved, error.clone()).await;
-                    self.record_notice(
-                        &saved,
-                        &format!(
-                            "{}claurst-drain-failed",
-                            gent_types::AgentChatFailureCode::ProviderFailed.event_prefix()
-                        ),
-                        format!("Claurst stopped: {error}"),
-                    )?;
-                    self.dispatches
-                        .settle_terminal(
-                            &saved.message.message_id,
-                            &self.coordinator_id,
-                            self.host_epoch,
-                            DurableTurnPhase::Failed,
+                    let recorded = self
+                        .record_notice(
+                            &saved,
+                            &format!(
+                                "{}claurst-drain-failed",
+                                gent_types::AgentChatFailureCode::ProviderFailed.event_prefix()
+                            ),
+                            format!("Claurst stopped: {error}"),
                         )
-                        .map_err(display)?;
+                        .and_then(|()| {
+                            self.dispatches
+                                .settle_terminal(
+                                    &saved.message.message_id,
+                                    &self.coordinator_id,
+                                    self.host_epoch,
+                                    DurableTurnPhase::Failed,
+                                )
+                                .map_err(DriveFailure::from)
+                        });
+                    self.remember_storage_failure(saved.clone(), recorded)?;
                     eprintln!("Claurst run {} stopped: {failure}", saved.run_id.0);
                     progressed = true;
                     continue;
@@ -128,14 +138,16 @@ where
                 let terminal_phase = drained
                     .terminal_phase
                     .expect("terminal Claurst drain has a terminal phase");
-                self.dispatches
+                let settled = self
+                    .dispatches
                     .settle_terminal(
                         &saved.message.message_id,
                         &self.coordinator_id,
                         self.host_epoch,
                         terminal_phase,
                     )
-                    .map_err(display)?;
+                    .map_err(DriveFailure::from);
+                self.remember_storage_failure(saved.clone(), settled)?;
                 if terminal_phase == DurableTurnPhase::Completed {
                     self.runtime
                         .after_prompt_settled(&saved.message.conversation_id)
@@ -176,21 +188,21 @@ where
         }
     }
 
-    pub(super) fn release_claim(&self, saved: &AgentChatPromptSaved) -> Result<(), String> {
+    pub(super) fn release_claim(&self, saved: &AgentChatPromptSaved) -> Result<(), DriveFailure> {
         self.dispatches
             .release_claim(
                 &saved.message.message_id,
                 &self.coordinator_id,
                 self.host_epoch,
             )
-            .map_err(display)
+            .map_err(DriveFailure::from)
     }
 
     pub(super) fn fail_prelaunch(
         &self,
         saved: &AgentChatPromptSaved,
         error: &str,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         self.fail_prelaunch_with(saved, error, None)
     }
 
@@ -199,7 +211,7 @@ where
         saved: &AgentChatPromptSaved,
         error: &str,
         code: Option<gent_types::AgentChatFailureCode>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         self.dispatches
             .fail_prelaunch(
                 &saved.message.message_id,
@@ -208,7 +220,7 @@ where
                 error,
                 code,
             )
-            .map_err(display)?;
+            .map_err(DriveFailure::from)?;
         Ok(true)
     }
 }

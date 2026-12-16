@@ -5,11 +5,18 @@ use super::{OrdinaryPromptIngress, PromptCommitWake, PromptWake};
 
 #[async_trait]
 pub(super) trait StandaloneHeldRecovery: Send + Sync + std::fmt::Debug {
+    fn take_storage_retry(&self) -> bool;
     async fn recover(&self) -> Result<(), String>;
 }
 
 #[async_trait]
 impl StandaloneHeldRecovery for OrdinaryPromptIngress<SqliteLedger> {
+    fn take_storage_retry(&self) -> bool {
+        self.standalone_readiness
+            .as_ref()
+            .is_some_and(|readiness| readiness.take_storage_retry())
+    }
+
     async fn recover(&self) -> Result<(), String> {
         let Some(readiness) = &self.standalone_readiness else {
             return Ok(());

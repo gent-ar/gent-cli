@@ -495,15 +495,18 @@ fn failing_router(failure: LedgerError) -> (OrdinaryPublicLifecycleRouter<Ledger
 }
 
 #[test]
-fn a_busy_ledger_fails_only_the_tick_and_the_owner_is_driven_again() {
-    let (mut router, claude_calls, codex_calls) =
-        failing_router(LedgerError::Busy("database is locked".into()));
-
-    assert!(router.drive_once().unwrap());
-    assert_eq!(&*claude_calls.lock().unwrap(), &["failed"]);
-    assert_eq!(&*codex_calls.lock().unwrap(), &["wake", "drive"]);
-    assert!(!router.drive_once().unwrap());
-    assert_eq!(&*claude_calls.lock().unwrap(), &["failed", "wake"]);
+fn temporary_storage_failures_leave_peer_providers_running_and_retry_the_owner() {
+    for failure in [
+        LedgerError::Busy("database is locked".into()),
+        LedgerError::storage_full(),
+    ] {
+        let (mut router, claude_calls, codex_calls) = failing_router(failure);
+        assert!(router.drive_once().unwrap());
+        assert_eq!(&*claude_calls.lock().unwrap(), &["failed"]);
+        assert_eq!(&*codex_calls.lock().unwrap(), &["wake", "drive"]);
+        assert!(!router.drive_once().unwrap());
+        assert_eq!(&*claude_calls.lock().unwrap(), &["failed", "wake"]);
+    }
 }
 
 #[test]

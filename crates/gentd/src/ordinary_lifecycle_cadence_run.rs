@@ -58,6 +58,12 @@ impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
         {
             eprintln!("Claurst idle runtime was not stopped: {error}");
         }
+        if let Some(recovery) = &self.standalone_recovery
+            && recovery.take_storage_retry()
+            && let Err(error) = recovery.recover().await
+        {
+            eprintln!("Deferred prompt admission is still unavailable: {error}");
+        }
     }
 
     async fn activate_recovery(&self) -> Result<(), String> {

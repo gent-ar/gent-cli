@@ -250,18 +250,23 @@ pub(super) fn transition_with(
         ));
     }
     record(&transaction)?;
-    if rejected {
-        super::super::super::agent_chat_steer_target::reject(&transaction, message_id, host_epoch)?;
-    } else if state == "pending" {
-        super::super::super::agent_chat_steer_target::release(&transaction, message_id)?;
-    }
     if state == "pending" {
-        super::super::super::agent_chat_stop::withdraw_if_marked(
-            &transaction,
-            message_id,
-            host_epoch,
-        )?;
-        super::super::switch_queue::carry_undispatched_prompts(&transaction)?;
+        finish_pending_transition(&transaction, message_id, host_epoch, rejected)?;
     }
     transaction.commit().map_err(storage_error)
+}
+
+pub(super) fn finish_pending_transition(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+    host_epoch: HostEpoch,
+    rejected: bool,
+) -> Result<(), LedgerError> {
+    if rejected {
+        super::super::super::agent_chat_steer_target::reject(transaction, message_id, host_epoch)?;
+    } else {
+        super::super::super::agent_chat_steer_target::release(transaction, message_id)?;
+    }
+    super::super::super::agent_chat_stop::withdraw_if_marked(transaction, message_id, host_epoch)?;
+    super::super::switch_queue::carry_undispatched_prompts(transaction)
 }

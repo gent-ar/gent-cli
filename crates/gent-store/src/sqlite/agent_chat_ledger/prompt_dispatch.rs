@@ -240,6 +240,15 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
     ) -> Result<(), LedgerError> {
         helpers::transition(self, message_id, coordinator_id, host_epoch, Step::SETTLE)
     }
+    fn interrupt_agent_chat_prompt_for_storage(
+        &self,
+        message_id: &str,
+        coordinator_id: &str,
+        host_epoch: HostEpoch,
+    ) -> Result<(), LedgerError> {
+        terminal::interrupt_for_storage(self, message_id, coordinator_id, host_epoch)
+    }
+
     fn settle_agent_chat_prompt_terminal(
         &self,
         message_id: &str,

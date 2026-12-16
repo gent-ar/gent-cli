@@ -77,6 +77,7 @@ pub(crate) struct CodexPromptLifecycle<L, D, R> {
     runner: D,
     coordinator_id: String,
     active: BTreeMap<String, Binding>,
+    storage_blocked: Option<(String, String)>,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
     summary_hook: Option<Arc<dyn CodexSummaryHook>>,
@@ -114,6 +115,7 @@ where
             runner,
             coordinator_id,
             active: BTreeMap::new(),
+            storage_blocked: None,
             warm: BTreeMap::new(),
             warm_failures: crate::provider_warm_pool::WarmFailures::default(),
             summary_hook: None,
@@ -157,49 +159,66 @@ where
             AgentChatPromptDispatchResult::DeniedObserver => Ok(CodexPromptDispatchOutcome::Denied),
             AgentChatPromptDispatchResult::Empty => Ok(CodexPromptDispatchOutcome::Empty),
             AgentChatPromptDispatchResult::Claimed(prompt) => {
-                let held = match self.adopt_warm(&prompt) {
-                    Ok(held) => held,
-                    Err(error) => return self.fail_dispatch(&prompt, host_epoch, error),
-                };
-                match self.runner.refresh_codex_mcp_config(&prompt.run_id.0) {
-                    Ok(true) => {
-                        self.active.remove(&prompt.run_id.0);
-                    }
-                    Ok(false) => {}
-                    Err(error) => return self.fail_dispatch(&prompt, host_epoch, error.into()),
+                let result = self.dispatch_claimed(&prompt, host_epoch);
+                if result
+                    .as_ref()
+                    .err()
+                    .is_some_and(crate::public_driver_runtime::run_failure::storage_full)
+                {
+                    self.storage_blocked =
+                        Some((prompt.run_id.0.clone(), prompt.message.message_id.clone()));
                 }
-                if let Err(error) = self.release_outdated_session(&prompt.run_id.0) {
-                    return self.fail_dispatch(&prompt, host_epoch, error);
-                }
-                let active_run = self.active.get(&prompt.run_id.0);
-                let reuses_settled_session = active_run
-                    .is_some_and(|binding| binding.liveness().accepts_prompt())
-                    && self.runner.has_codex_session(&prompt.run_id.0);
-                if active_run.is_some() && !reuses_settled_session {
-                    self.runtime.release_prompt_claim(
-                        &prompt.message.message_id,
-                        &self.coordinator_id,
-                        host_epoch,
-                    )?;
-                    return Ok(CodexPromptDispatchOutcome::Busy);
-                }
-                if !reuses_settled_session {
-                    self.make_room_for(&prompt)?;
-                }
-                let outcome = start::prompt(
-                    &self.runtime,
-                    &self.runner,
-                    &self.coordinator_id,
-                    &mut self.active,
-                    (*prompt).clone(),
-                    host_epoch,
-                )
-                .or_else(|error| self.fail_dispatch(&prompt, host_epoch, error));
-                self.mark_dispatched(&prompt.run_id.0);
-                self.flush_held(&prompt.run_id.0, host_epoch, held)?;
-                outcome
+                result
             }
         }
+    }
+
+    fn dispatch_claimed(
+        &mut self,
+        prompt: &AgentChatPromptSaved,
+        host_epoch: HostEpoch,
+    ) -> Result<CodexPromptDispatchOutcome, RuntimeError> {
+        let held = match self.adopt_warm(prompt) {
+            Ok(held) => held,
+            Err(error) => return self.fail_dispatch(prompt, host_epoch, error),
+        };
+        match self.runner.refresh_codex_mcp_config(&prompt.run_id.0) {
+            Ok(true) => {
+                self.active.remove(&prompt.run_id.0);
+            }
+            Ok(false) => {}
+            Err(error) => return self.fail_dispatch(prompt, host_epoch, error.into()),
+        }
+        if let Err(error) = self.release_outdated_session(&prompt.run_id.0) {
+            return self.fail_dispatch(prompt, host_epoch, error);
+        }
+        let active_run = self.active.get(&prompt.run_id.0);
+        let reuses_settled_session = active_run
+            .is_some_and(|binding| binding.liveness().accepts_prompt())
+            && self.runner.has_codex_session(&prompt.run_id.0);
+        if active_run.is_some() && !reuses_settled_session {
+            self.runtime.release_prompt_claim(
+                &prompt.message.message_id,
+                &self.coordinator_id,
+                host_epoch,
+            )?;
+            return Ok(CodexPromptDispatchOutcome::Busy);
+        }
+        if !reuses_settled_session {
+            self.make_room_for(prompt)?;
+        }
+        let outcome = start::prompt(
+            &self.runtime,
+            &self.runner,
+            &self.coordinator_id,
+            &mut self.active,
+            prompt.clone(),
+            host_epoch,
+        )
+        .or_else(|error| self.fail_dispatch(prompt, host_epoch, error));
+        self.mark_dispatched(&prompt.run_id.0);
+        self.flush_held(&prompt.run_id.0, host_epoch, held)?;
+        outcome
     }
     pub(crate) fn has_settled_session(&self) -> bool {
         !self.warm.is_empty()

@@ -2,6 +2,7 @@ use gent_ports::{AgentChatPromptDispatchLedger, PromptAdmission};
 use gent_types::{PromptAdmissionExit, PromptHoldReason, ProviderPromptReadinessFailureBinding};
 
 use super::{PromptWake, StandaloneReadiness};
+use crate::ordinary_lifecycle_host::DriveFailure;
 
 impl StandaloneReadiness {
     pub(super) fn fail_download(
@@ -51,10 +52,14 @@ impl StandaloneReadiness {
         }
     }
 
-    pub(super) fn hold(&self, prompt: &PromptWake, reason: PromptHoldReason) -> Result<(), String> {
+    pub(super) fn hold(
+        &self,
+        prompt: &PromptWake,
+        reason: PromptHoldReason,
+    ) -> Result<(), DriveFailure> {
         self.dispatches
             .hold_agent_chat_prompt_for_admission(&prompt.receipt_id, self.host_epoch, reason)
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.admission_error(error))
     }
 
     pub(super) fn fail_prompt(&self, prompt: &PromptWake, reason: &str) -> Result<(), String> {
@@ -71,7 +76,10 @@ impl StandaloneReadiness {
         let Err(error) = super::StandalonePromptRelease::release(self, prompt) else {
             return true;
         };
-        let reason = crate::local_model_events::failure_for(&error);
+        if matches!(error, DriveFailure::StorageFull) {
+            return false;
+        }
+        let reason = crate::local_model_events::failure_for(&error.to_string());
         let text = crate::local_model_events::failure_text(reason);
         let _ = self.settle_held_prompt(prompt, PromptAdmissionExit::Failed, text);
         false
@@ -191,6 +199,6 @@ impl StandaloneReadiness {
         self.dispatches
             .fail_verified_agent_chat_prompt_after_readiness(&command, &terminal, &binding)
             .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.admission_error(error).to_string())
     }
 }

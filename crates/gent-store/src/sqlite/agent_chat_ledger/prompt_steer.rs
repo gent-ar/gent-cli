@@ -6,7 +6,7 @@ use gent_types::{
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::super::super::SqliteLedger;
-use super::super::super::agent_chat_queue_activity::append;
+use super::super::super::agent_chat_queue_activity::{append, release};
 use super::super::super::queries::storage_error;
 use super::super::super::turn_terminal::steered;
 use super::helpers::{saved, valid_owner};
@@ -146,15 +146,7 @@ fn settle(
         cursor: 0,
     };
     let Some(turn_id) = into_turn_id else {
-        append(
-            &transaction,
-            format!("agent-chat-queue:{message_id}:released"),
-            prompt.receipt.receipt_id.clone(),
-            ConversationActivityFact::PromptReleased {
-                scope: scope(&prompt.message.turn_id),
-                message_id: message_id.into(),
-            },
-        )?;
+        release(&transaction, &prompt, host_epoch)?;
         return transaction.commit().map_err(storage_error);
     };
     retire_queued_turn(&transaction, &prompt, turn_id)?;

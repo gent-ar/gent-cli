@@ -1,7 +1,7 @@
 use gent_ports::{AgentChatQueuedPromptLedger, LedgerError};
 use gent_types::{
-    AgentChatConversationId, AgentChatRejection, AgentChatRunId, ConversationActivityFact,
-    ConversationActivityScope, Event, HostEpoch, Receipt, ReceiptId,
+    AgentChatConversationId, AgentChatPromptSaved, AgentChatRejection, AgentChatRunId,
+    ConversationActivityFact, ConversationActivityScope, Event, HostEpoch, Receipt, ReceiptId,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -214,6 +214,33 @@ fn remove_queued_turn(
         ));
     }
     Ok((run_id, turn_id, false))
+}
+
+pub(super) fn release(
+    connection: &Connection,
+    prompt: &AgentChatPromptSaved,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let message = &prompt.message;
+    let event_id = format!("agent-chat-queue:{}:released", message.message_id);
+    if find_event(connection, &event_id)?.is_some() {
+        return Ok(());
+    }
+    append(
+        connection,
+        event_id,
+        prompt.receipt.receipt_id.clone(),
+        ConversationActivityFact::PromptReleased {
+            scope: ConversationActivityScope {
+                conversation_id: message.conversation_id.clone(),
+                run_id: message.run_id.clone(),
+                turn_id: message.turn_id.clone(),
+                host_epoch,
+                cursor: 0,
+            },
+            message_id: message.message_id.clone(),
+        },
+    )
 }
 
 pub(super) fn append(

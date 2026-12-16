@@ -206,6 +206,42 @@ async fn prompt_reply_requires_a_correlated_receipt() {
 }
 
 #[tokio::test]
+async fn disk_full_rejects_the_prompt_and_the_transport_can_accept_a_later_request() {
+    #[derive(Clone)]
+    struct Full;
+    impl IntentPort for Full {
+        fn exchange(
+            &self,
+            _: AgentChatIntentFrame,
+        ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
+            Err(gent_runtime::RuntimeError::Ledger(gent_ports::LedgerError::storage_full()).into())
+        }
+    }
+
+    let (mut reader, mut writer) = duplex(4096);
+    assert!(
+        dispatch_port(&mut writer, &Full, &capabilities(), &prompt())
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        read_frame(&mut reader).await.unwrap(),
+        WireFrame::Error { code, message } if code == "storageFull" && message.contains("Free some disk space")
+    ));
+    assert!(
+        dispatch_port(&mut writer, &FakePort, &capabilities(), &prompt())
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        read_json_frame::<_, AgentChatIntentFrame>(&mut reader)
+            .await
+            .unwrap(),
+        AgentChatIntentFrame::Accepted { .. }
+    ));
+}
+
+#[tokio::test]
 async fn create_reply_includes_durable_conversation_and_run_identities() {
     let (mut reader, mut writer) = duplex(4096);
     let request = json!({ "type": "createConversation", "body": { "requestId": "create-1", "receiptId": "receipt-1", "workspacePath": "/workspace", "selection": { "provider": "claude", "model": "haiku", "effort": "low", "mode": "ask" } } });

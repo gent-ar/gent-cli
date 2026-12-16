@@ -81,13 +81,13 @@ impl StandaloneClaurstRuntimeFactory {
         background: gent_types::ToolPhase,
     ) -> Result<(), String> {
         let previous = self.active.lock().await.remove(conversation_id);
-        self.end_background(conversation_id, background)?;
+        let recorded = self.end_background(conversation_id, background);
         if let Some(previous) = previous {
             previous
                 .shut_down("could not stop local Claurst runtime")
                 .await?;
         }
-        Ok(())
+        recorded
     }
 
     pub(super) fn end_background(

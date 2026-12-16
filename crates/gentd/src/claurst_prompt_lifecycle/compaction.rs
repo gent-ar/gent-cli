@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::ordinary_lifecycle_host::DriveFailure;
 use gent_drivers::conversation_context_input::{
     ConversationContextInputError, HistoryWindow, MAX_FRESH_CONTEXT_INPUT_BYTES,
     render_fresh_conversation_input,
@@ -67,7 +68,7 @@ where
         request: &ClaurstStartRequest,
         without_attachments: bool,
         summarizer: Option<&Arc<dyn ContextSummarizer>>,
-    ) -> Result<Admission, String> {
+    ) -> Result<Admission, DriveFailure> {
         let window = summarizer.map(|summarizer| summarizer.window());
         let message = (
             saved.message.message_id.as_str(),
@@ -87,7 +88,7 @@ where
                         summary_input_bytes: MAX_FRESH_CONTEXT_INPUT_BYTES,
                     })),
                 )
-                .map_err(display)?;
+                .map_err(DriveFailure::from)?;
             return match decision {
                 ContextCompactionDecision::Plan(plan) => Ok(Admission::Compact {
                     plan,
@@ -128,7 +129,7 @@ where
                 ContextCompactionTrigger::Budget,
                 budget(window),
             )
-            .map_err(display)?
+            .map_err(DriveFailure::from)?
         {
             ContextCompactionDecision::Plan(plan) => Ok(Admission::Compact {
                 plan,
@@ -147,7 +148,7 @@ where
         plan: ContextCompactionPlan,
         request: Option<Box<ClaurstStartRequest>>,
         summarizer: Option<Arc<dyn ContextSummarizer>>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         let message_id = saved.message.message_id.clone();
         if let Err(error) = self
             .dispatches
@@ -157,7 +158,13 @@ where
                     .confirm_started(&message_id, &self.coordinator_id, self.host_epoch)
             })
         {
-            return Err(self.stop_failed_runtime(&saved, display(error)).await);
+            if crate::public_driver_runtime::run_failure::storage_full(&error) {
+                return Err(DriveFailure::StorageFull);
+            }
+            return Err(self
+                .stop_failed_runtime(&saved, display(error))
+                .await
+                .into());
         }
         self.record_turn_started(&saved, &source_id)?;
         let (task, summary) = super::launch::signalled(summary::summarize(summarizer, plan));
@@ -192,7 +199,7 @@ where
     pub(super) async fn drain_compaction(
         &mut self,
         source_id: &ClaurstSourceId,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         let received = match self
             .active
             .get_mut(source_id)
@@ -211,57 +218,81 @@ where
         else {
             return Err("finished Claurst compaction is no longer active".into());
         };
+        let result = self
+            .finish_compaction(&saved, source_id, compaction, received)
+            .await;
+        if matches!(result, Err(DriveFailure::StorageFull)) {
+            self.storage_blocked = Some(saved);
+        }
+        result
+    }
+
+    async fn finish_compaction(
+        &mut self,
+        saved: &AgentChatPromptSaved,
+        source_id: &ClaurstSourceId,
+        compaction: Compaction,
+        received: Result<ContextCompactionFact, TryRecvError>,
+    ) -> Result<bool, DriveFailure> {
         let fact = match received {
             Ok(fact) if !compaction.interrupted => fact,
             _ => {
-                self.settle(&saved, DurableTurnPhase::Interrupted)?;
+                self.settle(saved, DurableTurnPhase::Interrupted)?;
                 return Ok(true);
             }
         };
         self.ledger
             .record_context_compaction(&fact, self.host_epoch)
-            .map_err(display)?;
+            .map_err(DriveFailure::from)?;
         let Some(mut request) = compaction.request else {
             return match fact {
                 ContextCompactionFact::Compacted { .. } => {
-                    self.settle(&saved, DurableTurnPhase::Completed)?;
+                    self.settle(saved, DurableTurnPhase::Completed)?;
                     self.runtime
                         .after_prompt_settled(&saved.message.conversation_id)
                         .await
                         .map(|()| true)
+                        .map_err(DriveFailure::from)
                 }
                 ContextCompactionFact::Failed { .. } => {
-                    self.settle(&saved, DurableTurnPhase::Failed).map(|()| true)
+                    self.settle(saved, DurableTurnPhase::Failed).map(|()| true)
                 }
             };
         };
-        request.context = self.prompt_context(&saved)?.0;
+        request.context = self.prompt_context(saved)?.0;
         if let Err(error) = self.ingress.start(*request, self.host_epoch).await {
+            if crate::public_driver_runtime::run_failure::storage_full(&error) {
+                return Err(DriveFailure::StorageFull);
+            }
             let error = display(error);
-            let failure = self.stop_failed_runtime(&saved, error.clone()).await;
+            let failure = self.stop_failed_runtime(saved, error.clone()).await;
             self.record_notice(
-                &saved,
+                saved,
                 &format!(
                     "{}claurst-start-failed",
                     gent_types::AgentChatFailureCode::ProviderFailed.event_prefix()
                 ),
                 format!("Claurst could not start: {error}"),
             )?;
-            self.settle(&saved, DurableTurnPhase::Failed)?;
+            self.settle(saved, DurableTurnPhase::Failed)?;
             eprintln!("Claurst prompt could not start after compaction: {failure}");
             return Ok(true);
         }
         self.active.insert(
             source_id.clone(),
             ActivePrompt {
-                saved,
+                saved: saved.clone(),
                 work: Work::Provider,
             },
         );
         Ok(true)
     }
 
-    fn settle(&self, saved: &AgentChatPromptSaved, phase: DurableTurnPhase) -> Result<(), String> {
+    fn settle(
+        &self,
+        saved: &AgentChatPromptSaved,
+        phase: DurableTurnPhase,
+    ) -> Result<(), DriveFailure> {
         self.dispatches
             .settle_terminal(
                 &saved.message.message_id,
@@ -269,7 +300,7 @@ where
                 self.host_epoch,
                 phase,
             )
-            .map_err(display)
+            .map_err(DriveFailure::from)
     }
 }
 

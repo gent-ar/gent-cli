@@ -8,7 +8,7 @@ use gent_types::{AgentChatPromptSaved, DurableTurnPhase, HostEpoch, ToolPhase};
 
 use super::{ClaudePromptDispatchOutcome, ClaudePromptExecution, ClaudePromptLifecycle};
 use crate::public_driver_runtime::run_failure::{
-    failure_fact, is_daemon_fatal, tolerate_run_scoped,
+    failure_fact, is_daemon_fatal, storage_full, tolerate_run_scoped,
 };
 
 impl<L, D, R> ClaudePromptLifecycle<L, D, R>
@@ -32,6 +32,37 @@ where
     D: ClaudePromptExecution + Clone,
     R: PublicProviderResolver,
 {
+    pub(super) fn recover_storage_blocked_prompt(
+        &mut self,
+        host_epoch: HostEpoch,
+    ) -> Result<(), RuntimeError> {
+        let Some((run_id, message_id)) = self.storage_blocked.as_ref() else {
+            return Ok(());
+        };
+        if self.runner.has_claude_session(run_id) {
+            let _ = self.runner.release_claude_session(run_id);
+        }
+        self.runtime
+            .end_background_commands(run_id, ToolPhase::Interrupted)?;
+        if let Some(binding) = self.active.get(run_id) {
+            for steer in &binding.steers {
+                self.runtime.interrupt_storage_blocked_prompt(
+                    &steer.message.message_id,
+                    &self.coordinator_id,
+                    host_epoch,
+                )?;
+            }
+        }
+        self.runtime.interrupt_storage_blocked_prompt(
+            message_id,
+            &self.coordinator_id,
+            host_epoch,
+        )?;
+        self.active.remove(run_id);
+        self.storage_blocked = None;
+        Ok(())
+    }
+
     pub(super) fn release_outdated_session(&mut self, run_id: &str) -> Result<(), RuntimeError> {
         let Some(binding) = self
             .active
@@ -67,7 +98,7 @@ where
         host_epoch: HostEpoch,
         error: RuntimeError,
     ) -> Result<(), RuntimeError> {
-        if is_daemon_fatal(&error) {
+        if is_daemon_fatal(&error) || storage_full(&error) {
             return Err(error);
         }
         eprintln!("Claude run {run_id} failed and was stopped: {error}");
@@ -111,7 +142,7 @@ where
         host_epoch: HostEpoch,
         error: RuntimeError,
     ) -> Result<ClaudePromptDispatchOutcome, RuntimeError> {
-        if is_daemon_fatal(&error) {
+        if is_daemon_fatal(&error) || storage_full(&error) {
             return Err(error);
         }
         eprintln!(

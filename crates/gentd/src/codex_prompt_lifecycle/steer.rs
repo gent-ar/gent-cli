@@ -9,6 +9,7 @@ use gent_types::{AgentChatRunId, AgentChatSteerReturn, AgentChatSteerReturnReaso
 use std::time::{Duration, Instant};
 
 use super::{CodexPromptLifecycle, launch::provider_input, missing_binding};
+use crate::public_driver_runtime::run_failure::storage_full;
 
 const STEER_RETRY_DELAY: Duration = Duration::from_secs(1);
 
@@ -64,29 +65,46 @@ where
                 &turn_id,
             )? {
                 let message_id = prompt.message.message_id.clone();
-                self.runtime
-                    .begin_prompt_launch(&message_id, &self.coordinator_id, host_epoch)?;
-                let written = provider_input(&self.runtime, &prompt.message, &run_id).and_then(
-                    |(text, attachments)| {
-                        self.runner
-                            .steer_codex_turn(&run_id, &message_id, &text, &attachments)
-                            .map_err(RuntimeError::from)
-                    },
-                );
-                if let Err(error) = written {
+                let delivered = (|| {
+                    self.runtime.begin_prompt_launch(
+                        &message_id,
+                        &self.coordinator_id,
+                        host_epoch,
+                    )?;
+                    let written = provider_input(&self.runtime, &prompt.message, &run_id).and_then(
+                        |(text, attachments)| {
+                            self.runner
+                                .steer_codex_turn(&run_id, &message_id, &text, &attachments)
+                                .map_err(RuntimeError::from)
+                        },
+                    );
+                    let Err(error) = written else {
+                        return Ok(true);
+                    };
+                    if storage_full(&error) {
+                        return Err(error);
+                    }
                     eprintln!("Codex steer for prompt {message_id} was not delivered: {error}");
                     ledger.reject_steered_agent_chat_prompt_delivery(
                         &message_id,
                         &self.coordinator_id,
                         host_epoch,
                     )?;
-                    continue;
+                    Ok(false)
+                })();
+                let binding = self.active.get_mut(&run_id).ok_or_else(missing_binding)?;
+                match delivered {
+                    Ok(true) => binding.steers.push(prompt),
+                    Ok(false) => {}
+                    Err(error) => {
+                        if storage_full(&error) {
+                            binding.steers.push(prompt);
+                            self.storage_blocked =
+                                Some((run_id, binding.prompt.message.message_id.clone()));
+                        }
+                        return Err(error);
+                    }
                 }
-                self.active
-                    .get_mut(&run_id)
-                    .ok_or_else(missing_binding)?
-                    .steers
-                    .push(prompt);
             }
         }
         Ok(())
@@ -117,7 +135,6 @@ where
         else {
             return Ok(());
         };
-        binding.steers.remove(index);
         let turn_id = binding.prompt.message.turn_id.clone();
         match returned {
             None => self.runtime.ledger().deliver_steered_agent_chat_prompt(
@@ -141,6 +158,11 @@ where
                 )?;
             }
         }
+        self.active
+            .get_mut(run_id)
+            .ok_or_else(missing_binding)?
+            .steers
+            .remove(index);
         Ok(())
     }
 
@@ -152,21 +174,26 @@ where
         let Some(binding) = self.active.get_mut(run_id) else {
             return Ok(());
         };
-        let steers = std::mem::take(&mut binding.steers);
-        let turn_id = binding.prompt.message.turn_id.clone();
         binding.steer_retry_at = None;
-        for steer in steers {
-            self.return_unconsumed_steer(
+        let returned = AgentChatSteerReturn {
+            turn_id: binding.prompt.message.turn_id.clone(),
+            reason: AgentChatSteerReturnReason::ProviderUnconfirmed,
+            provider_message: None,
+        };
+        let ledger = self.runtime.ledger();
+        let mut released = 0;
+        let result = binding.steers.iter().try_for_each(|steer| {
+            ledger.return_steered_agent_chat_prompt(
                 &steer.message.message_id,
+                &self.coordinator_id,
                 host_epoch,
-                &AgentChatSteerReturn {
-                    turn_id: turn_id.clone(),
-                    reason: AgentChatSteerReturnReason::ProviderUnconfirmed,
-                    provider_message: None,
-                },
+                &returned,
             )?;
-        }
-        Ok(())
+            released += 1;
+            Ok(())
+        });
+        binding.steers.drain(..released);
+        result
     }
 
     fn return_unconsumed_steer(

@@ -2,7 +2,9 @@ use gent_ports::{ClaurstSourceId, PrivateClaurstBridge};
 use gent_types::AgentChatPromptSaved;
 
 use super::{ClaurstLifecycleLedger, ClaurstPromptLifecycle, display};
-use crate::claurst_runtime_factory::ClaurstRuntimeFactory;
+use crate::{
+    claurst_runtime_factory::ClaurstRuntimeFactory, ordinary_lifecycle_host::DriveFailure,
+};
 
 impl<L, B, F> ClaurstPromptLifecycle<L, B, F>
 where
@@ -23,7 +25,7 @@ where
         }
     }
 
-    pub(super) async fn drain_background(&mut self) -> Result<bool, String> {
+    pub(super) async fn drain_background(&mut self) -> Result<bool, DriveFailure> {
         let followed: Vec<_> = self.background.keys().cloned().collect();
         let mut progressed = false;
         for source_id in followed {
@@ -45,6 +47,9 @@ where
                 .await
             {
                 Ok(drained) => progressed |= drained,
+                Err(error) if crate::public_driver_runtime::run_failure::storage_full(&error) => {
+                    return Err(DriveFailure::StorageFull);
+                }
                 Err(error) => {
                     self.background.remove(&source_id);
                     eprintln!("Claurst background commands stopped reporting: {error}");

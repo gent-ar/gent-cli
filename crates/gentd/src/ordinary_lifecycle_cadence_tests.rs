@@ -83,7 +83,7 @@ impl AsyncOrdinaryLifecycleHost for AsyncHost {
         Ok(())
     }
 
-    async fn drive_once(&mut self) -> Result<bool, String> {
+    async fn drive_once(&mut self) -> Result<bool, crate::ordinary_lifecycle_host::DriveFailure> {
         self.events.lock().unwrap().push("drive");
         let active = self.active;
         self.active = false;

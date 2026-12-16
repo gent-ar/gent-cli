@@ -3,6 +3,7 @@ use std::sync::{Arc, atomic::Ordering};
 use gent_drivers::provider_activity::{ActivityWaker, subscribe};
 
 use super::OrdinaryLifecycleCadence;
+use crate::ordinary_lifecycle_host::DriveFailure;
 
 impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
     pub(super) async fn run_claurst(&self) -> Result<(), String> {
@@ -45,7 +46,15 @@ impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
             let Some(host) = guard.as_mut() else {
                 return Ok(());
             };
-            let progressed = host.drive_once().await?;
+            let progressed = match host.drive_once().await {
+                Ok(progressed) => progressed,
+                Err(DriveFailure::StorageFull) => {
+                    drop(guard);
+                    tokio::time::sleep(super::ACTIVE_POLL_INTERVAL).await;
+                    continue;
+                }
+                Err(error) => return Err(error.to_string()),
+            };
             let idle = host.is_idle();
             if std::mem::replace(working, !idle) && idle && !shutting_down {
                 self.claurst_finished.store(true, Ordering::Release);

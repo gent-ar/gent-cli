@@ -67,7 +67,10 @@ impl<L> OrdinaryPublicLifecycleRouter<L> {
             }
             match host.drive() {
                 Ok(()) => {}
-                Err(crate::ordinary_lifecycle_host::DriveFailure::LedgerBusy(_)) => {
+                Err(
+                    crate::ordinary_lifecycle_host::DriveFailure::LedgerBusy(_)
+                    | crate::ordinary_lifecycle_host::DriveFailure::StorageFull,
+                ) => {
                     needs_drive = true;
                     continue;
                 }

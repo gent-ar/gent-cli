@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use gent_ports::AgentChatPromptDispatchLedger;
 use gent_protocol::LocalModelDownloadFailure;
@@ -9,6 +12,7 @@ use tokio::sync::Notify;
 
 use super::PromptWake;
 use crate::local_model_jobs::{DownloadHolder, DownloadProgress, DownloadStart};
+use crate::ordinary_lifecycle_host::DriveFailure;
 
 #[derive(Clone)]
 pub(super) struct StandaloneReadiness {
@@ -18,6 +22,7 @@ pub(super) struct StandaloneReadiness {
     public_readiness: crate::standalone_provider_readiness::StandalonePublicProviderReadinessPort,
     models: Option<crate::standalone_authority_composition::StandaloneClaurstModels>,
     waiters: waiters::AdmissionWaiters,
+    storage_retry: Arc<AtomicBool>,
 }
 
 impl StandaloneReadiness {
@@ -47,7 +52,16 @@ impl StandaloneReadiness {
             public_readiness,
             models,
             waiters: waiters::AdmissionWaiters::default(),
+            storage_retry: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn admission_error(&self, error: impl Into<DriveFailure>) -> DriveFailure {
+        let error = error.into();
+        if matches!(error, DriveFailure::StorageFull) {
+            self.storage_retry.store(true, Ordering::Release);
+        }
+        error
     }
 }
 
@@ -58,6 +72,7 @@ impl std::fmt::Debug for StandaloneReadiness {
 }
 
 pub(super) trait StandalonePromptRelease: Send + Sync + std::fmt::Debug {
+    fn take_storage_retry(&self) -> bool;
     fn awaiting_prompts(&self, _: &str) -> Result<Vec<gent_types::AgentChatPromptSaved>, String> {
         Ok(Vec::new())
     }
@@ -67,7 +82,7 @@ pub(super) trait StandalonePromptRelease: Send + Sync + std::fmt::Debug {
         prompt: PromptWake,
         notify: std::sync::Arc<Notify>,
     ) -> Result<(), String>;
-    fn release(&self, prompt: &PromptWake) -> Result<StandalonePromptReleaseOutcome, String>;
+    fn release(&self, prompt: &PromptWake) -> Result<StandalonePromptReleaseOutcome, DriveFailure>;
     fn fail(&self, prompt: &PromptWake, reason: &str) -> Result<(), String>;
     fn cancel_held_prompts(&self, _: &str) -> Result<bool, String> {
         Ok(false)
@@ -85,19 +100,23 @@ pub(super) enum StandalonePromptReleaseOutcome {
 }
 
 impl StandalonePromptRelease for StandaloneReadiness {
+    fn take_storage_retry(&self) -> bool {
+        self.storage_retry.swap(false, Ordering::AcqRel)
+    }
+
     fn awaiting_prompts(
         &self,
         after: &str,
     ) -> Result<Vec<gent_types::AgentChatPromptSaved>, String> {
         self.dispatches
             .read_awaiting_agent_chat_prompts(None, after, 128)
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.admission_error(error).to_string())
     }
     fn provider(&self, prompt: &PromptWake) -> Result<AgentChatProvider, String> {
         self.reads
             .run_selection(&prompt.conversation_id.0, &prompt.run_id.0)
             .map(|selection| selection.provider)
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.admission_error(error).to_string())
     }
 
     fn provision_claurst(
@@ -108,7 +127,7 @@ impl StandalonePromptRelease for StandaloneReadiness {
         let model_id = self
             .reads
             .run_selection(&prompt.conversation_id.0, &prompt.run_id.0)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| self.admission_error(error).to_string())?
             .model;
         let models = self
             .models
@@ -148,8 +167,12 @@ impl StandalonePromptRelease for StandaloneReadiness {
             }
             if let Err(error) = readiness.hold(&prompt, PromptHoldReason::ModelDownload) {
                 models.downloads.release(&model_id, &holder);
-                let reason = crate::local_model_events::failure_for(&error);
-                let _ = readiness.fail_download(&prompt, reason);
+                if matches!(error, DriveFailure::StorageFull) {
+                    readiness.waiters.stop_waiting(&prompt);
+                } else {
+                    let reason = crate::local_model_events::failure_for(&error.to_string());
+                    let _ = readiness.fail_download(&prompt, reason);
+                }
                 return;
             }
             let mut reporter = model_download_report::DownloadReporter::default();
@@ -185,11 +208,11 @@ impl StandalonePromptRelease for StandaloneReadiness {
         self.cancel_held_matching(run_id, Some(turn_id))
     }
 
-    fn release(&self, prompt: &PromptWake) -> Result<StandalonePromptReleaseOutcome, String> {
+    fn release(&self, prompt: &PromptWake) -> Result<StandalonePromptReleaseOutcome, DriveFailure> {
         let selection = self
             .reads
             .run_selection(&prompt.conversation_id.0, &prompt.run_id.0)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| self.admission_error(error))?;
         if !matches!(
             selection.provider,
             AgentChatProvider::Claude | AgentChatProvider::Codex | AgentChatProvider::Claurst
@@ -216,7 +239,7 @@ impl StandalonePromptRelease for StandaloneReadiness {
             crate::prompt_readiness_admission::decision(&binding, self.host_epoch)?;
         self.dispatches
             .release_verified_agent_chat_prompt_after_readiness(&command, &terminal, &binding)
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.admission_error(error))
             .map(|_| match selection.provider {
                 AgentChatProvider::Claurst => StandalonePromptReleaseOutcome::Claurst,
                 AgentChatProvider::Claude | AgentChatProvider::Codex => {

@@ -256,6 +256,22 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         host_epoch: HostEpoch,
     ) -> Result<(), LedgerError>;
 
+    /// Returns an unstarted claim to the queue or interrupts a prompt whose
+    /// provider invocation crossed the durable launch boundary.
+    ///
+    /// Only the matching dispatch may be changed. Repeating recovery must
+    /// preserve an existing terminal result and avoid a second notice.
+    fn interrupt_agent_chat_prompt_for_storage(
+        &self,
+        _message_id: &str,
+        _coordinator_id: &str,
+        _host_epoch: HostEpoch,
+    ) -> Result<(), LedgerError> {
+        Err(LedgerError::Invariant(
+            "ledger does not support prompt storage recovery".into(),
+        ))
+    }
+
     fn settle_agent_chat_prompt_terminal(
         &self,
         _: &str,

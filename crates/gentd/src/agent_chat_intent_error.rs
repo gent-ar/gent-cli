@@ -155,6 +155,9 @@ impl From<RuntimeError> for AgentChatIntentError {
     fn from(error: RuntimeError) -> Self {
         match error {
             RuntimeError::Ledger(LedgerError::Rejected(rejection)) => rejection.into(),
+            RuntimeError::Ledger(error) if error.is_storage_full() => {
+                Self::coded("storageFull", LedgerError::STORAGE_FULL_MESSAGE)
+            }
             error => error.to_string().into(),
         }
     }

@@ -48,7 +48,7 @@ impl AsyncOrdinaryLifecycleHost for Claurst {
     async fn activate_recovery(&mut self) -> Result<(), String> {
         Ok(())
     }
-    async fn drive_once(&mut self) -> Result<bool, String> {
+    async fn drive_once(&mut self) -> Result<bool, crate::ordinary_lifecycle_host::DriveFailure> {
         Ok(false)
     }
     async fn begin_shutdown_after_recovery(&mut self) -> Result<(), String> {

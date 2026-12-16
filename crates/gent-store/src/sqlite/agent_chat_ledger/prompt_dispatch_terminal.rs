@@ -6,6 +6,67 @@ use super::helpers::valid_owner;
 use super::{SqliteLedger, require_open};
 use crate::sqlite::{queries, turn_terminal};
 
+pub(super) fn interrupt_for_storage(
+    ledger: &SqliteLedger,
+    message_id: &str,
+    coordinator_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    valid_owner(coordinator_id)?;
+    let mut connection = ledger.lock()?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(queries::storage_error)?;
+    require_open(&transaction, host_epoch)?;
+    // The claimed state proves the provider invocation boundary was never crossed.
+    let unstarted = transaction
+        .execute(
+            "UPDATE agent_chat_prompt_dispatches SET state = 'pending', coordinator_id = NULL, host_epoch = NULL WHERE message_id = ?1 AND coordinator_id = ?2 AND host_epoch = ?3 AND state = 'claimed'",
+            params![message_id, coordinator_id, host_epoch.0],
+        )
+        .map_err(queries::storage_error)?;
+    if unstarted == 1 {
+        super::helpers::finish_pending_transition(&transaction, message_id, host_epoch, false)?;
+        return transaction.commit().map_err(queries::storage_error);
+    }
+    let changed = transaction
+        .execute(
+            "UPDATE agent_chat_prompt_dispatches SET state = 'settled' WHERE message_id = ?1 AND coordinator_id = ?2 AND host_epoch = ?3 AND state IN ('launching', 'started', 'unprovable')",
+            params![message_id, coordinator_id, host_epoch.0],
+        )
+        .map_err(queries::storage_error)?;
+    if changed == 0 {
+        return Ok(());
+    }
+    crate::sqlite::agent_chat_steer_target::expire_unprovable(
+        &transaction,
+        message_id,
+        host_epoch,
+    )?;
+    let turn_id = turn_of(&transaction, message_id)?;
+    if turn_terminal::settle(
+        &transaction,
+        &turn_id,
+        host_epoch,
+        DurableTurnPhase::Interrupted,
+    )? && transaction
+        .query_row(
+            "SELECT phase = 'interrupted' FROM turns WHERE turn_id = ?1",
+            [&turn_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(queries::storage_error)?
+    {
+        turn_terminal::append_failure_notice(
+            &transaction,
+            &turn_id,
+            &format!("storage-full:{message_id}"),
+            LedgerError::STORAGE_FULL_MESSAGE,
+        )?;
+    }
+    transaction.commit().map_err(queries::storage_error)
+}
+
 pub(super) fn interrupt_unstarted(
     ledger: &SqliteLedger,
     run_id: &str,

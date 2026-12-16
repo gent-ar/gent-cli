@@ -22,6 +22,7 @@ use crate::{
         CLAURST_CONVERSATION_CAPACITY, ClaurstRuntimeFactory, ReadyClaurstRuntime,
     },
     ordinary_lifecycle_cadence::AsyncOrdinaryLifecycleHost,
+    ordinary_lifecycle_host::DriveFailure,
     private_claurst_ingress::PrivateClaurstIngress,
 };
 
@@ -94,6 +95,7 @@ pub(crate) struct ClaurstPromptLifecycle<L, B, F = ReadyClaurstRuntime> {
     coordinator_id: String,
     host_epoch: HostEpoch,
     active: BTreeMap<gent_ports::ClaurstSourceId, ActivePrompt>,
+    storage_blocked: Option<AgentChatPromptSaved>,
     background: BTreeMap<gent_ports::ClaurstSourceId, AgentChatPromptSaved>,
     recovery_complete: bool,
     shutdown_requested: bool,
@@ -152,6 +154,7 @@ where
             coordinator_id,
             host_epoch,
             active: BTreeMap::new(),
+            storage_blocked: None,
             background: BTreeMap::new(),
             recovery_complete: false,
             shutdown_requested: false,
@@ -163,7 +166,7 @@ where
         saved: &AgentChatPromptSaved,
         event: &str,
         text: String,
-    ) -> Result<(), String> {
+    ) -> Result<(), DriveFailure> {
         self.ledger
             .append_normalized_transcript(
                 &AgentChatConversationId(saved.message.conversation_id.clone()),
@@ -177,7 +180,41 @@ where
                 },
             )
             .map(|_| ())
-            .map_err(display)
+            .map_err(DriveFailure::from)
+    }
+
+    fn remember_storage_failure<T>(
+        &mut self,
+        saved: AgentChatPromptSaved,
+        result: Result<T, DriveFailure>,
+    ) -> Result<T, DriveFailure> {
+        if matches!(result, Err(DriveFailure::StorageFull)) {
+            self.storage_blocked = Some(saved);
+        }
+        result
+    }
+
+    async fn settle_storage_blocked_prompt(&mut self) -> Result<(), DriveFailure> {
+        let Some(saved) = self.storage_blocked.as_ref() else {
+            return Ok(());
+        };
+        self.ledger.interrupt_agent_chat_prompt_for_storage(
+            &saved.message.message_id,
+            &self.coordinator_id,
+            self.host_epoch,
+        )?;
+        if let Err(error) = self
+            .runtime
+            .after_prompt_failed(
+                &saved.message.conversation_id,
+                gent_types::ToolPhase::Interrupted,
+            )
+            .await
+        {
+            eprintln!("Claurst cleanup after storage exhaustion was incomplete: {error}");
+        }
+        self.storage_blocked = None;
+        Ok(())
     }
 
     pub(crate) async fn respond_permission(
@@ -240,10 +277,11 @@ where
         Ok(())
     }
 
-    async fn drive_once(&mut self) -> Result<bool, String> {
+    async fn drive_once(&mut self) -> Result<bool, DriveFailure> {
         if !self.recovery_complete {
             return Err("Claurst lifecycle was driven before durable recovery".into());
         }
+        self.settle_storage_blocked_prompt().await?;
         let progressed = self.drain_active().await? | self.drain_background().await?;
         if self.shutdown_requested {
             return Ok(progressed);
@@ -266,11 +304,11 @@ where
     }
 
     fn shutdown_complete(&self) -> bool {
-        self.shutdown_requested && self.active.is_empty()
+        self.shutdown_requested && self.active.is_empty() && self.storage_blocked.is_none()
     }
 
     fn is_idle(&self) -> bool {
-        self.recovery_complete && self.active.is_empty()
+        self.recovery_complete && self.active.is_empty() && self.storage_blocked.is_none()
     }
 }
 

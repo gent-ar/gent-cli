@@ -37,7 +37,7 @@ pub(crate) struct OrdinaryPromptIngress<L> {
 #[async_trait]
 pub(crate) trait AsyncOrdinaryLifecycleHost: Send + std::fmt::Debug {
     async fn activate_recovery(&mut self) -> Result<(), String>;
-    async fn drive_once(&mut self) -> Result<bool, String>;
+    async fn drive_once(&mut self) -> Result<bool, crate::ordinary_lifecycle_host::DriveFailure>;
     async fn begin_shutdown_after_recovery(&mut self) -> Result<(), String>;
     async fn respond_claurst_permission(
         &mut self,
@@ -214,7 +214,10 @@ impl<L: AgentChatReadLedger + 'static> PromptCommitWake for OrdinaryPromptIngres
                 )?;
                 return Ok(());
             }
-            match readiness.release(&prompt)? {
+            match readiness
+                .release(&prompt)
+                .map_err(|error| error.to_string())?
+            {
                 StandalonePromptReleaseOutcome::Claurst => {
                     self.async_claurst_notify
                         .as_ref()

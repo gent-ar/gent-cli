@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use super::compaction::{Admission, Work};
 use super::launch::Launch;
 use super::{ActivePrompt, ClaurstLifecycleLedger, ClaurstPromptLifecycle, display};
-use crate::claurst_runtime_factory::ClaurstRuntimeFactory;
+use crate::{
+    claurst_runtime_factory::ClaurstRuntimeFactory, ordinary_lifecycle_host::DriveFailure,
+};
 
 impl<L, B, F> ClaurstPromptLifecycle<L, B, F>
 where
@@ -23,7 +25,7 @@ where
     pub(super) async fn start_claimed(
         &mut self,
         saved: AgentChatPromptSaved,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
         let lease = RunLease {
             run_id: saved.run_id.0.clone(),
             coordinator_id: self.coordinator_id.clone(),
@@ -32,7 +34,7 @@ where
         if matches!(
             self.lease_coordinator
                 .claim_run_lease(&lease)
-                .map_err(display)?,
+                .map_err(DriveFailure::from)?,
             RunLeaseClaim::Contended(_)
         ) {
             self.release_claim(&saved)?;
@@ -41,7 +43,7 @@ where
         let attachment_metadata = self
             .ledger
             .turn_attachments(&saved.message.turn_id)
-            .map_err(display)?;
+            .map_err(DriveFailure::from)?;
         let attachments = match self.runtime.prompt_attachments(&attachment_metadata).await {
             Ok(attachments) => attachments,
             Err(error) => return self.fail_prelaunch(&saved, &error),
@@ -60,32 +62,48 @@ where
         source_id: ClaurstSourceId,
         launch: Launch,
         launched: Result<(), String>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, DriveFailure> {
+        let result = self
+            .start_prepared(&saved, source_id, launch, launched)
+            .await;
+        if matches!(result, Err(DriveFailure::StorageFull)) {
+            self.storage_blocked = Some(saved);
+        }
+        result
+    }
+
+    async fn start_prepared(
+        &mut self,
+        saved: &AgentChatPromptSaved,
+        source_id: ClaurstSourceId,
+        launch: Launch,
+        launched: Result<(), String>,
+    ) -> Result<bool, DriveFailure> {
         if let Err(error) = launched {
-            let code = self.sandbox_failure_code(&saved);
-            return self.fail_prelaunch_with(&saved, &error, code);
+            let code = self.sandbox_failure_code(saved);
+            return self.fail_prelaunch_with(saved, &error, code);
         }
         let summarizer = self
             .runtime
             .context_summarizer(&saved.message.conversation_id)
             .await;
         let (request, boundary) =
-            self.start_request(&saved, &source_id, &launch.attachments, summarizer.as_ref())?;
+            self.start_request(saved, &source_id, &launch.attachments, summarizer.as_ref())?;
         let fallback = match self.admission(
-            &saved,
+            saved,
             &boundary,
             &request,
             launch.without_attachments,
             summarizer.as_ref(),
         )? {
             Admission::Reject(error, code) => {
-                return self.fail_prelaunch_with(&saved, &error, code);
+                return self.fail_prelaunch_with(saved, &error, code);
             }
             Admission::Prompt { fallback } => fallback,
             Admission::Compact { plan, then_start } => {
                 let request = then_start.then(|| Box::new(request));
                 return self
-                    .begin_compaction(saved, source_id, *plan, request, summarizer)
+                    .begin_compaction(saved.clone(), source_id, *plan, request, summarizer)
                     .await;
             }
         };
@@ -94,21 +112,27 @@ where
             &self.coordinator_id,
             self.host_epoch,
         ) {
-            return Err(self.stop_failed_runtime(&saved, display(error)).await);
+            if crate::public_driver_runtime::run_failure::storage_full(&error) {
+                return Err(DriveFailure::StorageFull);
+            }
+            return Err(self.stop_failed_runtime(saved, display(error)).await.into());
         }
         if let Err(error) = self.ingress.start(request, self.host_epoch).await {
+            if crate::public_driver_runtime::run_failure::storage_full(&error) {
+                return Err(DriveFailure::StorageFull);
+            }
             if let gent_runtime::RuntimeError::Port(gent_ports::PortError::NotDelivered(reason)) =
                 &error
             {
                 let failure = self
-                    .stop_failed_runtime(&saved, format!("Claurst could not start: {reason}"))
+                    .stop_failed_runtime(saved, format!("Claurst could not start: {reason}"))
                     .await;
-                return self.fail_prelaunch(&saved, &failure);
+                return self.fail_prelaunch(saved, &failure);
             }
             let error = display(error);
-            let failure = self.stop_failed_runtime(&saved, error.clone()).await;
+            let failure = self.stop_failed_runtime(saved, error.clone()).await;
             self.record_notice(
-                &saved,
+                saved,
                 &format!(
                     "{}claurst-start-failed",
                     gent_types::AgentChatFailureCode::ProviderFailed.event_prefix()
@@ -121,7 +145,7 @@ where
                     &self.coordinator_id,
                     self.host_epoch,
                 )
-                .map_err(display)?;
+                .map_err(DriveFailure::from)?;
             eprintln!("Claurst prompt could not start: {failure}");
             return Ok(true);
         }
@@ -130,14 +154,23 @@ where
             &self.coordinator_id,
             self.host_epoch,
         ) {
-            return Err(self.stop_failed_runtime(&saved, display(error)).await);
+            if crate::public_driver_runtime::run_failure::storage_full(&error) {
+                return Err(DriveFailure::StorageFull);
+            }
+            return Err(self.stop_failed_runtime(saved, display(error)).await.into());
         }
-        if let Err(error) = self.record_turn_started(&saved, &source_id) {
-            return Err(self.stop_failed_runtime(&saved, error).await);
+        if let Err(error) = self.record_turn_started(saved, &source_id) {
+            if matches!(error, DriveFailure::StorageFull) {
+                return Err(error);
+            }
+            return Err(self
+                .stop_failed_runtime(saved, error.to_string())
+                .await
+                .into());
         }
         if fallback {
             self.record_notice(
-                &saved,
+                saved,
                 "context-compaction-fallback",
                 gent_types::CONTEXT_COMPACTION_FALLBACK_NOTICE.into(),
             )?;
@@ -145,7 +178,7 @@ where
         self.active.insert(
             source_id,
             ActivePrompt {
-                saved,
+                saved: saved.clone(),
                 work: Work::Provider,
             },
         );
@@ -178,11 +211,11 @@ where
         source_id: &ClaurstSourceId,
         attachments: &[ClaurstPromptAttachment],
         summarizer: Option<&std::sync::Arc<dyn crate::claurst_runtime_factory::ContextSummarizer>>,
-    ) -> Result<(ClaurstStartRequest, AgentChatRunContext), String> {
+    ) -> Result<(ClaurstStartRequest, AgentChatRunContext), DriveFailure> {
         let conversation_config = self
             .ledger
             .current_conversation_config(&saved.message.conversation_id)
-            .map_err(display)?;
+            .map_err(DriveFailure::from)?;
         let message_text = match conversation_config
             .as_ref()
             .filter(|config| config.append_system_prompt)
@@ -210,24 +243,24 @@ where
     pub(super) fn prompt_context(
         &self,
         saved: &AgentChatPromptSaved,
-    ) -> Result<(FrozenConversationContext, AgentChatRunContext), String> {
+    ) -> Result<(FrozenConversationContext, AgentChatRunContext), DriveFailure> {
         let boundary = self
             .contexts
             .resolve(
                 &gent_types::AgentChatConversationId(saved.message.conversation_id.clone()),
                 &saved.run_id,
             )
-            .map_err(display)?;
+            .map_err(DriveFailure::from)?;
         let context = match self
             .artifacts
             .project_run_summarized(&boundary, &saved.message.message_id)
-            .map_err(display)?
+            .map_err(DriveFailure::from)?
         {
             Some(summarized) => summarized,
             None => self
                 .artifacts
                 .project_run_before_message(&boundary, &saved.message.message_id)
-                .map_err(display)?,
+                .map_err(DriveFailure::from)?,
         };
         Ok((context, boundary))
     }
@@ -236,7 +269,7 @@ where
         &self,
         saved: &AgentChatPromptSaved,
         source_id: &ClaurstSourceId,
-    ) -> Result<(), String> {
+    ) -> Result<(), DriveFailure> {
         let lifecycle = NormalizedSessionLifecycle::Event {
             event: NormalizedProviderEvent::TurnStarted {
                 turn_id: saved.message.turn_id.clone(),
@@ -264,7 +297,7 @@ where
                 }),
             })
             .map(|_| ())
-            .map_err(display)
+            .map_err(DriveFailure::from)
     }
 }
 
