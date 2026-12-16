@@ -59,3 +59,7 @@ fact. Repeating it is idempotent. Remote viewers forward it through the owner's 
   held in its own kill-on-close job, so descendants that outlive the provider die with it.
 - Warm processes count toward the provider host limit and are drained on shutdown. Nothing is
   recovered for them after a restart.
+- The host limit bounds warm-ups and kept idle processes, never a sent prompt. A prompt is always
+  claimed: at the limit it stops the least recently used idle process, and when every owned
+  process is busy (for example, waiting on an unanswered permission) it starts one more. Every
+  owned process is polled on each pass, however many there are.

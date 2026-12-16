@@ -220,13 +220,6 @@ where
         self.flush_held(&prompt.run_id.0, host_epoch, held)?;
         outcome
     }
-    pub(crate) fn has_settled_session(&self) -> bool {
-        !self.warm.is_empty()
-            || self.active.iter().any(|(run_id, binding)| {
-                binding.liveness().idle() && self.runner.has_codex_session(run_id)
-            })
-    }
-
     fn settle_if_open(
         &mut self,
         run_id: &str,

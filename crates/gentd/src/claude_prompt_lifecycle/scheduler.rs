@@ -49,15 +49,9 @@ where
     pub(crate) fn poll_active(
         &mut self,
         host_epoch: HostEpoch,
-        maximum: usize,
     ) -> Result<ClaudePollBatch, RuntimeError> {
         self.recover_storage_blocked_prompt(host_epoch)?;
-        let run_ids = self
-            .active
-            .keys()
-            .take(maximum)
-            .cloned()
-            .collect::<Vec<_>>();
+        let run_ids = self.active.keys().cloned().collect::<Vec<_>>();
         let mut batch = ClaudePollBatch::default();
         for run_id in &run_ids {
             match self.poll(run_id, host_epoch) {
@@ -81,7 +75,7 @@ where
             }
         }
         self.poll_warm();
-        batch.polled_runs = u16::try_from(run_ids.len()).expect("bounded poll count fits u16");
+        batch.polled_runs = u16::try_from(run_ids.len()).expect("owned run count fits u16");
         Ok(batch)
     }
 
@@ -104,19 +98,11 @@ where
     pub(crate) fn tick(
         &mut self,
         host_epoch: HostEpoch,
-        maximum: usize,
     ) -> Result<ClaudeLifecycleTick, RuntimeError> {
-        let batch = self.poll_active(host_epoch, maximum)?;
+        let batch = self.poll_active(host_epoch)?;
         self.steer_active(host_epoch)?;
         self.apply_selections(host_epoch)?;
-        let dispatch = (self.active_len() < maximum
-            || !self.warm.is_empty()
-            || self
-                .active
-                .values()
-                .any(|binding| binding.liveness().accepts_prompt()))
-        .then(|| self.dispatch_next(host_epoch))
-        .transpose()?;
+        let dispatch = Some(self.dispatch_next(host_epoch)?);
         Ok(ClaudeLifecycleTick { dispatch, batch })
     }
 }

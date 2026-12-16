@@ -20,7 +20,6 @@ use crate::public_driver_runtime::PublicDriversRuntime;
 pub(crate) struct ApprovedClaudeHost<L, D, R> {
     lifecycle: ClaudePromptLifecycle<L, D, R>,
     host_epoch: HostEpoch,
-    max_active: usize,
 }
 
 /// Bounded process drain result without a new prompt claim.
@@ -70,7 +69,6 @@ where
                 }
             },
             host_epoch,
-            max_active: max_active.max(1),
         }
     }
 
@@ -145,9 +143,7 @@ where
     /// # Errors
     /// Returns an error only when existing durable lifecycle polling fails.
     pub(crate) fn drain(&mut self) -> Result<ApprovedClaudeDrain, RuntimeError> {
-        let batch = self
-            .lifecycle
-            .poll_active(self.host_epoch, self.max_active)?;
+        let batch = self.lifecycle.poll_active(self.host_epoch)?;
         Ok(ApprovedClaudeDrain {
             polled_runs: batch.polled_runs,
             facts: batch.facts,
@@ -156,6 +152,6 @@ where
     }
 
     pub(crate) fn tick(&mut self) -> Result<ClaudeLifecycleTick, RuntimeError> {
-        self.lifecycle.tick(self.host_epoch, self.max_active)
+        self.lifecycle.tick(self.host_epoch)
     }
 }

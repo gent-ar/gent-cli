@@ -1,14 +1,1 @@
-{
-  "claude": [
-    {"id": "opus[1m]", "label": "Opus", "efforts": ["low", "medium", "high", "xhigh", "max"]},
-    {"id": "claude-fable-5-1[1m]", "label": "Fable", "efforts": ["low", "medium", "high", "xhigh", "max"]},
-    {"id": "sonnet", "label": "Sonnet", "efforts": ["low", "medium", "high", "xhigh", "max"]},
-    {"id": "haiku", "label": "Haiku", "efforts": ["low", "medium", "high", "xhigh", "max"]}
-  ],
-  "codex": [
-    {"id": "gpt-6-astra", "label": "GPT-6-Astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"},
-    {"id": "gpt-5.6-sol", "label": "GPT-5.6-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"},
-    {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "medium"},
-    {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna", "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "medium"}
-  ]
-}
+{"claude":[{"id":"opus[1m]","label":"Opus","efforts":["low","medium","high","xhigh","max"]},{"id":"claude-fable-5-2[1m]","label":"Fable","efforts":["low","medium","high","xhigh","max"]},{"id":"sonnet","label":"Sonnet","efforts":["low","medium","high","xhigh","max"]},{"id":"haiku","label":"Haiku","efforts":["low","medium","high","xhigh","max"]}],"codex":[{"id":"gpt-6.3-astra","label":"GPT-6.3-Astra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"medium"},{"id":"gpt-6.2-astra","label":"GPT-6.2-Astra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"},{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"},{"id":"gpt-6.1-sol","label":"GPT-6.1-Sol","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"},{"id":"gpt-6-astra","label":"GPT-6-Astra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"medium"},{"id":"gpt-6-sol","label":"GPT-6-Sol","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"medium"},{"id":"gpt-6-luna","label":"GPT-6-Luna","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"},{"id":"gpt-5.6-luna","label":"GPT-5.6-Luna","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium"}]}

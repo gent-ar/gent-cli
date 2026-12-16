@@ -63,7 +63,10 @@ fn claude(frame: &Value) -> Vec<PublicWireFact> {
                 | "task_updated"
                 | "background_tasks_changed"
                 | "session_state_changed"
-                | "thinking_tokens",
+                | "thinking_tokens"
+                | "hook_started"
+                | "hook_progress"
+                | "hook_response",
             ),
         ) => Vec::new(),
         (Some("system"), Some("status" | "compact_boundary")) => claude_protocol::compaction(frame),

@@ -21,11 +21,16 @@ fn the_bundled_catalog_is_well_formed() {
     }
 }
 
-const VERIFIED_CLAUDE: [&str; 4] = ["opus[1m]", "claude-fable-5-1[1m]", "sonnet", "haiku"];
-const VERIFIED_CODEX: [&str; 4] = [
+const VERIFIED_CLAUDE: &[&str] = &["opus[1m]", "claude-fable-5-2[1m]", "sonnet", "haiku"];
+const VERIFIED_CODEX: &[&str] = &[
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
     "gpt-6-astra",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
+    "gpt-6-sol",
+    "gpt-6-luna",
     "gpt-5.6-luna",
 ];
 
@@ -41,9 +46,9 @@ fn the_static_fallback_holds_only_ids_a_real_install_listed() {
         assert_eq!(ids(&models), expected);
         assert_eq!(models.iter().filter(|model| model.is_default).count(), 1);
     }
-    let astra = &fallback(AgentChatProvider::Codex)[0];
-    assert!(astra.efforts.contains(&AgentChatEffort::Ultra));
-    assert_eq!(astra.default_effort, Some(AgentChatEffort::Low));
+    let newest = &fallback(AgentChatProvider::Codex)[0];
+    assert!(newest.efforts.contains(&AgentChatEffort::Ultra));
+    assert_eq!(newest.default_effort, Some(AgentChatEffort::Medium));
 }
 
 fn live(id: &str) -> Vec<CatalogModel> {

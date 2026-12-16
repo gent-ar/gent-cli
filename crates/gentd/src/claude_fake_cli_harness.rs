@@ -265,6 +265,10 @@ impl FakeClaudeDaemon {
     pub(crate) fn fail_resumes_with_an_api_error(&self) {
         fs::write(self.root.path().join("cli/resume-api-error"), "").unwrap();
     }
+
+    pub(crate) fn run_session_start_hooks(&self) {
+        fs::write(self.root.path().join("cli/session-start-hook"), "").unwrap();
+    }
 }
 
 #[path = "claude_fake_cli_harness_reads.rs"]

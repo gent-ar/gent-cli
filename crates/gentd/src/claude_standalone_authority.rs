@@ -254,6 +254,9 @@ mod session_continuity_tests;
 #[path = "claude_session_recovery_tests.rs"]
 mod session_recovery_tests;
 #[cfg(all(test, unix))]
+#[path = "claude_session_start_hook_tests.rs"]
+mod session_start_hook_tests;
+#[cfg(all(test, unix))]
 #[path = "claude_steer_tests.rs"]
 mod steer_tests;
 #[cfg(test)]

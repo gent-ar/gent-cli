@@ -106,6 +106,13 @@ def propose_plan(session_id):
     emit({"type": "control_request", "request_id": PENDING[0], "request": request, "session_id": session_id})
 
 
+def session_start_hook(session_id, source):
+    hook = {"hook_id": str(uuid.uuid4()), "hook_name": "SessionStart:" + source, "hook_event": "SessionStart"}
+    emit(dict(hook, type="system", subtype="hook_started", uuid=str(uuid.uuid4()), session_id=session_id))
+    output = {"output": "hook\n", "stdout": "hook\n", "stderr": "", "exit_code": 0, "outcome": "success"}
+    emit(dict(hook, **output, type="system", subtype="hook_response", uuid=str(uuid.uuid4()), session_id=session_id))
+
+
 def session_state(session_id, state):
     emit({"type": "system", "subtype": "session_state_changed", "state": state, "session_id": session_id})
 
@@ -217,6 +224,8 @@ def main():
     session_id = resumed or chosen or str(uuid.uuid4())
     if resumed is None and PERSISTENT:
         open(transcript(session_id), "a").close()
+    if os.path.exists(os.path.join(ROOT, "session-start-hook")):
+        session_start_hook(session_id, "resume" if resumed else "startup")
 
     def interrupted(*_):
         for request_id in PENDING:

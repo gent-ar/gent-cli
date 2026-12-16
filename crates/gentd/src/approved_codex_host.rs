@@ -32,7 +32,6 @@ pub(crate) struct ApprovedCodexDrain {
 pub(crate) struct ApprovedCodexHost<L, D, R> {
     lifecycle: CodexPromptLifecycle<L, D, R>,
     host_epoch: HostEpoch,
-    max_active: usize,
 }
 
 impl<L, D, R> ApprovedCodexHost<L, D, R>
@@ -67,7 +66,6 @@ where
             lifecycle: CodexPromptLifecycle::new(runtime, coordinator_id)
                 .with_warm_capacity(max_active),
             host_epoch,
-            max_active: max_active.max(1),
         }
     }
 
@@ -117,9 +115,7 @@ where
     }
 
     pub(crate) fn drain(&mut self) -> Result<ApprovedCodexDrain, RuntimeError> {
-        let batch = self
-            .lifecycle
-            .poll_active(self.host_epoch, self.max_active)?;
+        let batch = self.lifecycle.poll_active(self.host_epoch)?;
         Ok(ApprovedCodexDrain {
             polled_runs: batch.polled_runs,
             facts: batch.facts,
@@ -128,15 +124,10 @@ where
     }
 
     pub(crate) fn tick(&mut self) -> Result<ApprovedCodexTick, RuntimeError> {
-        let batch = self
-            .lifecycle
-            .poll_active(self.host_epoch, self.max_active)?;
+        let batch = self.lifecycle.poll_active(self.host_epoch)?;
         self.lifecycle.steer_active(self.host_epoch)?;
         self.lifecycle.apply_selections(self.host_epoch)?;
-        let dispatch = (self.lifecycle.active_len() < self.max_active
-            || self.lifecycle.has_settled_session())
-        .then(|| self.lifecycle.dispatch_next(self.host_epoch))
-        .transpose()?;
+        let dispatch = Some(self.lifecycle.dispatch_next(self.host_epoch)?);
         Ok(ApprovedCodexTick {
             dispatch,
             polled_runs: batch.polled_runs,

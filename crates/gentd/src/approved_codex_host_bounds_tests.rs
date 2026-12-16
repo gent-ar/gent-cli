@@ -75,7 +75,8 @@ fn approved_host_polls_before_claiming_one_queued_follow_up_at_a_time() {
     let tick = host.tick().unwrap();
     assert_eq!(tick.polled_runs, 1);
     assert_eq!(
-        tick.dispatch, None,
+        tick.dispatch,
+        Some(CodexPromptDispatchOutcome::Empty),
         "an active follow-up blocks another claim"
     );
     assert_eq!(runner.state.lock().unwrap().submitted, ["second"]);
