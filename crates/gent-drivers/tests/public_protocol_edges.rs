@@ -247,3 +247,19 @@ fn claude_manual_compaction_frames_from_2_1_270_become_compaction_observations()
         ]
     );
 }
+
+#[test]
+fn claude_session_start_hook_frames_before_init_carry_no_facts() {
+    let hook = json!({"hook_id":"5e0fed21","hook_name":"SessionStart:startup","hook_event":"SessionStart","session_id":"17385a18"});
+    for subtype in ["hook_started", "hook_progress", "hook_response"] {
+        let mut frame = hook.clone();
+        frame["type"] = json!("system");
+        frame["subtype"] = json!(subtype);
+        frame["output"] = json!("gent-probe-hook\n");
+        assert_eq!(
+            facts(PublicProvider::Claude, &frame),
+            Vec::new(),
+            "{subtype}"
+        );
+    }
+}

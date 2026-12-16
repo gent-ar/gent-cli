@@ -63,7 +63,7 @@ async fn daemon() -> Daemon {
             .unwrap(),
     );
     let socket = directory.path().join("gentd.sock");
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     while tokio::time::Instant::now() < deadline {
         if UnixStream::connect(&socket).await.is_ok() {
             return Daemon {

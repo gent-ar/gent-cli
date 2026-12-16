@@ -10,8 +10,6 @@ use gent_types::HostEpoch;
 use super::{CodexPromptDispatchOutcome, CodexPromptLifecycle};
 use crate::public_driver_runtime::run_failure::storage_full;
 
-const MAX_POLLS_PER_TICK: usize = 16;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CodexLifecycleTick {
     pub dispatch: CodexPromptDispatchOutcome,
@@ -67,15 +65,9 @@ where
     pub(crate) fn poll_active(
         &mut self,
         host_epoch: HostEpoch,
-        maximum: usize,
     ) -> Result<CodexPollBatch, RuntimeError> {
         self.recover_storage_blocked_prompt(host_epoch)?;
-        let run_ids = self
-            .active
-            .keys()
-            .take(maximum)
-            .cloned()
-            .collect::<Vec<_>>();
+        let run_ids = self.active.keys().cloned().collect::<Vec<_>>();
         let mut facts: u16 = 0;
         let mut exited_runs: u16 = 0;
         for run_id in &run_ids {
@@ -101,7 +93,7 @@ where
         }
         self.poll_warm();
         Ok(CodexPollBatch {
-            polled_runs: u16::try_from(run_ids.len()).expect("bounded poll count fits u16"),
+            polled_runs: u16::try_from(run_ids.len()).expect("owned run count fits u16"),
             facts,
             exited_runs,
         })
@@ -124,7 +116,7 @@ where
         &mut self,
         host_epoch: HostEpoch,
     ) -> Result<CodexLifecycleTick, RuntimeError> {
-        let batch = self.poll_active(host_epoch, MAX_POLLS_PER_TICK)?;
+        let batch = self.poll_active(host_epoch)?;
         self.steer_active(host_epoch)?;
         self.apply_selections(host_epoch)?;
         let dispatch = self.dispatch_next(host_epoch)?;

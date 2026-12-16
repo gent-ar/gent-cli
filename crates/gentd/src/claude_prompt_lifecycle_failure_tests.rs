@@ -376,7 +376,10 @@ fn send_now_interrupts_only_the_active_turn_and_releases_the_queued_prompt_once(
         })
         .unwrap();
     crate::readiness_test_support::release(&ledger, &queued);
-    assert!(host.tick().unwrap().dispatch.is_none());
+    assert_eq!(
+        host.tick().unwrap().dispatch,
+        Some(crate::claude_prompt_lifecycle::ClaudePromptDispatchOutcome::Empty)
+    );
 
     host.interrupt("run-a").unwrap();
     push(vec![

@@ -113,11 +113,8 @@ impl TurnView {
             return;
         }
         let respond = format!(
-            "{} permissions respond --conversation-id {} --run-id {} --decision-id {} --decision",
-            self.command_prefix,
-            request.binding.conversation_id.0,
-            request.binding.run_id.0,
-            request.binding.decision_id.0,
+            "{} permissions respond --conversation-id {} --decision-id {} --decision",
+            self.command_prefix, request.binding.conversation_id.0, request.binding.decision_id.0,
         );
         let mut lines = vec![format!(
             "! Waiting for your permission to use {} ({:?})",

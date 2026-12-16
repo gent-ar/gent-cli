@@ -122,9 +122,8 @@ fn tools_and_notices_go_to_stderr_between_reply_segments() {
     );
 }
 
-#[test]
-fn a_waiting_permission_shows_the_request_and_ready_to_run_answers_once() {
-    let request = PermissionDecisionRequest {
+fn bash_permission() -> PermissionDecisionRequest {
+    PermissionDecisionRequest {
         binding: PermissionDecisionBinding {
             decision_id: AgentChatDecisionId("decision-7".into()),
             request_idempotency_key: "key".into(),
@@ -142,7 +141,12 @@ fn a_waiting_permission_shows_the_request_and_ready_to_run_answers_once() {
             Some(serde_json::json!({"command": "echo gentcheck > probe.txt"})),
             None,
         ),
-    };
+    }
+}
+
+#[test]
+fn a_waiting_permission_shows_the_request_and_ready_to_run_answers_once() {
+    let request = bash_permission();
     let mut view = view();
     view.permission(&request);
     view.permission(&request);
@@ -150,8 +154,8 @@ fn a_waiting_permission_shows_the_request_and_ready_to_run_answers_once() {
         screen(view.take()),
         "[stderr] ! Waiting for your permission to use Bash (Command)\n\
          [stderr]     echo gentcheck > probe.txt\n\
-         [stderr]   Approve: gent permissions respond --conversation-id conversation-1 --run-id run-1 --decision-id decision-7 --decision approve-once\n\
-         [stderr]   Deny:    gent permissions respond --conversation-id conversation-1 --run-id run-1 --decision-id decision-7 --decision deny\n"
+         [stderr]   Approve: gent permissions respond --conversation-id conversation-1 --decision-id decision-7 --decision approve-once\n\
+         [stderr]   Deny:    gent permissions respond --conversation-id conversation-1 --decision-id decision-7 --decision deny\n"
     );
 }
 
@@ -303,4 +307,43 @@ fn an_ordinary_failed_turn_never_offers_to_continue_from_saved_history() {
 
     assert!(view.finish(DurableTurnPhase::Failed, None).is_err());
     assert!(!screen(view.take()).contains("continue-from-history"));
+}
+
+fn printed_commands(screen: &str) -> Vec<Vec<String>> {
+    screen
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter_map(|(_, rest)| rest.trim_start().strip_prefix("gent "))
+        .map(|rest| {
+            let mut words = vec!["gent".to_owned()];
+            for (index, part) in rest.split('\'').enumerate() {
+                if index % 2 == 1 {
+                    words.push(part.to_owned());
+                } else {
+                    words.extend(part.split_whitespace().map(str::to_owned));
+                }
+            }
+            words
+        })
+        .collect()
+}
+
+#[test]
+fn every_printed_follow_up_command_parses_as_the_real_gent_command_line() {
+    use clap::Parser;
+    let prefix =
+        super::super::turn_watch::command_prefix(Some(std::path::Path::new("/tmp/gent data")));
+    let mut view = TurnView::new(&prefix, "conversation-1", "run-1");
+    view.permission(&bash_permission());
+    view.provider_install(AgentChatProvider::Claude);
+    view.install_hold(&crate::prompt_hold::tests::claude_install_hold());
+    view.event(&event(1, NormalizedTranscriptKind::Plan, "1. Read", false));
+    assert!(view.finish(DurableTurnPhase::Completed, None).is_ok());
+    let commands = printed_commands(&screen(view.take()));
+    assert_eq!(commands.len(), 7, "{commands:?}");
+    for command in commands {
+        let parsed = crate::command_model::Args::try_parse_from(&command);
+        assert!(parsed.is_ok(), "{command:?}: {}", parsed.unwrap_err());
+        assert_eq!(command[1..3], ["--data-dir", "/tmp/gent data"]);
+    }
 }

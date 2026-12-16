@@ -123,7 +123,7 @@ fn failed_codex_turn(error: serde_json::Value) -> Vec<(String, Option<AgentChatF
             .map(CodexRunnerEffect::Fact)
     }));
     runner.state.lock().unwrap().effects.push_back(effects);
-    host.poll_active(HostEpoch(1), 16).unwrap();
+    host.poll_active(HostEpoch(1)).unwrap();
     assert_eq!(
         ledger.list_run_turns("run-a").unwrap()[0].phase,
         DurableTurnPhase::Failed
@@ -194,7 +194,7 @@ fn codex_accepts_a_follow_up_after_a_turn_with_large_escaped_output() {
             .map(CodexRunnerEffect::Fact)
     }));
     runner.state.lock().unwrap().effects.push_back(effects);
-    host.poll_active(HostEpoch(1), 16).unwrap();
+    host.poll_active(HostEpoch(1)).unwrap();
     assert_eq!(
         ledger.list_run_turns("run-a").unwrap()[0].phase,
         DurableTurnPhase::Completed
@@ -272,7 +272,7 @@ fn codex_compaction_observations_never_fail_the_owned_turn() {
             PublicCompactionObservation::Completed,
         )),
     ]);
-    let batch = host.poll_active(HostEpoch(1), 16).unwrap();
+    let batch = host.poll_active(HostEpoch(1)).unwrap();
     assert_eq!(batch.polled_runs, 1);
     assert_eq!(batch.exited_runs, 0, "compaction must not fail the run");
     assert_eq!(batch.facts, 3);
@@ -286,6 +286,6 @@ fn codex_compaction_observations_never_fail_the_owned_turn() {
                 phase: TurnPhase::Ready,
             },
         ))]);
-    let settled = host.poll_active(HostEpoch(1), 16).unwrap();
+    let settled = host.poll_active(HostEpoch(1)).unwrap();
     assert_eq!((settled.facts, settled.exited_runs), (1, 0));
 }
