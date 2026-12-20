@@ -142,6 +142,11 @@ answered by an allow carrying its answers as `input`; none is `agentChatPermissi
 
 Background commands (`toolActivity{phase:"background"}` and its later end): `docs/background-commands.md`.
 
+## Goals
+
+Follow `docs/goals.md`: the new pause reason `turnInterrupted` and the typed codes in "Typed
+refusals" (new: `goalObserverDisabled`, `goalConversationMissing`, `goalUnavailable`).
+
 ## Context cleared and compaction
 
 Every switch with `contextPolicy: "clear"` appends, in the switch transaction, on the new run:

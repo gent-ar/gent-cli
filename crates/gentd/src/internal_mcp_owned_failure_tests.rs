@@ -37,7 +37,6 @@ fn claude_failed_forged_and_unselected_launches_do_not_get_internal_permissions(
                             &selection(AgentChatProvider::Claude),
                         )
                         .unwrap(),
-                    goal: None,
                     fresh_context: None,
                     content: vec![],
                     selected_mcp_source_names: if case == 2 {
@@ -95,7 +94,6 @@ fn codex_failed_forged_and_unselected_launches_do_not_get_internal_permissions()
                     workspace_root: root.path().into(),
                     workspace_access: SandboxWorkspaceAccess::ReadWrite,
                     prompt: "test".into(),
-                    goal: None,
                     fresh_context: None,
                     turn_options: gent_drivers::codex_session::CodexTurnOptions::from_selection(
                         &selection(AgentChatProvider::Codex),

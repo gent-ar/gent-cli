@@ -19,6 +19,7 @@ mod direct_prompt_execution;
 mod event_stream;
 mod forge_cli;
 mod goal_cli;
+mod goal_mcp_tools;
 mod local_ipc;
 mod local_models_cli;
 mod mcp_server;

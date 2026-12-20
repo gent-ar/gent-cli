@@ -34,7 +34,7 @@ fn frames(effects: &[CodexTurnEffect]) -> Vec<Value> {
 }
 
 fn ready_after_one_turn() -> CodexTurnDriver {
-    let (mut driver, _) = CodexTurnDriver::start(config(None), "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(None), "first").unwrap();
     for frame in [
         r#"{"id":1,"result":{}}"#,
         r#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#,
@@ -56,7 +56,7 @@ fn a_live_thread_restores_its_interrupted_reply_before_the_next_turn() {
     let mut driver = ready_after_one_turn();
     let inject = frames(
         &driver
-            .submit("what was the codeword?", None, &[], Some(PARTIAL))
+            .submit("what was the codeword?", &[], Some(PARTIAL))
             .unwrap(),
     );
     assert_eq!(
@@ -71,7 +71,7 @@ fn a_live_thread_restores_its_interrupted_reply_before_the_next_turn() {
             }
         })]
     );
-    assert!(driver.submit("too early", None, &[], None).is_err());
+    assert!(driver.submit("too early", &[], None).is_err());
     let turn = frames(&driver.receive(br#"{"id":4,"result":{}}"#).unwrap());
     assert_eq!(turn.len(), 1);
     assert_eq!(turn[0]["id"], 5);
@@ -82,7 +82,7 @@ fn a_live_thread_restores_its_interrupted_reply_before_the_next_turn() {
 fn a_thread_without_inject_items_receives_the_reply_as_tagged_prior_context() {
     let mut driver = ready_after_one_turn();
     driver
-        .submit("what was the codeword?", None, &[], Some(PARTIAL))
+        .submit("what was the codeword?", &[], Some(PARTIAL))
         .unwrap();
     let turn = frames(
         &driver
@@ -101,7 +101,7 @@ fn a_thread_without_inject_items_receives_the_reply_as_tagged_prior_context() {
         .receive(br#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-2"}}}"#)
         .unwrap();
     assert_eq!(
-        turn_text(&frames(&driver.submit("next", None, &[], None).unwrap())[0]),
+        turn_text(&frames(&driver.submit("next", &[], None).unwrap())[0]),
         "next"
     );
 }
@@ -112,7 +112,6 @@ fn a_resumed_thread_restores_the_interrupted_reply_before_its_first_turn() {
         config(Some("thread-private")),
         "what was the codeword?",
         Vec::new(),
-        None,
         Some(PARTIAL.into()),
     )
     .unwrap();
@@ -135,6 +134,6 @@ fn a_resumed_thread_restores_the_interrupted_reply_before_its_first_turn() {
 #[test]
 fn a_blank_interrupted_reply_starts_the_turn_directly() {
     let mut driver = ready_after_one_turn();
-    let turn = frames(&driver.submit("next", None, &[], Some("  \n")).unwrap());
+    let turn = frames(&driver.submit("next", &[], Some("  \n")).unwrap());
     assert_eq!(turn_text(&turn[0]), "next");
 }

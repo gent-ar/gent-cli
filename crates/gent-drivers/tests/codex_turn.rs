@@ -2,8 +2,7 @@ use gent_drivers::codex_session::{CodexSessionConfig, CodexTurnOptions};
 use gent_drivers::codex_turn::{CodexTurnDriver, CodexTurnEffect};
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_types::{
-    AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection,
-    GOAL_SCHEMA_VERSION, GoalBinding, GoalProjection, GoalRecord, GoalStatus,
+    AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection,
     NormalizedLifecycleSignal, NormalizedProviderEvent, WorkPhase,
 };
 use serde_json::{Value, json};
@@ -44,30 +43,6 @@ fn frames(effects: &[CodexTurnEffect]) -> Vec<Value> {
             | CodexTurnEffect::SessionState { .. } => None,
         })
         .collect()
-}
-
-fn goal(revision: u64) -> GoalProjection {
-    GoalProjection::from_active(&GoalRecord {
-        schema_version: GOAL_SCHEMA_VERSION,
-        binding: GoalBinding {
-            goal_id: "goal-1".into(),
-            conversation_id: AgentChatConversationId("conversation-1".into()),
-        },
-        revision: 1,
-        status: GoalStatus::Active,
-        reason: gent_types::GoalStatusReason::UserSet,
-        objective: format!("Finish the durable task {revision}"),
-        note: None,
-        time_used_seconds: 0,
-        active_since: Some(1),
-        tokens_used: 0,
-        token_budget: None,
-        turns_without_progress: 0,
-        accounted_through_ordinal: 0,
-        created_at: 1,
-        updated_at: 1,
-    })
-    .unwrap()
 }
 
 #[path = "codex_turn/background_commands.rs"]

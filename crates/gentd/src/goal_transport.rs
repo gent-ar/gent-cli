@@ -28,10 +28,7 @@ where
         write_error(stream, "invalidGoal", "goal request is invalid").await?;
         return Ok(true);
     }
-    match runtime.goal(frame) {
-        Ok(reply) => write_json_frame(stream, &reply).await?,
-        Err(message) => write_error(stream, "goalRejected", &message).await?,
-    }
+    write_json_frame(stream, &runtime.goal(frame)).await?;
     Ok(true)
 }
 

@@ -107,7 +107,10 @@ impl<L: GoalLedger + AgentChatPromptLedger> GoalPursuitService<L> {
             .into_iter()
             .filter(|turn| turn.ordinal > goal.accounted_through_ordinal)
             .collect::<Vec<_>>();
-        match next_pursuit_step(&goal, &remaining, pursuit.now) {
+        let busy = self
+            .ledger
+            .goal_conversation_busy(&goal.binding.conversation_id.0)?;
+        match next_pursuit_step(&goal, &remaining, busy, pursuit.now) {
             GoalPursuitStep::Idle | GoalPursuitStep::Wait => Ok(()),
             GoalPursuitStep::Settle(next) => self.settle(&goal, &next, pursuit, tick),
             GoalPursuitStep::Rewake { message_id } => {

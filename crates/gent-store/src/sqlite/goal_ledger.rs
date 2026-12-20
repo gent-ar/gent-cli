@@ -56,6 +56,7 @@ impl GoalLedger for SqliteLedger {
         valid(goal)?;
         let mut connection = self.lock()?;
         let tx = open(&mut connection, host_epoch)?;
+        latest_run(&tx, &goal.binding.conversation_id.0)?;
         let current = current(&tx, &goal.binding.conversation_id.0)?;
         if current.as_ref() != expected_current {
             return Ok(GoalWrite::Current(current));
@@ -108,14 +109,8 @@ impl GoalLedger for SqliteLedger {
         turns::observe(&*self.lock()?, conversation_id, after_ordinal)
     }
 
-    fn latest_turn_ordinal(&self, conversation_id: &str) -> Result<u64, LedgerError> {
-        self.lock()?
-            .query_row(
-                "SELECT COALESCE(MAX(ordinal), 0) FROM conversation_message_ordinals WHERE conversation_id = ?1",
-                [conversation_id],
-                |row| row.get(0),
-            )
-            .map_err(storage_error)
+    fn goal_conversation_busy(&self, conversation_id: &str) -> Result<bool, LedgerError> {
+        turns::busy(&*self.lock()?, conversation_id)
     }
 }
 
@@ -167,15 +162,7 @@ fn publish(
     host_epoch: HostEpoch,
 ) -> Result<(), LedgerError> {
     let conversation_id = &goal.binding.conversation_id.0;
-    let run_id: String = tx
-        .query_row(
-            "SELECT run_id FROM runs WHERE conversation_id = ?1 ORDER BY rowid DESC LIMIT 1",
-            [conversation_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage_error)?
-        .ok_or_else(|| conflict("goal conversation"))?;
+    let run_id = latest_run(tx, conversation_id)?;
     let turn_id = format!("goal:{}", goal.binding.goal_id);
     let identity = format!("goal:{}:{}", goal.binding.goal_id, goal.revision);
     let fact = ConversationActivityFact::GoalUpdated {
@@ -222,6 +209,19 @@ fn publish(
     )
     .map_err(storage_error)?;
     Ok(())
+}
+
+fn latest_run(tx: &Transaction<'_>, conversation_id: &str) -> Result<String, LedgerError> {
+    tx.query_row(
+        "SELECT run_id FROM runs WHERE conversation_id = ?1 ORDER BY rowid DESC LIMIT 1",
+        [conversation_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(storage_error)?
+    .ok_or(LedgerError::Rejected(
+        gent_types::AgentChatRejection::ConversationNotFound,
+    ))
 }
 
 fn current(

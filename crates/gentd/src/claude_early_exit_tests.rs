@@ -71,7 +71,6 @@ impl ClaudePromptExecution for Runner {
         _: &str,
         _: &str,
         _: &str,
-        _: Option<&gent_types::GoalProjection>,
         _: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
         Ok(())

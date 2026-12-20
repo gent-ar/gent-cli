@@ -120,7 +120,6 @@ fn fixture(
             mcp_servers: None,
         },
         "test",
-        None,
     )
     .unwrap();
     (root, launch, request, turn)

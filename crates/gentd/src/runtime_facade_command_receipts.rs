@@ -113,7 +113,7 @@ fn goal(
     .is_some();
     if !settled {
         if let GoalFrame::Rejected { code, .. } =
-            crate::goal_api::exchange(&facade.goals, host_epoch, frame)?
+            crate::goal_api::exchange(&facade.goals, Some(host_epoch), frame)
         {
             return Err(goal_rejection(code));
         }

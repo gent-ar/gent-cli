@@ -142,13 +142,11 @@ impl LaunchSetup {
         } else {
             None
         };
-        let goal = runtime.active_goal_for(&prompt.message.conversation_id)?;
         let (prompt_text, attachments) =
             provider_input(runtime, &prompt.message, &prompt.run_id.0)?;
         let (start, _) = self.key(runtime, &prompt.message.conversation_id)?;
         Ok(CodexPromptStart {
             prompt: prompt_text,
-            goal,
             fresh_context,
             attachments,
             interrupted_reply,
@@ -203,7 +201,6 @@ impl LaunchSetup {
                 workspace_root: self.workspace_root,
                 workspace_access: gent_types::SandboxWorkspaceAccess::from_mode(self.mode),
                 prompt: String::new(),
-                goal: None,
                 fresh_context: None,
                 turn_options: self.turn_options,
                 attachments: Vec::new(),

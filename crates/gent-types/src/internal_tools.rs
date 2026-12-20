@@ -1,9 +1,13 @@
 //! Single catalog for daemon-injected Gent MCP servers and their exact tools.
 use serde_json::{Value, json};
 
+#[path = "internal_tools_goal.rs"]
+mod goal;
+pub use goal::GOAL_SERVER_NAME;
+
 pub const CHAT_SERVER_NAME: &str = "gent-chat";
 
-pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, "gent-goal"];
+pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, GOAL_SERVER_NAME];
 
 pub const CHAT_TOOL_TIMEOUT_SECONDS: u32 = crate::MAX_CONVERSATION_WAIT_SECONDS + 60;
 
@@ -136,18 +140,17 @@ fn chat_tools() -> Vec<Value> {
 }
 
 pub fn tools(domain: Option<&str>) -> Vec<Value> {
-    let mut all = vec![
-        json!({"name":"gent_goal_update","description":"Report that the active Gent goal is complete, or blocked until the user helps","inputSchema":{"type":"object","required":["goalId","status"],"properties":{"goalId":{"type":"string"},"status":{"type":"string","enum":["complete","blocked"]},"note":{"type":"string"}}}}),
-    ];
+    let mut all = goal::goal_tools();
     all.extend(chat_tools());
     all.into_iter()
         .filter(|tool| {
-            domain.is_none()
-                || domain == Some("goal") && tool["name"] == "gent_goal_update"
-                || domain == Some("chat")
-                    && tool["name"]
-                        .as_str()
-                        .is_some_and(|name| name.starts_with("gent_chat_"))
+            let name = tool["name"].as_str().unwrap_or_default();
+            match domain {
+                None => true,
+                Some("goal") => name.starts_with("gent_goal_"),
+                Some("chat") => name.starts_with("gent_chat_"),
+                Some(_) => false,
+            }
         })
         .collect()
 }

@@ -97,7 +97,9 @@ async fn call_tool(
         return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"tool is not available from this Gent MCP server"}});
     }
     let result = match name {
-        "gent_goal_update" => goal_update(data_dir, no_autostart, &args).await,
+        name if name.starts_with("gent_goal_") => {
+            crate::goal_mcp_tools::call(data_dir, no_autostart, conversation_id, name, &args).await
+        }
         name if name.starts_with("gent_chat_") => {
             crate::chat_mcp_tools::call(data_dir, no_autostart, conversation_id, name, &args).await
         }
@@ -125,30 +127,6 @@ fn successful_tool_result(id: Value, value: Value) -> Value {
     }})
 }
 
-async fn goal_update(
-    data_dir: Option<PathBuf>,
-    no_autostart: bool,
-    args: &Value,
-) -> Result<Value, Box<dyn std::error::Error>> {
-    let outcome = match args.get("status").and_then(Value::as_str) {
-        Some("complete") => gent_types::GoalReportOutcome::Complete,
-        Some("blocked") => gent_types::GoalReportOutcome::Blocked,
-        _ => return Err("status must be complete or blocked".into()),
-    };
-    let goal = crate::goal_cli::report(
-        data_dir,
-        no_autostart,
-        args.get("goalId")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .into(),
-        outcome,
-        args.get("note").and_then(Value::as_str).map(str::to_owned),
-    )
-    .await?;
-    Ok(json!(goal))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{tool_available, tools};
@@ -159,8 +137,11 @@ mod tests {
         assert!(tools(Some("forge")).is_empty());
         assert!(!tool_available(Some("automations"), "gent_automation_run"));
         assert!(!tool_available(None, "gent_forge_list"));
-        assert_eq!(tools(Some("goal")).len(), 1);
-        assert!(tool_available(Some("goal"), "gent_goal_update"));
+        assert_eq!(tools(Some("goal")).len(), 3);
+        for tool in ["gent_goal_get", "gent_goal_set", "gent_goal_update"] {
+            assert!(tool_available(Some("goal"), tool));
+            assert!(!tool_available(Some("chat"), tool));
+        }
         assert!(!tool_available(Some("goal"), "gent_chat_list"));
     }
 }

@@ -21,7 +21,7 @@ fn a_settled_turn_admits_exactly_one_continuation_carrying_the_goal() {
     assert!(started.message.text.contains("\"Ship the release\""));
     assert!(started.message.text.contains(&goal.binding.goal_id));
     assert!(harness.tick(103).admitted.is_empty());
-    harness.work(&started, 500, true);
+    harness.work(&started, 500);
     harness.settle(&started, DurableTurnPhase::Completed);
     let next = harness.tick(104);
     assert_eq!(next.admitted.len(), 1);
@@ -147,7 +147,7 @@ fn the_model_completion_report_is_accepted_only_during_a_pursuit_turn() {
         (complete.status, complete.reason),
         (GoalStatus::Complete, GoalStatusReason::ModelCompleted)
     );
-    harness.work(&running, 10, true);
+    harness.work(&running, 10);
     harness.settle(&running, DurableTurnPhase::Completed);
     assert!(harness.tick(104).admitted.is_empty());
     assert_eq!(harness.current().status, GoalStatus::Complete);
@@ -219,7 +219,7 @@ fn the_token_budget_and_the_progress_ceiling_stop_pursuit() {
     let mut budget = Harness::new();
     budget.set("Ship", Some(1_000), 100);
     budget.tick(101);
-    budget.complete(1_200, true);
+    budget.complete(1_200);
     let tick = budget.tick(102);
     assert!(tick.admitted.is_empty());
     assert_eq!(budget.current().status, GoalStatus::BudgetLimited);
@@ -228,7 +228,7 @@ fn the_token_budget_and_the_progress_ceiling_stop_pursuit() {
     idle.set("Ship", None, 100);
     for now in 0..u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS) {
         assert_eq!(idle.tick(101 + now).admitted.len(), 1);
-        idle.complete(10, false);
+        idle.complete(10);
     }
     assert!(idle.tick(200).admitted.is_empty());
     let blocked = idle.current();
@@ -239,27 +239,26 @@ fn the_token_budget_and_the_progress_ceiling_stop_pursuit() {
 }
 
 #[test]
-fn restart_resumes_pursuit_exactly_once_from_the_ledger() {
+fn goal_c4_a_restart_pauses_a_cut_short_turn_but_rewakes_an_unstarted_continuation() {
     let mut harness = Harness::new();
-    let goal = harness.set("Ship", None, 100);
+    harness.set("Ship", None, 100);
     harness.tick(101);
     harness.start_next();
     harness.restart();
-    let first = harness.tick(200);
-    let second = harness.tick(201);
-    assert_eq!(first.admitted.len(), 1);
-    assert!(second.admitted.is_empty());
-    let continuations = harness
-        .ledger
-        .goal_turns(&harness.conversation.0, 0)
-        .unwrap()
-        .into_iter()
-        .filter(|turn| !turn.phase.is_terminal())
-        .collect::<Vec<_>>();
-    assert_eq!(continuations.len(), 1);
+    assert!(harness.tick(200).admitted.is_empty());
+    assert!(harness.tick(201).admitted.is_empty());
+    let paused = harness.current();
     assert_eq!(
-        continuations[0].continuation_of.as_deref(),
-        Some(goal.binding.goal_id.as_str())
+        (paused.status, paused.reason),
+        (GoalStatus::Paused, GoalStatusReason::TurnInterrupted)
+    );
+    assert!(
+        harness
+            .ledger
+            .goal_turns(&harness.conversation.0, 0)
+            .unwrap()
+            .iter()
+            .all(|turn| turn.phase.is_terminal())
     );
 
     let mut unwoken = Harness::new();
@@ -287,7 +286,7 @@ fn the_goal_survives_provider_switches_and_continues_on_the_selected_run() {
     let goal = harness.set("Ship across providers", None, 100);
     harness.tick(101);
     let claude = harness.start_next();
-    harness.work(&claude, 100, true);
+    harness.work(&claude, 100);
     harness.settle(&claude, DurableTurnPhase::Completed);
     let codex_run = harness.switch(AgentChatProvider::Codex, "gpt-5.6");
     let tick = harness.tick(102);
@@ -306,7 +305,7 @@ fn the_goal_survives_provider_switches_and_continues_on_the_selected_run() {
     );
     let codex = harness.start_next_for(AgentChatProvider::Codex);
     assert!(codex.message.text.contains(&goal.binding.goal_id));
-    harness.work(&codex, 200, true);
+    harness.work(&codex, 200);
     harness.settle(&codex, DurableTurnPhase::Completed);
     let claurst_run = harness.switch(AgentChatProvider::Claurst, "qwen3-4b");
     let tick = harness.tick(103);

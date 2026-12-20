@@ -27,10 +27,11 @@ fn observer_neither_advertises_nor_accepts_goals() {
             .any(|capability| capability == GOAL_CAPABILITY)
     );
     assert_eq!(
-        runtime
-            .goal(set_frame(AgentChatConversationId("conversation-1".into())))
-            .unwrap_err(),
-        "goals are unavailable while gentd is observer-disabled"
+        runtime.goal(set_frame(AgentChatConversationId("conversation-1".into()))),
+        GoalFrame::Rejected {
+            request_id: "set-1".into(),
+            code: GoalRejectionCode::GoalObserverDisabled,
+        }
     );
 }
 
@@ -41,7 +42,7 @@ fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
     let conversation_id = seed_conversation(&runtime);
     let GoalFrame::Goal {
         goal: Some(goal), ..
-    } = runtime.goal(set_frame(conversation_id.clone())).unwrap()
+    } = runtime.goal(set_frame(conversation_id.clone()))
     else {
         panic!("expected the set goal");
     };
@@ -50,21 +51,19 @@ fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
         (GoalStatus::Active, Some(50_000))
     );
     assert_eq!(
-        runtime.goal(set_frame(conversation_id.clone())).unwrap(),
+        runtime.goal(set_frame(conversation_id.clone())),
         GoalFrame::Goal {
             request_id: "set-1".into(),
             conversation_id: conversation_id.clone(),
             goal: Some(goal.clone()),
         }
     );
-    let stale = runtime
-        .goal(GoalFrame::Pause {
-            request_id: "pause-stale".into(),
-            conversation_id: conversation_id.clone(),
-            goal_id: goal.binding.goal_id.clone(),
-            expected_revision: goal.revision + 5,
-        })
-        .unwrap();
+    let stale = runtime.goal(GoalFrame::Pause {
+        request_id: "pause-stale".into(),
+        conversation_id: conversation_id.clone(),
+        goal_id: goal.binding.goal_id.clone(),
+        expected_revision: goal.revision + 5,
+    });
     assert_eq!(
         stale,
         GoalFrame::Rejected {
@@ -74,14 +73,12 @@ fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
     );
     let GoalFrame::Goal {
         goal: Some(paused), ..
-    } = runtime
-        .goal(GoalFrame::Pause {
-            request_id: "pause-1".into(),
-            conversation_id: conversation_id.clone(),
-            goal_id: goal.binding.goal_id.clone(),
-            expected_revision: goal.revision,
-        })
-        .unwrap()
+    } = runtime.goal(GoalFrame::Pause {
+        request_id: "pause-1".into(),
+        conversation_id: conversation_id.clone(),
+        goal_id: goal.binding.goal_id.clone(),
+        expected_revision: goal.revision,
+    })
     else {
         panic!("expected the paused goal");
     };
@@ -90,14 +87,12 @@ fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
         (GoalStatus::Paused, GoalStatusReason::UserPaused)
     );
     assert_eq!(
-        runtime
-            .goal(GoalFrame::Report {
-                request_id: "report-1".into(),
-                goal_id: goal.binding.goal_id.clone(),
-                outcome: GoalReportOutcome::Complete,
-                note: None,
-            })
-            .unwrap(),
+        runtime.goal(GoalFrame::Report {
+            request_id: "report-1".into(),
+            goal_id: goal.binding.goal_id.clone(),
+            outcome: GoalReportOutcome::Complete,
+            note: None,
+        }),
         GoalFrame::Rejected {
             request_id: "report-1".into(),
             code: GoalRejectionCode::GoalNoActiveTurn,
@@ -118,7 +113,7 @@ fn goal_updates_reach_the_projection_snapshot_and_follow_stream() {
     let conversation_id = seed_conversation(&runtime);
     let GoalFrame::Goal {
         goal: Some(goal), ..
-    } = runtime.goal(set_frame(conversation_id.clone())).unwrap()
+    } = runtime.goal(set_frame(conversation_id.clone()))
     else {
         panic!("expected the set goal");
     };
@@ -164,25 +159,21 @@ fn clear_and_read(
     let GoalFrame::Goal {
         goal: Some(cleared),
         ..
-    } = runtime
-        .goal(GoalFrame::Clear {
-            request_id: "clear-1".into(),
-            conversation_id: conversation_id.clone(),
-            goal_id: goal_id.into(),
-            expected_revision: revision,
-        })
-        .unwrap()
+    } = runtime.goal(GoalFrame::Clear {
+        request_id: "clear-1".into(),
+        conversation_id: conversation_id.clone(),
+        goal_id: goal_id.into(),
+        expected_revision: revision,
+    })
     else {
         panic!("expected the cleared goal");
     };
     assert_eq!(cleared.status, GoalStatus::Cleared);
     assert_eq!(
-        runtime
-            .goal(GoalFrame::Read {
-                request_id: "read-1".into(),
-                conversation_id: conversation_id.clone(),
-            })
-            .unwrap(),
+        runtime.goal(GoalFrame::Read {
+            request_id: "read-1".into(),
+            conversation_id: conversation_id.clone(),
+        }),
         GoalFrame::Goal {
             request_id: "read-1".into(),
             conversation_id: conversation_id.clone(),

@@ -39,13 +39,11 @@ where
         &prompt.run_id.0,
         &prompt.tool_source_ids,
     )?;
-    let goal = runtime.active_goal_for(&prompt.message.conversation_id)?;
     let (prompt_text, content) = provider_input(runtime, &prompt.message)?;
     Ok((
         ClaudePromptStart {
             message_id: prompt.message.message_id.clone(),
             prompt: prompt_text,
-            goal,
             fresh_context,
             content,
             ..start
@@ -155,7 +153,6 @@ where
             workspace_access: gent_types::SandboxWorkspaceAccess::from_mode(selection.mode),
             prompt: String::new(),
             turn_options,
-            goal: None,
             fresh_context: None,
             content: Vec::new(),
             selected_mcp_source_names,

@@ -77,7 +77,6 @@ fn prompt_with_servers(root: PathBuf, mcp_servers: Option<serde_json::Value>) ->
         workspace_root: root,
         workspace_access: SandboxWorkspaceAccess::ReadWrite,
         prompt: "next".into(),
-        goal: None,
         fresh_context: None,
         turn_options: options(),
         attachments: vec![],

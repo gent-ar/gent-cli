@@ -85,7 +85,10 @@ pub(super) fn owns_chat_tool<S: ClaurstAcpStdio>(
     tool_name: &str,
 ) -> bool {
     state.lock().is_ok_and(|mut state| {
-        state.owned_chat_tools.iter().any(|name| name == tool_name)
+        state
+            .owned_internal_tools
+            .iter()
+            .any(|name| name == tool_name)
             && source_is_active(&state, binding)
             && matches!(state.transport.exited(), Ok(None))
     })

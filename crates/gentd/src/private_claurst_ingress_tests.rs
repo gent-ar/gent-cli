@@ -281,7 +281,6 @@ pub(crate) fn start_request() -> gent_ports::ClaurstStartRequest {
             "conversation-a".into(),
         )),
         attachments: vec![],
-        goal: None,
     }
 }
 
@@ -291,7 +290,6 @@ fn submit_request(binding: ClaurstSessionBinding) -> gent_ports::ClaurstSubmitRe
         turn_id: "turn-b".into(),
         prompt: "continue".into(),
         attachments: vec![],
-        goal: None,
     }
 }
 

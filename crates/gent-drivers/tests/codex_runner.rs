@@ -105,7 +105,6 @@ fn start(run_id: &str, root: &Path) -> CodexRunStart {
         workspace_root: root.to_path_buf(),
         workspace_access: gent_types::SandboxWorkspaceAccess::ReadWrite,
         prompt: "hello".into(),
-        goal: None,
         attachments: vec![],
         interrupted_reply: None,
     }
@@ -222,7 +221,6 @@ fn prompt_adapter_preserves_the_first_pending_prompt_until_durable_start() {
                 workspace_root: directory.path().into(),
                 workspace_access: gent_types::SandboxWorkspaceAccess::ReadWrite,
                 prompt: "first".into(),
-                goal: None,
                 fresh_context: None,
                 turn_options: options(),
                 attachments: vec![],
@@ -240,7 +238,6 @@ fn prompt_adapter_preserves_the_first_pending_prompt_until_durable_start() {
                     workspace_root: directory.path().into(),
                     workspace_access: gent_types::SandboxWorkspaceAccess::ReadWrite,
                     prompt: "must-not-replace".into(),
-                    goal: None,
                     fresh_context: None,
                     turn_options: options(),
                     attachments: vec![],
@@ -281,9 +278,7 @@ fn owned_process_reuses_ready_thread_for_later_prompt() {
         state.output.lock().unwrap().push_back(frame.into());
         runner.poll("run-1").unwrap();
     }
-    runner
-        .submit_turn("run-1", "follow-up", None, &[], None)
-        .unwrap();
+    runner.submit_turn("run-1", "follow-up", &[], None).unwrap();
     let frame = state.writes.lock().unwrap().last().unwrap().clone();
     let value: serde_json::Value = serde_json::from_slice(&frame[..frame.len() - 1]).unwrap();
     assert_eq!(value["method"], "turn/start");

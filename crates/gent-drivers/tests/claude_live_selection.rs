@@ -69,7 +69,6 @@ fn runner(root: &Path, state: &Arc<State>) -> ClaudeStreamRunner<Launcher, Proce
             prompt: "hello".into(),
             content: Vec::new(),
             turn_options: options("haiku", AgentChatEffort::Low, AgentChatMode::Ask),
-            goal: None,
             fresh_context: None,
             intent: gent_drivers::LaunchIntent::Start,
             workspace_root: root.to_path_buf(),

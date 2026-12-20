@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use gent_ports::PublicProviderRunError;
-use gent_types::{FrozenConversationContext, GoalProjection, SandboxWorkspaceAccess};
+use gent_types::{FrozenConversationContext, SandboxWorkspaceAccess};
 
 use crate::buffering::BufferPolicy;
 use crate::codex_control::CodexControlDecision;
@@ -20,7 +20,6 @@ pub struct CodexPromptStart {
     pub workspace_root: PathBuf,
     pub workspace_access: SandboxWorkspaceAccess,
     pub prompt: String,
-    pub goal: Option<GoalProjection>,
     pub fresh_context: Option<FrozenConversationContext>,
     pub turn_options: CodexTurnOptions,
     pub attachments: Vec<serde_json::Value>,
@@ -123,12 +122,11 @@ where
         &self,
         run_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         attachments: &[serde_json::Value],
         interrupted_reply: Option<&str>,
     ) -> Result<(), PublicProviderRunError> {
         lock(&self.runner)
-            .submit_turn(run_id, prompt, goal, attachments, interrupted_reply)
+            .submit_turn(run_id, prompt, attachments, interrupted_reply)
             .map_err(map_error)
     }
     #[must_use]

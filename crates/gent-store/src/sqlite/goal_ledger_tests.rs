@@ -1,8 +1,8 @@
 use gent_core::{GoalDraft, GoalUserCommand, apply_user_command, create_goal, replaced_goal};
 use gent_ports::{
     AgentChatProjectionLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
-    AgentChatReadLedger, AgentChatWorkspaceLedger, ConversationActivityLedger, GoalLedger,
-    GoalWrite, Ledger,
+    AgentChatQueuedPromptLedger, AgentChatReadLedger, AgentChatWorkspaceLedger,
+    ConversationActivityLedger, GoalLedger, GoalWrite, Ledger, NormalizedSessionBatchLedger,
 };
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
@@ -259,7 +259,7 @@ fn turn_observations_expose_continuations_dispatch_and_usage() {
     let turns = ledger.goal_turns("conversation-1", 0).unwrap();
     assert_eq!(turns.len(), 2);
     assert_eq!(turns[0].dispatch, GoalDispatchState::Pending);
-    assert_eq!((turns[0].tokens, turns[0].tool_calls), (44_910, 1));
+    assert_eq!(turns[0].tokens, 44_910);
     assert_eq!(
         turns[0].failure,
         Some(gent_types::ProviderFailureClassification::RateLimited)
@@ -268,11 +268,44 @@ fn turn_observations_expose_continuations_dispatch_and_usage() {
     assert_eq!(turns[1].continuation_of.as_deref(), Some("goal-1"));
     assert_eq!(turns[1].dispatch, GoalDispatchState::AwaitingReadiness);
     assert!(!turns[1].held);
-    assert_eq!(ledger.latest_turn_ordinal("conversation-1").unwrap(), 2);
     assert_eq!(
         ledger.goal_turns("conversation-1", 1).unwrap()[0].message_id,
         continuation.message.message_id
     );
+}
+
+#[test]
+fn goal_c1_a_provider_started_turn_keeps_the_conversation_busy() {
+    let ledger = ledger();
+    assert!(!ledger.goal_conversation_busy("conversation-1").unwrap());
+    let turn = ledger
+        .start_provider_turn("conversation-1", "run-1", HostEpoch(1))
+        .unwrap();
+    assert!(ledger.goal_conversation_busy("conversation-1").unwrap());
+    ledger
+        .settle_provider_turn(&turn, HostEpoch(1), gent_types::DurableTurnPhase::Completed)
+        .unwrap();
+    assert!(!ledger.goal_conversation_busy("conversation-1").unwrap());
+}
+
+#[test]
+fn goal_c4_a_queued_prompt_canceled_before_delivery_is_observed_as_withdrawn() {
+    let ledger = ledger();
+    let mut queued = create("queued-request");
+    queued.disposition = AgentChatPromptDisposition::Queue;
+    let saved = ledger.save_agent_chat_prompt(&queued).unwrap();
+    ledger
+        .cancel_queued_agent_chat_prompt(
+            &ReceiptId("cancel-receipt".into()),
+            HostEpoch(1),
+            &AgentChatConversationId("conversation-1".into()),
+            &saved.message.message_id,
+        )
+        .unwrap();
+    let turns = ledger.goal_turns("conversation-1", 0).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].withdrawn);
+    assert!(turns[0].phase.is_terminal());
 }
 
 #[test]

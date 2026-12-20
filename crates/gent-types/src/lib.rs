@@ -181,9 +181,9 @@ pub use doctor::{
 pub use event_page::EventPage;
 pub use git_operations::{GitOperationKind, GitOperationPhase, GitOperationRecord};
 pub use goal::{
-    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalDispatchState, GoalProjection,
-    GoalRecord, GoalReportOutcome, GoalStatus, GoalStatusReason, GoalTurnObservation,
-    MAX_GOAL_NOTE_BYTES, MAX_GOAL_OBJECTIVE_BYTES, valid_goal_id, valid_goal_text,
+    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalDispatchState, GoalRecord,
+    GoalReportOutcome, GoalStatus, GoalStatusReason, GoalTurnObservation, MAX_GOAL_NOTE_BYTES,
+    MAX_GOAL_OBJECTIVE_BYTES, valid_goal_id, valid_goal_text,
 };
 pub use host_protocol::{
     CapabilitySet, Command, Event, HostEpoch, HostStatus, PROTOCOL_MAX, PROTOCOL_MIN, Receipt,

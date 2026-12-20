@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::Arc};
 use gent_drivers::{
     buffering::BufferPolicy, codex_prompt_runner::CodexPromptRunner, supervisor::ProcessLauncher,
 };
-use gent_runtime::{Coordinator, GoalAuthority, GoalService};
+use gent_runtime::Coordinator;
 use gent_store::SqliteLedger;
 use gent_types::HostEpoch;
 
@@ -174,7 +174,6 @@ where
         config.mcp_servers.clone(),
         config.mcp_config.clone(),
     );
-    let goals = Arc::new(GoalService::new(ledger.clone(), GoalAuthority::Approved));
     let runtime = PublicDriversRuntime::new_standalone_local(
         profile()?,
         coordinator,
@@ -183,7 +182,6 @@ where
         resolver,
     )?
     .with_internal_mcp(config.mcp_injection.clone())
-    .with_active_goal_resolver(goals)
     .with_attachment_roots(
         config.data_dir.join("attachments"),
         config.data_dir.join("provider-attachments").join("codex"),

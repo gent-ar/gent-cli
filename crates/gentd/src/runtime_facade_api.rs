@@ -166,8 +166,8 @@ impl RuntimeApi for RuntimeFacade {
     ) -> Result<AgentChatSideQuestionFrame, AgentChatIntentError> {
         self.exchange_side_question(frame)
     }
-    fn goal(&self, frame: GoalFrame) -> Result<GoalFrame, String> {
-        goal_api::exchange(&self.goals, self.host_epoch()?, frame)
+    fn goal(&self, frame: GoalFrame) -> GoalFrame {
+        goal_api::exchange(&self.goals, self.host_epoch().ok(), frame)
     }
     fn prompt_templates(&self, frame: PromptTemplateFrame) -> Result<PromptTemplateFrame, String> {
         self.exchange_prompt_template(frame)

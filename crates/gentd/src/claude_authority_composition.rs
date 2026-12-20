@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use gent_drivers::buffering::BufferPolicy;
 use gent_drivers::supervisor::ProcessLauncher;
-use gent_runtime::{GoalAuthority, GoalService};
 use gent_store::SqliteLedger;
 use gent_types::HostEpoch;
 
@@ -156,10 +155,6 @@ where
             LockedProviderResolver::new(state.ledger().clone()),
         ))),
     ));
-    let goals = Arc::new(GoalService::new(
-        state.ledger().clone(),
-        GoalAuthority::Approved,
-    ));
     let runtime = PublicDriversRuntime::new_with_current_compatibility(
         profile,
         state.coordinator().clone(),
@@ -167,8 +162,7 @@ where
         state.compatibility().clone(),
         runner,
         resolver,
-    )?
-    .with_active_goal_resolver(goals);
+    )?;
     Ok(PrivateClaudeAuthorityHost {
         supervisor: PrivateClaudeSupervisor::new(ApprovedClaudeHost::new(
             runtime,

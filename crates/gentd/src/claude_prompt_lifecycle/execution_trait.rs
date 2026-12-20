@@ -48,7 +48,6 @@ pub(crate) trait ClaudePromptExecution: PublicProviderRunner {
         run_id: &str,
         message_id: &str,
         prompt: &str,
-        goal: Option<&gent_types::GoalProjection>,
         content: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError>;
     fn steer_claude_prompt(
@@ -181,10 +180,9 @@ where
         run_id: &str,
         message_id: &str,
         prompt: &str,
-        goal: Option<&gent_types::GoalProjection>,
         content: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
-        self.submit(run_id, message_id, prompt, goal, content)
+        self.submit(run_id, message_id, prompt, content)
     }
     fn steer_claude_prompt(
         &self,

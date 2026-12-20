@@ -1,15 +1,14 @@
 //! Dormant, separately approved public-driver composition edge; `main` never constructs it.
 use crate::provider_effects::ProviderEffectDispatcher;
 use gent_ports::{
-    ActiveGoalResolver, AgentChatPromptDispatchLedger, AgentChatReadLedger,
-    ConversationActivityLedger, Ledger, PublicProviderResolver, PublicProviderRunner,
-    TranscriptLedger,
+    AgentChatPromptDispatchLedger, AgentChatReadLedger, ConversationActivityLedger, Ledger,
+    PublicProviderResolver, PublicProviderRunner, TranscriptLedger,
 };
 use gent_runtime::{
     AgentChatPromptDispatchService, AgentChatReadService, AgentChatTranscriptIngress,
     ProviderActivityIngress, PublicRunService, RuntimeError,
 };
-use gent_types::{AgentChatSelection, GoalProjection, HostEpoch};
+use gent_types::{AgentChatSelection, HostEpoch};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -29,7 +28,6 @@ pub(crate) struct PublicDriversRuntime<L, D, R> {
     dispatches: AgentChatPromptDispatchService<L>,
     reads: AgentChatReadService<L>,
     pub(crate) contexts: context::RunContextProjection<L>,
-    goal_resolver: Option<Arc<dyn ActiveGoalResolver>>,
     attachment_root: Option<PathBuf>,
     codex_attachment_root: Option<PathBuf>,
     internal_mcp: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
@@ -58,15 +56,6 @@ where
         self.internal_mcp.as_ref()
     }
 
-    #[must_use]
-    pub(crate) fn with_active_goal_resolver(
-        mut self,
-        resolver: Arc<dyn ActiveGoalResolver>,
-    ) -> Self {
-        self.goal_resolver = Some(resolver);
-        self
-    }
-
     pub(crate) fn with_attachment_roots(
         mut self,
         attachment_root: PathBuf,
@@ -75,18 +64,6 @@ where
         self.attachment_root = Some(attachment_root);
         self.codex_attachment_root = Some(codex_attachment_root);
         self
-    }
-
-    /// Resolves fresh goal context immediately before a daemon-owned provider turn.
-    pub(crate) fn active_goal_for(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Option<GoalProjection>, RuntimeError> {
-        self.goal_resolver.as_ref().map_or(Ok(None), |resolver| {
-            resolver
-                .resolve_active_goal(conversation_id)
-                .map_err(RuntimeError::from)
-        })
     }
 
     /// Returns the only process lifecycle service constructed by this authority profile.

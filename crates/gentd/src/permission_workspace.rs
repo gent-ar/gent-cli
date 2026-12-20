@@ -210,7 +210,7 @@ mod tests {
             ));
             let state = runner.0.lock().unwrap();
             assert_eq!(state.starts + state.resumes, 0);
-            assert!(state.prepared_goals.is_empty());
+            assert!(state.pending.is_none());
         }
     }
 

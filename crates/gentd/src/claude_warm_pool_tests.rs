@@ -114,7 +114,6 @@ impl ClaudePromptExecution for Runner {
         _: &str,
         _: &str,
         prompt: &str,
-        _: Option<&gent_types::GoalProjection>,
         _: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
         self.0.lock().unwrap().submitted.push(prompt.into());

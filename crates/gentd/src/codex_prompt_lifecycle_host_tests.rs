@@ -22,7 +22,7 @@ use super::codex_prompt_lifecycle_tests::{
 };
 
 #[test]
-fn a_codex_launch_scopes_only_the_chat_server_to_its_own_conversation() {
+fn a_codex_launch_scopes_the_chat_and_goal_servers_to_its_own_conversation() {
     for exclude_goal in [false, true] {
         let ledger = SqliteLedger::in_memory().unwrap();
         let conversation_id = AgentChatConversationId("conversation-a".into());
@@ -87,7 +87,7 @@ fn a_codex_launch_scopes_only_the_chat_server_to_its_own_conversation() {
         } else {
             assert_eq!(
                 launched["gent-goal"]["args"],
-                serde_json::json!(["mcp", "goal"])
+                serde_json::json!(["mcp", "goal", "--conversation-id", "conversation-a"])
             );
         }
     }

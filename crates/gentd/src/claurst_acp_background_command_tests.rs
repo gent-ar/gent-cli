@@ -402,7 +402,6 @@ fn start(run: &str) -> gent_ports::ClaurstStartRequest {
             "c-1".into(),
         )),
         attachments: vec![],
-        goal: None,
     }
 }
 

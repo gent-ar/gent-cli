@@ -45,8 +45,6 @@ mod claude_authority_composition;
 mod claude_authority_preflight;
 #[allow(dead_code)]
 mod claude_authority_supervisor;
-#[cfg(test)]
-mod claude_goal_projection_tests;
 #[allow(dead_code)]
 mod claude_private_resolver;
 #[allow(dead_code)]
@@ -85,8 +83,6 @@ mod codex_authority_composition;
 mod codex_authority_preflight;
 #[allow(dead_code)]
 mod codex_authority_supervisor;
-#[cfg(test)]
-mod codex_goal_projection_tests;
 #[allow(dead_code)]
 mod codex_prompt_lifecycle;
 #[cfg(test)]

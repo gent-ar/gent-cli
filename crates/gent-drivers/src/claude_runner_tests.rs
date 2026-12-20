@@ -1,7 +1,6 @@
 use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection,
-    FrozenConversationContext, GOAL_SCHEMA_VERSION, GoalBinding, GoalProjection, GoalRecord,
-    GoalStatus, RunVersionLock,
+    FrozenConversationContext, RunVersionLock,
 };
 
 use super::{
@@ -46,44 +45,6 @@ fn cleared_fresh_claude_context_uses_no_native_session_field() {
 }
 
 #[test]
-fn fresh_context_keeps_the_gent_owned_active_goal() {
-    let start = ClaudeRunStart {
-        fresh_context: Some(FrozenConversationContext::cleared(AgentChatConversationId(
-            "conversation".into(),
-        ))),
-        goal: Some(
-            GoalProjection::from_active(&GoalRecord {
-                schema_version: GOAL_SCHEMA_VERSION,
-                binding: GoalBinding {
-                    goal_id: "goal".into(),
-                    conversation_id: AgentChatConversationId("conversation".into()),
-                },
-                revision: 1,
-                status: GoalStatus::Active,
-                reason: gent_types::GoalStatusReason::UserSet,
-                objective: "finish the task".into(),
-                note: None,
-                time_used_seconds: 0,
-                active_since: Some(1),
-                tokens_used: 0,
-                token_budget: None,
-                turns_without_progress: 0,
-                accounted_through_ordinal: 0,
-                created_at: 1,
-                updated_at: 1,
-            })
-            .unwrap(),
-        ),
-        ..start()
-    };
-    let value: serde_json::Value = serde_json::from_slice(&input_frame(&start).unwrap()).unwrap();
-    let text = value["message"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("\"goalId\":\"goal\""));
-    assert!(text.ends_with("User prompt:\nprompt"));
-    assert!(value.get("session_id").is_none());
-}
-
-#[test]
 fn claude_input_keeps_image_blocks_after_the_text_prompt() {
     let start = ClaudeRunStart {
         content: vec![
@@ -105,7 +66,6 @@ fn follow_up_input_is_a_new_user_frame_without_a_resume_session() {
     let frame = follow_up_input_frame(
         "message-2",
         "next prompt",
-        None,
         &[serde_json::json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"YWJj"}})],
     )
     .unwrap();
@@ -138,7 +98,6 @@ fn start() -> ClaudeRunStart {
             mode: AgentChatMode::Ask,
         })
         .unwrap(),
-        goal: None,
         fresh_context: None,
         intent: crate::launch_spec::LaunchIntent::Start,
         workspace_root: "/workspace".into(),
@@ -164,7 +123,7 @@ fn every_user_frame_carries_the_stable_uuid_of_its_message() {
     };
     assert_eq!(uuid_of(input_frame(&first).unwrap()), uuid);
     assert_eq!(
-        uuid_of(follow_up_input_frame("message-1", "next", None, &[]).unwrap()),
+        uuid_of(follow_up_input_frame("message-1", "next", &[]).unwrap()),
         uuid
     );
     assert_eq!(
@@ -190,14 +149,13 @@ fn a_warm_process_first_input_matches_the_cold_launch_frame() {
     };
 
     assert_eq!(
-        follow_up_input_frame(&fresh.message_id, &fresh.prompt, None, &[]).unwrap(),
+        follow_up_input_frame(&fresh.message_id, &fresh.prompt, &[]).unwrap(),
         input_frame(&fresh).unwrap()
     );
     assert_eq!(
         super::input::resumed_first_input_frame(
             &resumed.message_id,
             &resumed.prompt,
-            None,
             &[],
             "session-1"
         )

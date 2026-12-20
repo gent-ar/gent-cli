@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalProjection, GoalRecord, GoalStatus,
-    GoalStatusReason, MAX_GOAL_OBJECTIVE_BYTES,
+    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalRecord, GoalStatus, GoalStatusReason,
+    MAX_GOAL_OBJECTIVE_BYTES,
 };
 use crate::AgentChatConversationId;
 
@@ -96,28 +96,7 @@ fn active_instant_must_match_the_active_status() {
 }
 
 #[test]
-fn only_a_valid_active_ledger_goal_can_be_projected_to_an_adapter() {
-    let projection = GoalProjection::from_active(&active()).unwrap();
-    assert_eq!(projection.goal_id(), "goal-1");
-    assert_eq!(projection.objective(), "Ship the terminal workflow");
-    assert_eq!(
-        serde_json::to_value(&projection).unwrap(),
-        json!({
-            "goalId": "goal-1",
-            "objective": "Ship the terminal workflow",
-            "tokensUsed": 12,
-            "tokenBudget": 1000
-        })
-    );
-    let complete = GoalRecord {
-        status: GoalStatus::Complete,
-        active_since: None,
-        ..active()
-    };
-    assert_eq!(
-        GoalProjection::from_active(&complete),
-        Err(GoalContractError::InactiveGoal)
-    );
+fn only_complete_and_cleared_goals_are_terminal() {
     assert!(GoalStatus::Cleared.is_terminal());
     assert!(GoalStatus::BudgetLimited.is_resumable());
     assert!(!GoalStatus::Complete.is_resumable());

@@ -234,7 +234,6 @@ where
                 prompt,
                 context,
                 attachments: crate::provider_attachments::claurst_images(attachments),
-                goal: None,
             },
             boundary,
         ))

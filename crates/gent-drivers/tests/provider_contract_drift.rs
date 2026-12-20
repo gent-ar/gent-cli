@@ -203,8 +203,7 @@ fn codex_findings() -> Vec<String> {
                 }
             }
             Some("serverRequest") => {
-                let (mut driver, _) =
-                    CodexTurnDriver::start(codex_config(), "probe", None).unwrap();
+                let (mut driver, _) = CodexTurnDriver::start(codex_config(), "probe").unwrap();
                 let frame = serde_json::to_vec(
                     &json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": {}}),
                 )

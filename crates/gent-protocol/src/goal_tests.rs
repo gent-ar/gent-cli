@@ -123,3 +123,20 @@ fn goal_frames_reject_unsafe_values_and_oversized_payloads() {
     };
     assert_eq!(oversized.validate(), Err(GoalFrameError::InvalidValue));
 }
+
+#[test]
+fn goal_e_every_daemon_refusal_has_a_stable_wire_code() {
+    for (code, wire) in [
+        (
+            GoalRejectionCode::GoalObserverDisabled,
+            "goalObserverDisabled",
+        ),
+        (
+            GoalRejectionCode::GoalConversationMissing,
+            "goalConversationMissing",
+        ),
+        (GoalRejectionCode::GoalUnavailable, "goalUnavailable"),
+    ] {
+        assert_eq!(serde_json::to_value(code).unwrap(), json!(wire));
+    }
+}

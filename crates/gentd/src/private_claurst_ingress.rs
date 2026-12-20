@@ -12,7 +12,6 @@ use gent_runtime::{
 };
 use gent_types::{AgentChatConversationId, DurableTurnPhase, HostEpoch};
 
-mod goal;
 mod validation;
 use validation::{event_id, invariant, restored, terminal_name, validate_batch, validate_binding};
 
@@ -84,24 +83,15 @@ where
 
     pub(crate) async fn start(
         &mut self,
-        mut request: ClaurstStartRequest,
+        request: ClaurstStartRequest,
         host_epoch: HostEpoch,
     ) -> Result<ClaurstSessionBinding, RuntimeError> {
-        if request.goal.is_some() {
-            return Err(invariant("private Claurst goal must be resolved by Gent"));
-        }
         request
             .validate()
             .map_err(|_| invariant("private Claurst start input is invalid"))?;
         if self.sources.contains_key(&request.source_id) {
             return Err(invariant("private Claurst source is already bound"));
         }
-        request.goal = goal::resolve(
-            &self.ledger,
-            &request.context.conversation_id,
-            &request.run_id,
-            &request.source_id,
-        )?;
         let binding = self.bridge.start(request.clone()).await?;
         if binding.run_id != request.run_id || binding.source_id != request.source_id {
             return Err(invariant("private Claurst start returned another source"));
@@ -163,13 +153,7 @@ where
         Ok(())
     }
 
-    pub(crate) async fn submit(
-        &self,
-        mut request: ClaurstSubmitRequest,
-    ) -> Result<(), RuntimeError> {
-        if request.goal.is_some() {
-            return Err(invariant("private Claurst goal must be resolved by Gent"));
-        }
+    pub(crate) async fn submit(&self, request: ClaurstSubmitRequest) -> Result<(), RuntimeError> {
         request
             .validate()
             .map_err(|_| invariant("private Claurst follow-up input is invalid"))?;
@@ -181,14 +165,6 @@ where
             return Err(invariant(
                 "private Claurst follow-up session is unavailable",
             ));
-        }
-        if let Some(conversation_id) = state.conversation_id.as_ref() {
-            request.goal = goal::resolve(
-                &self.ledger,
-                conversation_id,
-                &state.binding.run_id,
-                &state.binding.source_id,
-            )?;
         }
         self.bridge.submit(request).await?;
         Ok(())

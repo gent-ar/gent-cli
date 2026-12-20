@@ -1,9 +1,8 @@
 use super::*;
 
 #[test]
-fn codex_receives_the_same_gent_owned_goal_for_each_turn() {
-    let initial_goal = goal(3);
-    let (mut driver, _) = CodexTurnDriver::start(config(), "first", Some(&initial_goal)).unwrap();
+fn codex_delivers_each_prompt_verbatim() {
+    let (mut driver, _) = CodexTurnDriver::start(config(), "first").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     let effects = driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -12,7 +11,7 @@ fn codex_receives_the_same_gent_owned_goal_for_each_turn() {
     let initial = initial_frames[0]["params"]["input"][0]["text"]
         .as_str()
         .unwrap();
-    assert!(initial.contains("\"goalId\":\"goal-1\""));
+    assert_eq!(initial, "first");
 
     driver
         .receive(br#"{"method":"turn/started","params":{"threadId":"thread-private","turn":{"id":"turn-1"}}}"#)
@@ -23,22 +22,16 @@ fn codex_receives_the_same_gent_owned_goal_for_each_turn() {
     driver
         .receive(br#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-1"}}}"#)
         .unwrap();
-    let later_goal = goal(4);
-    let later_frames = frames(
-        &driver
-            .submit("continue", Some(&later_goal), &[], None)
-            .unwrap(),
-    );
+    let later_frames = frames(&driver.submit("continue", &[], None).unwrap());
     let later = later_frames[0]["params"]["input"][0]["text"]
         .as_str()
         .unwrap();
-    assert!(later.contains("Finish the durable task 4"));
-    assert!(later.ends_with("User prompt:\ncontinue"));
+    assert_eq!(later, "continue");
 }
 
 #[test]
 fn empty_turn_completion_uses_the_owned_live_turn_identity() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -69,7 +62,7 @@ fn empty_turn_completion_uses_the_owned_live_turn_identity() {
 
 #[test]
 fn a_failed_turn_reports_the_failure_from_its_terminal_completion() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -111,7 +104,7 @@ fn a_failed_turn_reports_the_failure_from_its_terminal_completion() {
 
 #[test]
 fn command_completion_supplies_canonical_output_only_when_no_delta_arrived() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -143,7 +136,7 @@ fn command_completion_supplies_canonical_output_only_when_no_delta_arrived() {
         ))
     )));
 
-    let (mut streamed, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut streamed, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     streamed.receive(br#"{"id":1,"result":{}}"#).unwrap();
     streamed
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -170,7 +163,7 @@ fn command_completion_supplies_canonical_output_only_when_no_delta_arrived() {
 
 #[test]
 fn handshakes_then_starts_the_exact_one_prompt_without_exporting_native_ids() {
-    let (mut driver, initial) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, initial) = CodexTurnDriver::start(config(), "hello").unwrap();
     assert_eq!(frames(&initial)[0]["method"], "initialize");
     let next = driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     assert_eq!(
@@ -198,7 +191,7 @@ fn handshakes_then_starts_the_exact_one_prompt_without_exporting_native_ids() {
 
 #[test]
 fn records_only_the_correlated_thread_identity_when_thread_started_arrives_early() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     let notification = driver
         .receive(
@@ -231,7 +224,7 @@ fn records_only_the_correlated_thread_identity_when_thread_started_arrives_early
 
 #[test]
 fn normalizes_notifications_but_discards_malformed_notification_state() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     let malformed = driver
         .receive(br#"{"method":"turn/started","params":{"threadId":"x","turn":{}}}"#)
         .unwrap();
@@ -246,7 +239,7 @@ fn normalizes_notifications_but_discards_malformed_notification_state() {
 
 #[test]
 fn malformed_raw_frame_is_a_normalized_diagnostic_and_oversized_input_is_refused() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     assert!(matches!(
         driver.receive(b"not-json").unwrap().as_slice(),
         [CodexTurnEffect::Fact(PublicWireFact::Event(NormalizedProviderEvent::TransportDiagnostic { classification }))]
@@ -262,7 +255,7 @@ fn malformed_raw_frame_is_a_normalized_diagnostic_and_oversized_input_is_refused
 
 #[test]
 fn reuses_the_ready_native_thread_for_a_later_prompt() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "first").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"method":"thread/started","params":{"thread":{"id":"thread-private"}}}"#)
@@ -280,7 +273,7 @@ fn reuses_the_ready_native_thread_for_a_later_prompt() {
         .receive(br#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-1"}}}"#)
         .unwrap();
     assert_eq!(
-        frames(&driver.submit("follow-up", None, &[], None).unwrap()),
+        frames(&driver.submit("follow-up", &[], None).unwrap()),
         vec![
             json!({"id":4,"method":"turn/start","params":{"threadId":"thread-private","input":[{"type":"text","text":"follow-up"}],"model":"gpt-5.6","collaborationMode":{"mode":"default","settings":{"model":"gpt-5.6","reasoning_effort":"medium","developer_instructions":null}},"effort":"medium","summary":"auto","approvalPolicy":"untrusted","sandboxPolicy":{"type":"workspaceWrite","writableRoots":["/work"],"networkAccess":false,"excludeTmpdirEnvVar":false,"excludeSlashTmp":false}}})
         ]

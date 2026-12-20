@@ -29,7 +29,7 @@ struct BridgeState<S> {
     sources: BTreeMap<ClaurstSourceId, SourceState>,
     run_sessions: BTreeMap<String, RunSession>,
     history_input_bytes: usize,
-    owned_chat_tools: Vec<String>,
+    owned_internal_tools: Vec<String>,
 }
 
 pub(crate) struct ClaurstAcpBridge<S> {
@@ -48,7 +48,7 @@ impl<S: ClaurstAcpStdio> ClaurstAcpBridge<S> {
                 run_sessions: BTreeMap::new(),
                 history_input_bytes:
                     gent_drivers::conversation_context_input::MAX_FRESH_CONTEXT_INPUT_BYTES,
-                owned_chat_tools: Vec::new(),
+                owned_internal_tools: Vec::new(),
             })),
         }
     }
@@ -182,12 +182,12 @@ impl<S> ClaurstBridgeHandle<S> {
             .map_err(|_| unavailable("ACP initialize worker"))?
     }
 
-    pub(crate) fn bind_owned_chat_tools(&self, tools: Vec<String>) -> Result<(), PortError> {
+    pub(crate) fn bind_owned_internal_tools(&self, tools: Vec<String>) -> Result<(), PortError> {
         self.0
             .state
             .lock()
             .map_err(|_| unavailable("ACP permission authority"))?
-            .owned_chat_tools = tools;
+            .owned_internal_tools = tools;
         Ok(())
     }
 }

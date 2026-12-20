@@ -11,9 +11,8 @@ use gent_drivers::public_protocol::PublicWireFact;
 use gent_drivers::supervisor::{ProcessLauncher, ProviderLaunch, ProviderProcess, SupervisorError};
 use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection,
-    FrozenConversationContext, GOAL_SCHEMA_VERSION, GoalBinding, GoalProjection, GoalRecord,
-    GoalStatus, NormalizedLifecycleSignal, NormalizedProviderEvent, ToolPhase, TurnPhase,
-    WorkPhase,
+    FrozenConversationContext, NormalizedLifecycleSignal, NormalizedProviderEvent, ToolPhase,
+    TurnPhase, WorkPhase,
 };
 
 #[derive(Default)]
@@ -88,7 +87,6 @@ fn start(run_id: &str, root: &Path, session: Option<&str>) -> ClaudeRunStart {
             mode: AgentChatMode::Ask,
         })
         .unwrap(),
-        goal: None,
         fresh_context: None,
         intent: session.map_or(gent_drivers::LaunchIntent::Start, |session_id| {
             gent_drivers::LaunchIntent::Resume {
@@ -99,50 +97,6 @@ fn start(run_id: &str, root: &Path, session: Option<&str>) -> ClaudeRunStart {
         workspace_access: gent_types::SandboxWorkspaceAccess::ReadOnly,
         mcp_config: None,
     }
-}
-
-fn goal() -> GoalProjection {
-    GoalProjection::from_active(&GoalRecord {
-        schema_version: GOAL_SCHEMA_VERSION,
-        binding: GoalBinding {
-            goal_id: "goal-1".into(),
-            conversation_id: AgentChatConversationId("conversation-1".into()),
-        },
-        revision: 3,
-        status: GoalStatus::Active,
-        reason: gent_types::GoalStatusReason::UserSet,
-        objective: "Finish the durable task".into(),
-        note: None,
-        time_used_seconds: 0,
-        active_since: Some(1),
-        tokens_used: 0,
-        token_budget: None,
-        turns_without_progress: 0,
-        accounted_through_ordinal: 0,
-        created_at: 1,
-        updated_at: 1,
-    })
-    .unwrap()
-}
-
-#[test]
-fn claude_receives_only_the_gent_owned_active_goal_projection() {
-    let directory = tempfile::tempdir().unwrap();
-    let state = Arc::new(State::default());
-    let mut runner = ClaudeStreamRunner::new(
-        Launcher(Arc::clone(&state)),
-        BufferPolicy::new(1, gent_drivers::MAX_PROVIDER_FRAME_BYTES, 0, 0).unwrap(),
-    );
-    let mut request = start("run-1", directory.path(), None);
-    request.goal = Some(goal());
-    runner.start(request).unwrap();
-
-    let frame: serde_json::Value =
-        serde_json::from_slice(&state.writes.lock().unwrap()[0]).unwrap();
-    let text = frame["message"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("\"goalId\":\"goal-1\""));
-    assert!(text.contains("\"goalId\":\"goal-1\""));
-    assert!(text.contains("Obey Gent permissions"));
 }
 
 #[test]
