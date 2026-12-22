@@ -257,3 +257,60 @@ async fn started_source_projects_pending_permission_into_shared_activity() {
         }
     )));
 }
+
+#[tokio::test]
+async fn an_answer_streamed_over_several_drains_reaches_its_end() {
+    let ledger = prepared_ledger();
+    let saved = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("request-stream".into()),
+            receipt_id: ReceiptId("receipt-stream".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: AgentChatConversationId("conversation-a".into()),
+            disposition: AgentChatPromptDisposition::Send,
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+            text: "count to three".into(),
+        })
+        .unwrap();
+    let bridge = FakePrivateClaurstBridge::default();
+    let binding = binding();
+    bridge.push_start_binding(binding.clone());
+    let texts = [
+        (1, "one ", true),
+        (2, "two ", true),
+        (3, "one two three", false),
+    ];
+    for (cursor, text, is_partial) in texts {
+        bridge.push_batch(ClaurstDrainBatch {
+            facts: vec![ClaurstNormalizedFact {
+                source_id: binding.source_id.clone(),
+                cursor,
+                value: ClaurstFactValue::Event(NormalizedProviderEvent::Output {
+                    text: text.into(),
+                    is_partial,
+                }),
+            }],
+            permissions: vec![],
+            checkpoint: Some(checkpoint(cursor)),
+            session_binding: Some(binding.clone()),
+            terminal: (!is_partial).then_some(gent_ports::ClaurstTerminal::Completed),
+        });
+    }
+    let mut ingress = PrivateClaurstIngress::new(
+        Coordinator::new(ledger.clone(), CapabilitySet::default()),
+        ledger.clone(),
+        bridge,
+        "daemon-a".into(),
+    );
+    let mut request = start_request();
+    request.turn_id = saved.message.turn_id;
+    ingress.start(request, HostEpoch(1)).await.unwrap();
+    for (cursor, _, is_partial) in texts {
+        let drained = ingress
+            .drain(&binding.source_id, HostEpoch(1))
+            .await
+            .unwrap_or_else(|error| panic!("drain {cursor} stopped the answer: {error}"));
+        assert_eq!(drained.terminal, !is_partial);
+    }
+}

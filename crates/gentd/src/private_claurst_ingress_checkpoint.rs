@@ -25,20 +25,21 @@ where
         checkpoint: ClaurstCheckpoint,
         terminal_kind: Option<&str>,
     ) -> Result<(), RuntimeError> {
+        let kind =
+            terminal_kind.map_or_else(|| format!("fact-{}", checkpoint.cursor), str::to_owned);
+        let Some(event) = self
+            .ledger
+            .find_event(&event_id(&binding.source_id, &kind))?
+        else {
+            return terminal_kind.map_or(Ok(()), |_| {
+                Err(invariant(
+                    "private Claurst checkpoint has no durable source event",
+                ))
+            });
+        };
         let sequence = u64::try_from(self.coordinator.run_checkpoints(&binding.run_id)?.len())
             .expect("checkpoint count fits u64")
             + 1;
-        let kind =
-            terminal_kind.map_or_else(|| format!("fact-{}", checkpoint.cursor), str::to_owned);
-        let event_cursor = self
-            .ledger
-            .find_event(&event_id(&binding.source_id, &kind))?
-            .map_or(0, |event| event.cursor);
-        if event_cursor == 0 {
-            return Err(invariant(
-                "private Claurst checkpoint has no durable source event",
-            ));
-        }
         self.coordinator.save_run_checkpoint(&RunCheckpointRecord {
             checkpoint_id: checkpoint_id(
                 &binding.source_id,
@@ -47,7 +48,7 @@ where
             ),
             run_id: binding.run_id.clone(),
             sequence,
-            event_cursor,
+            event_cursor: event.cursor,
             state_digest_sha256: checkpoint.state_digest_sha256,
         })
     }
