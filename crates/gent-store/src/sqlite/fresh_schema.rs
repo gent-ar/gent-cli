@@ -1,7 +1,8 @@
 use super::queries::storage_error;
 use gent_ports::LedgerError;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
-const SCHEMA_ID: &str = "gent-fresh-schema-v37";
+const SCHEMA_ID: &str = "gent-fresh-schema-v38";
+const V37_SCHEMA_ID: &str = "gent-fresh-schema-v37";
 const V36_SCHEMA_ID: &str = "gent-fresh-schema-v36";
 const V35_SCHEMA_ID: &str = "gent-fresh-schema-v35";
 #[path = "fresh_schema_containment.rs"]
@@ -32,7 +33,9 @@ const SCHEMA: &str = concat!(
     include_str!("fresh_schema_host_mcp.sql"),
     include_str!("fresh_schema_archive.sql"),
     include_str!("fresh_schema_lifecycle_status.sql"),
-    include_str!("fresh_schema_turn_boundaries.sql")
+    include_str!("fresh_schema_turn_boundaries.sql"),
+    include_str!("fresh_schema_stream_fragments.sql"),
+    include_str!("fresh_schema_conversation_worktrees.sql")
 );
 const V10_TO_V15: &str = include_str!("fresh_schema_v10_to_v15.sql");
 const V15_TO_V16: &str = include_str!("fresh_schema_v15_to_v16.sql");
@@ -55,12 +58,13 @@ pub(super) fn apply(connection: &mut Connection) -> Result<(), LedgerError> {
         if identity == SCHEMA_ID {
             return containment::ensure_status_indexes(transaction);
         }
-        if identity != V36_SCHEMA_ID {
+        if !matches!(identity.as_str(), V36_SCHEMA_ID | V37_SCHEMA_ID) {
             upgrade(&transaction, &identity)?;
             containment::add_conversation_containment(&transaction)?;
             containment::reapply_idempotent_schema(&transaction)?;
         }
         containment::add_liveness(&transaction)?;
+        containment::add_stream_fragment_purge(&transaction)?;
         transaction
             .execute(
                 "UPDATE gent_schema SET identity = ?1 WHERE singleton = 1",

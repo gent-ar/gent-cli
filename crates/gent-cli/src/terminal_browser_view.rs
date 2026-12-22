@@ -227,6 +227,9 @@ fn conversation_metadata(
         preview,
         workspace_id: detail.and_then(|value| value.summary.workspace_id.clone()),
         workspace_path: detail.and_then(|value| value.summary.workspace_path.clone()),
+        execution_path: detail
+            .and_then(|value| value.summary.execution_path())
+            .map(str::to_owned),
         mcp_server_count: detail.map_or(0, |value| value.summary.mcp_server_count),
         mcp_server_names: detail
             .map_or_else(Vec::new, |value| value.summary.mcp_server_names.clone()),

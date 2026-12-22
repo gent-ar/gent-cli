@@ -1,11 +1,14 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use gent_protocol::{Hello, WORKSPACE_GIT_CAPABILITY, WireFrame, WorkspaceGitFrame};
+use gent_protocol::{
+    CONVERSATION_STATUS_CAPABILITY, ConversationStatusFrame, Hello, WORKSPACE_GIT_CAPABILITY,
+    WireFrame, WorkspaceGitFrame,
+};
 use gent_types::{CapabilitySet, PROTOCOL_MAX, PROTOCOL_MIN};
 use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
 
-use crate::transport::tests::{FakeRuntime, SLOW_GIT_STATUS};
+use crate::transport::tests::{FakeRuntime, SLOW_CONVERSATION, SLOW_GIT_STATUS};
 use crate::transport_windows::{LISTENING_INSTANCES, serve_named_pipe};
 
 #[tokio::test]
@@ -73,9 +76,10 @@ fn a_slow_git_status_does_not_delay_another_clients_handshake() {
         receive(&mut pipe)?;
         send(
             &mut pipe,
-            &WorkspaceGitFrame::StatusRequest {
+            &WorkspaceGitFrame::GitRequest {
                 request_id: "request-1".into(),
-                workspace_id: "workspace-1".into(),
+                directory: "C:\\workspace".into(),
+                operation: gent_types::WorkspaceGitOperation::Status,
             },
         )?;
         receive(&mut pipe)
@@ -88,7 +92,59 @@ fn a_slow_git_status_does_not_delay_another_clients_handshake() {
 
     assert_eq!(handshake.unwrap()["type"], "negotiated");
     assert!(elapsed < SLOW_GIT_STATUS / 3, "handshake took {elapsed:?}");
-    assert_eq!(slow.join().unwrap().unwrap()["type"], "status");
+    assert_eq!(slow.join().unwrap().unwrap()["type"], "gitReply");
+}
+
+#[test]
+fn requests_blocked_in_the_runtime_do_not_delay_another_clients_handshake() {
+    let name = format!(r"\\.\pipe\gentd-blocked-{}", std::process::id());
+    let pipe_name = name.clone();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(serve_named_pipe(&pipe_name, FakeRuntime))
+            .map_err(|error| error.to_string())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let blocked = (0..3)
+        .map(|_| {
+            let name = name.clone();
+            std::thread::spawn(move || {
+                let mut pipe = open(&name)?;
+                send(&mut pipe, &status_hello())?;
+                receive(&mut pipe)?;
+                send(
+                    &mut pipe,
+                    &ConversationStatusFrame::Request {
+                        conversation_id: SLOW_CONVERSATION.into(),
+                    },
+                )?;
+                receive(&mut pipe)
+            })
+        })
+        .collect::<Vec<_>>();
+    std::thread::sleep(Duration::from_millis(300));
+
+    let started = Instant::now();
+    let handshake = handshake(&name);
+    let elapsed = started.elapsed();
+
+    assert_eq!(handshake.unwrap()["type"], "negotiated");
+    assert!(elapsed < SLOW_GIT_STATUS / 3, "handshake took {elapsed:?}");
+    for client in blocked {
+        assert_eq!(client.join().unwrap().unwrap()["type"], "status");
+    }
+}
+
+fn status_hello() -> WireFrame {
+    WireFrame::Hello(Hello {
+        protocol_min: PROTOCOL_MIN,
+        protocol_max: PROTOCOL_MAX,
+        capabilities: CapabilitySet(vec![CONVERSATION_STATUS_CAPABILITY.into()]),
+    })
 }
 
 async fn start_listener(label: &str) -> String {

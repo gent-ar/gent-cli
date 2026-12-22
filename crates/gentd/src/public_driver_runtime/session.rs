@@ -60,7 +60,7 @@ pub(crate) struct NormalizedSessionFact {
 /// Cursors allocated by the durable parts of one normalized session recording.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct NormalizedSessionRecord {
-    pub(crate) lifecycle_cursor: u64,
+    pub(crate) lifecycle_cursor: Option<u64>,
     pub(crate) transcript_cursor: Option<u64>,
     pub(crate) activity_cursor: Option<u64>,
     pub(crate) terminal_signal: bool,

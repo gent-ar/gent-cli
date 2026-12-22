@@ -21,8 +21,7 @@ use gent_types::{
 
 use super::{ModelCatalogPort, RuntimeFacade, chat_reads, owner_control::display};
 use crate::{
-    agent_chat_checkpoint_api, agent_chat_conversation_config_api,
-    agent_chat_intent_error::AgentChatIntentError,
+    agent_chat_conversation_config_api, agent_chat_intent_error::AgentChatIntentError,
     agent_chat_permission_api::AgentChatPermissionPort, agent_chat_sessions_api, api::RuntimeApi,
     attachment_api, decision_mapping, forge_api, goal_api, local_model_jobs::DownloadStart,
     orchestration_api, reviewed_plan_api, workspace_git_api,
@@ -157,8 +156,10 @@ impl RuntimeApi for RuntimeFacade {
     fn agent_chat_checkpoint(
         &self,
         frame: AgentChatCheckpointFrame,
-    ) -> Result<AgentChatCheckpointFrame, String> {
-        agent_chat_checkpoint_api::exchange(&self.agent_chat_checkpoints, self.host_epoch()?, frame)
+    ) -> Result<AgentChatCheckpointFrame, crate::agent_chat_intent_error::AgentChatIntentError>
+    {
+        self.agent_chat_checkpoints
+            .exchange(self.host_epoch()?, frame)
     }
     fn agent_chat_side_question(
         &self,

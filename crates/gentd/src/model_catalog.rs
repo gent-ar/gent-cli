@@ -145,6 +145,7 @@ impl super::RuntimeFacade {
                 selection: Some(selection),
                 ..
             }
+            | AgentChatIntentFrame::CreateWorktreeConversation { selection, .. }
             | AgentChatIntentFrame::SwitchSelection { selection, .. },
         ) = (&self.model_catalog, &mut frame)
         {

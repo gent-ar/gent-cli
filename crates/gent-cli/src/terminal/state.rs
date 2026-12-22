@@ -49,7 +49,7 @@ pub(crate) struct UiState {
     pub(super) scroll_limit: std::cell::Cell<u16>,
     pub(super) attachments: Vec<PathBuf>,
     pub(super) metadata: BTreeMap<String, super::ConversationMetadata>,
-    workspace_git: BTreeMap<String, Option<gent_types::WorkspaceGitReport>>,
+    workspace_git: BTreeMap<String, Option<gent_types::WorkspaceGitStatus>>,
     pub(super) sessions: Vec<AgentChatSession>,
     session_focus: bool,
     selected_session: Option<usize>,

@@ -1,5 +1,7 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum AgentChatRejection {
+    #[error("the running turn must settle before a checkpoint can be restored")]
+    CheckpointRestoreBlockedByActiveTurn,
     #[error("the planning turn must settle before its plan can be approved")]
     PlanApprovalBlockedByActiveTurn,
     #[error("this plan revision is no longer awaiting review")]
@@ -48,6 +50,7 @@ impl AgentChatRejection {
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
+            Self::CheckpointRestoreBlockedByActiveTurn => "checkpointRestoreBlockedByActiveTurn",
             Self::PlanApprovalBlockedByActiveTurn => "planApprovalBlockedByActiveTurn",
             Self::PlanNotReviewable => "planNotReviewable",
             Self::PlanApprovalParentNotCurrent => "planApprovalParentNotCurrent",

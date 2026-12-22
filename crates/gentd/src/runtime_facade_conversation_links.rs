@@ -120,12 +120,9 @@ impl RuntimeFacade {
             .ok_or_else(|| link_error(ConversationLinkRequestError::UnknownConversation))?;
         let selection =
             self.linked_selection(summary.selection, input.provider, input.model.clone())?;
-        let created = self.agent_chat_intent(AgentChatIntentFrame::CreateConversation {
-            request_id: AgentChatRequestId(format!("linked-create-{}", input.request_id.0)),
-            receipt_id: input.receipt_id.clone(),
-            workspace_path: workspace_path.clone(),
-            selection: Some(selection.clone()),
-        })?;
+        let worktree = summary.worktree.filter(|_| input.workspace_path.is_none());
+        let created =
+            self.agent_chat_intent(input.creation(&workspace_path, worktree, selection.clone()))?;
         let Some(AgentChatIntentFrame::Created {
             receipt,
             conversation_id,

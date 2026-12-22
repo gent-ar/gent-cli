@@ -31,17 +31,17 @@ pub(super) fn refresh_workspace_git(
     ports: &mut TerminalPorts<'_>,
     turn_ended: bool,
 ) {
-    if let Some(workspace_id) = state.workspace_git_due(turn_ended) {
-        (ports.workspace_git)(Some(workspace_id));
+    if let Some(directory) = state.workspace_git_due(turn_ended) {
+        (ports.workspace_git)(Some(directory));
     }
 }
 
 fn poll_workspace_git(state: &mut UiState, ports: &mut TerminalPorts<'_>) {
-    if let Some((workspace_id, result)) = (ports.workspace_git)(None) {
+    if let Some((directory, result)) = (ports.workspace_git)(None) {
         match result {
-            Ok(report) => state.set_workspace_git(workspace_id, report),
+            Ok(status) => state.set_workspace_git(directory, status),
             Err(error) => {
-                state.set_workspace_git(workspace_id, None);
+                state.set_workspace_git(directory, None);
                 state.set_notice(error);
             }
         }

@@ -12,7 +12,9 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
             after_cursor,
             ..
         } => validate_subscription(request_id, *after_cursor, replies),
-        Frame::CreateConversation { .. } => shapes::created(request, replies),
+        Frame::CreateConversation { .. } | Frame::CreateWorktreeConversation { .. } => {
+            shapes::created(request, replies)
+        }
         Frame::ImportTranscript { .. } => shapes::transcript_imported(request, replies),
         Frame::SwitchSelection { .. } => shapes::switched(request, replies),
         Frame::SendPrompt { .. }

@@ -231,6 +231,7 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
     matches!(
         frame,
         AgentChatIntentFrame::CreateConversation { .. }
+            | AgentChatIntentFrame::CreateWorktreeConversation { .. }
             | AgentChatIntentFrame::ImportTranscript { .. }
             | AgentChatIntentFrame::SendPrompt { .. }
             | AgentChatIntentFrame::QueuePrompt { .. }

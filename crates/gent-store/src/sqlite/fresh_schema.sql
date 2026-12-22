@@ -2,7 +2,7 @@ CREATE TABLE gent_schema (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     identity TEXT NOT NULL
 );
-INSERT INTO gent_schema (singleton, identity) VALUES (1, 'gent-fresh-schema-v37');
+INSERT INTO gent_schema (singleton, identity) VALUES (1, 'gent-fresh-schema-v38');
 CREATE TABLE host_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     epoch INTEGER NOT NULL,
@@ -145,13 +145,6 @@ CREATE TABLE pending_provider_permissions (
     run_id TEXT NOT NULL REFERENCES runs(run_id), binding_json TEXT NOT NULL, request_json TEXT NOT NULL,
     PRIMARY KEY(conversation_id, run_id, decision_id),
     UNIQUE(conversation_id, run_id)
-);
-CREATE TABLE git_operations (
-    operation_id TEXT PRIMARY KEY NOT NULL,
-    worktree_id TEXT NOT NULL REFERENCES worktrees(worktree_id),
-    run_id TEXT NOT NULL REFERENCES runs(run_id),
-    kind TEXT NOT NULL,
-    phase TEXT NOT NULL
 );
 CREATE TABLE tool_sources (
     tool_source_id TEXT PRIMARY KEY NOT NULL,

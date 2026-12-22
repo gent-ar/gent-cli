@@ -36,7 +36,6 @@ mod conversations;
 mod decision;
 mod doctor;
 mod event_page;
-mod git_operations;
 mod goal;
 mod host_protocol;
 pub mod internal_tools;
@@ -79,6 +78,7 @@ mod tool_activity;
 mod tool_sources;
 mod turn_follow;
 mod workspace_git;
+mod workspace_git_operation;
 mod workspaces;
 pub use agent_chat::{
     AgentChatConversationDetail, AgentChatConversationSummary, AgentChatEffort, AgentChatMode,
@@ -89,8 +89,9 @@ pub use agent_chat::{
     NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage,
 };
 pub use agent_chat_checkpoint::{
-    AgentChatCheckpointCapture, AgentChatCheckpointRestore, AgentChatCheckpointRestored,
-    AgentChatFileCheckpoint, AgentChatFileCheckpointFile, AgentChatFileSnapshot,
+    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointRestore,
+    AgentChatCheckpointRestored, AgentChatCheckpointSaved, AgentChatFileCheckpoint,
+    AgentChatTurnCheckpointCapture,
 };
 pub use agent_chat_command::{
     AgentChatClientAction, AgentChatCommandAvailability, AgentChatCommandDescriptor,
@@ -179,7 +180,6 @@ pub use doctor::{
     McpDoctorStatus, McpPermissionStatus, PrivateBridgeAvailability, PublicProviderStatus,
 };
 pub use event_page::EventPage;
-pub use git_operations::{GitOperationKind, GitOperationPhase, GitOperationRecord};
 pub use goal::{
     GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalDispatchState, GoalProjection,
     GoalRecord, GoalReportOutcome, GoalStatus, GoalStatusReason, GoalTurnObservation,
@@ -282,10 +282,16 @@ pub use tool_activity::{
 pub use tool_sources::{ToolSourceKind, ToolSourceRecord};
 pub use turn_follow::TurnTerminal;
 pub use workspace_git::{
-    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitFileStatus, WorkspaceGitRemoteStatus,
-    WorkspaceGitReport, WorkspaceGitStashEntry, WorkspaceGitWorktree,
+    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitErrorCode, WorkspaceGitFailure,
+    WorkspaceGitFileStatus, WorkspaceGitSequence, WorkspaceGitStashEntry, WorkspaceGitStatus,
+    WorkspaceGitWorktree,
 };
-pub use workspaces::{RepositoryRecord, WorkspaceRecord, WorktreeRecord};
+pub use workspace_git_operation::{
+    WorkspaceGitDiffScope, WorkspaceGitOperation, WorkspaceGitResult,
+};
+pub use workspaces::{
+    AgentChatConversationWorktree, RepositoryRecord, WorkspaceRecord, WorktreeRecord,
+};
 
 mod hidden_command;
 pub use hidden_command::{console_command, hidden_command, hidden_command_with_flags};

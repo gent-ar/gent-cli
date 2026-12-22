@@ -153,17 +153,6 @@ async fn a_deleted_workspace_folder_is_one_typed_answer_and_its_history_stays_re
     assert_eq!(
         exchange(
             &mut client,
-            &WorkspaceGitFrame::StatusRequest {
-                request_id: "status".into(),
-                workspace_id: workspace_id.clone(),
-            },
-        )
-        .await,
-        unavailable(&canonical)
-    );
-    assert_eq!(
-        exchange(
-            &mut client,
             &PermissionPolicyFrame::Current {
                 request_id: "policy".into(),
                 workspace_id,

@@ -1,109 +1,128 @@
-//! Daemon mapping for durable per-turn file checkpoint capture, listing, and restore.
+use std::path::Path;
 
-use gent_ports::{AgentChatCheckpointLedger, AttachmentBlobStore};
+use gent_ports::AgentChatCheckpointLedger;
 use gent_protocol::AgentChatCheckpointFrame;
-use gent_runtime::{
-    AgentChatCheckpointCaptureResult, AgentChatCheckpointRestoreResult, AgentChatCheckpointService,
-};
+use gent_runtime::RuntimeError;
+use gent_store::SqliteLedger;
 use gent_types::{
-    AgentChatCheckpointCapture, AgentChatCheckpointRestore, AgentChatConversationId, HostEpoch,
+    AgentChatCheckpointFileRestore, AgentChatCheckpointRestore, AgentChatConversationId,
+    AgentChatRequestId, AgentChatRunId, HostEpoch, ReceiptId,
 };
+use sha2::{Digest, Sha256};
 
-pub(crate) fn exchange<L, B>(
-    service: &AgentChatCheckpointService<L, B>,
-    host_epoch: HostEpoch,
-    frame: AgentChatCheckpointFrame,
-) -> Result<AgentChatCheckpointFrame, String>
-where
-    L: AgentChatCheckpointLedger,
-    B: AttachmentBlobStore,
-{
-    match frame {
-        AgentChatCheckpointFrame::CaptureCheckpoint {
-            request_id,
-            receipt_id,
-            conversation_id,
-            run_id,
-            message_ordinal,
-            files,
-        } => match service
-            .capture(&AgentChatCheckpointCapture {
-                request_id: gent_types::AgentChatRequestId(request_id.clone()),
-                receipt_id: gent_types::ReceiptId(receipt_id),
-                host_epoch,
-                conversation_id: AgentChatConversationId(conversation_id),
-                run_id: gent_types::AgentChatRunId(run_id),
-                message_ordinal,
-                created_at_unix_ms: unix_millis(),
-                files,
-            })
-            .map_err(|error| error.to_string())?
-        {
-            AgentChatCheckpointCaptureResult::Captured(checkpoint) => {
-                Ok(AgentChatCheckpointFrame::Captured {
-                    request_id,
-                    checkpoint,
-                })
-            }
-            AgentChatCheckpointCaptureResult::DeniedObserver => {
-                Err("agent-chat authority is disabled".into())
-            }
-        },
-        AgentChatCheckpointFrame::ListCheckpoints {
-            request_id,
-            conversation_id,
-        } => service
-            .list(&conversation_id)
-            .map(|checkpoints| AgentChatCheckpointFrame::Checkpoints {
+use crate::agent_chat_intent_error::AgentChatIntentError;
+
+#[path = "agent_chat_checkpoints.rs"]
+pub(crate) mod capture;
+
+#[derive(Clone, Debug)]
+pub(crate) struct AgentChatCheckpoints {
+    ledger: SqliteLedger,
+    approved: bool,
+}
+
+impl AgentChatCheckpoints {
+    pub(crate) const fn new(ledger: SqliteLedger, approved: bool) -> Self {
+        Self { ledger, approved }
+    }
+
+    pub(crate) fn exchange(
+        &self,
+        host_epoch: HostEpoch,
+        frame: AgentChatCheckpointFrame,
+    ) -> Result<AgentChatCheckpointFrame, AgentChatIntentError> {
+        match frame {
+            AgentChatCheckpointFrame::ListCheckpoints {
                 request_id,
-                checkpoints,
-            })
-            .map_err(|error| error.to_string()),
-        AgentChatCheckpointFrame::RestoreCheckpoint {
-            request_id,
-            receipt_id,
-            conversation_id,
-            checkpoint_id,
-            restore_files,
-            restore_files_confirmation,
-        } => match service
-            .restore(&AgentChatCheckpointRestore {
-                request_id: gent_types::AgentChatRequestId(request_id.clone()),
-                receipt_id: gent_types::ReceiptId(receipt_id),
-                host_epoch,
-                conversation_id: AgentChatConversationId(conversation_id.clone()),
+                conversation_id,
+            } => Ok(AgentChatCheckpointFrame::Checkpoints {
+                request_id,
+                checkpoints: self
+                    .ledger
+                    .list_file_checkpoints(&conversation_id)
+                    .map_err(RuntimeError::Ledger)?,
+            }),
+            AgentChatCheckpointFrame::RestoreCheckpoint {
+                request_id,
+                receipt_id,
+                conversation_id,
                 checkpoint_id,
                 restore_files,
                 restore_files_confirmation,
-            })
-            .map_err(|error| error.to_string())?
-        {
-            AgentChatCheckpointRestoreResult::Restored(restored) => {
-                Ok(AgentChatCheckpointFrame::Restored {
-                    request_id,
-                    conversation_id,
-                    checkpoint_id: restored.checkpoint_id,
-                    run_id: restored.run_id.0,
-                    visible_through_ordinal: restored.visible_through_ordinal,
-                    restored_files: restored.restored_files,
-                })
+            } => self.restore(&AgentChatCheckpointRestore {
+                request_id: AgentChatRequestId(request_id),
+                receipt_id: ReceiptId(receipt_id),
+                host_epoch,
+                conversation_id: AgentChatConversationId(conversation_id),
+                checkpoint_id,
+                restore_files,
+                restore_files_confirmation,
+            }),
+            AgentChatCheckpointFrame::Checkpoints { .. }
+            | AgentChatCheckpointFrame::Restored { .. } => {
+                Err("checkpoint response frames are server-only".into())
             }
-            AgentChatCheckpointRestoreResult::DeniedObserver => {
-                Err("agent-chat authority is disabled".into())
+        }
+    }
+
+    fn restore(
+        &self,
+        restore: &AgentChatCheckpointRestore,
+    ) -> Result<AgentChatCheckpointFrame, AgentChatIntentError> {
+        if !self.approved {
+            return Err("agent-chat authority is disabled".into());
+        }
+        let restored = self
+            .ledger
+            .restore_file_checkpoint(
+                restore,
+                &stable_identity("receipt", &restore.request_id.0),
+                &AgentChatRunId(stable_identity("run", &restore.request_id.0)),
+            )
+            .map_err(RuntimeError::Ledger)?;
+        let (file_restore, restored_files) = if restore.restore_files {
+            self.restore_files(&restore.conversation_id.0, restored.commit.as_deref())?
+        } else {
+            (AgentChatCheckpointFileRestore::NotRequested, Vec::new())
+        };
+        Ok(AgentChatCheckpointFrame::Restored {
+            request_id: restore.request_id.0.clone(),
+            conversation_id: restored.conversation_id.0,
+            checkpoint_id: restored.checkpoint_id,
+            run_id: restored.run_id.0,
+            visible_through_ordinal: restored.visible_through_ordinal,
+            file_restore,
+            restored_files,
+        })
+    }
+
+    fn restore_files(
+        &self,
+        conversation_id: &str,
+        commit: Option<&str>,
+    ) -> Result<(AgentChatCheckpointFileRestore, Vec<String>), AgentChatIntentError> {
+        let workspace = self
+            .ledger
+            .conversation_workspace_path(conversation_id)
+            .map_err(RuntimeError::Ledger)?;
+        let (Some(commit), Some(workspace)) = (commit, workspace) else {
+            return Ok((AgentChatCheckpointFileRestore::Unavailable, Vec::new()));
+        };
+        match gent_git::checkpoints::restore(Path::new(&workspace), commit) {
+            Ok(Some(paths)) => Ok((AgentChatCheckpointFileRestore::Restored, paths)),
+            Ok(None) => Ok((AgentChatCheckpointFileRestore::Unavailable, Vec::new())),
+            Err(failure) => {
+                Err(format!("checkpoint files were not restored: {}", failure.message).into())
             }
-        },
-        AgentChatCheckpointFrame::Captured { .. }
-        | AgentChatCheckpointFrame::Checkpoints { .. }
-        | AgentChatCheckpointFrame::Restored { .. } => {
-            Err("checkpoint response frames are server-only".into())
         }
     }
 }
 
-fn unix_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| u64::try_from(duration.as_millis()).ok())
-        .unwrap_or_default()
+fn stable_identity(kind: &str, request_id: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"gent-agent-chat-checkpoint-v1\0");
+    digest.update(kind.as_bytes());
+    digest.update([0]);
+    digest.update(request_id.as_bytes());
+    format!("{kind}-{:x}", digest.finalize())
 }

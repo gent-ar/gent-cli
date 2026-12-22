@@ -308,6 +308,7 @@ fn summary(provider: AgentChatProvider) -> AgentChatConversationSummary {
         queue_delivery: None,
         containment: gent_types::Containment::Unsandboxed,
         live_turn: None,
+        worktree: None,
     }
 }
 

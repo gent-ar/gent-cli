@@ -146,6 +146,18 @@ pub struct AgentChatConversationSummary {
     pub containment: crate::Containment,
     #[serde(default)]
     pub live_turn: Option<crate::LiveTurn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::AgentChatConversationWorktree>,
+}
+
+impl AgentChatConversationSummary {
+    #[must_use]
+    pub fn execution_path(&self) -> Option<&str> {
+        self.worktree
+            .as_ref()
+            .map(|worktree| worktree.path.as_str())
+            .or(self.workspace_path.as_deref())
+    }
 }
 
 /// A run visible to a chat client without exposing a provider-native session.

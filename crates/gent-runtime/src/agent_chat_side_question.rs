@@ -172,7 +172,7 @@ impl<L: Clone + AgentChatReadLedger + AgentChatSideQuestionLedger> AgentChatSide
         let events = transcript(&reads, conversation_id)?;
         let prompt = render_prompt(&bounded_excerpt(&events), question);
         let provider = detail.summary.selection.provider;
-        let runner = resolve_runner(provider, detail.summary.workspace_path.as_deref())?;
+        let runner = resolve_runner(provider, detail.summary.execution_path())?;
         Ok(runner.run_summary(
             provider_name(provider),
             &detail.summary.selection.model,

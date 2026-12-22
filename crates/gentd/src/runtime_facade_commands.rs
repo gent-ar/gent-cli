@@ -114,7 +114,7 @@ impl RuntimeFacade {
         let (provider, workspace_path) = match &detail {
             Some(detail) => (
                 Some(detail.summary.selection.provider),
-                detail.summary.workspace_path.clone(),
+                detail.summary.execution_path().map(str::to_owned),
             ),
             None => (
                 self.model_catalog

@@ -15,6 +15,28 @@ pub enum NormalizedSessionLifecycle {
     Signal { signal: NormalizedLifecycleSignal },
 }
 
+impl NormalizedSessionLifecycle {
+    #[must_use]
+    pub const fn stream_fragment_recorded_elsewhere(&self, activity_recorded: bool) -> bool {
+        match self {
+            Self::Event {
+                event: NormalizedProviderEvent::ToolOutputDelta { is_partial, .. },
+            } => *is_partial && activity_recorded,
+            Self::Event {
+                event:
+                    NormalizedProviderEvent::ToolInputDelta { .. }
+                    | NormalizedProviderEvent::Output {
+                        is_partial: true, ..
+                    }
+                    | NormalizedProviderEvent::Thinking {
+                        is_partial: true, ..
+                    },
+            } => true,
+            _ => false,
+        }
+    }
+}
+
 /// Exact daemon-owned binding and optional projections for one normalized source fact.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +57,7 @@ pub struct NormalizedSessionBatch {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NormalizedSessionBatchResult {
-    pub lifecycle_cursor: u64,
+    pub lifecycle_cursor: Option<u64>,
     pub transcript_cursor: Option<u64>,
     pub activity_cursor: Option<u64>,
 }

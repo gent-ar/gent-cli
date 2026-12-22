@@ -58,6 +58,12 @@ fn append(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<NormalizedSessionBatchResult, LedgerError> {
+    if batch
+        .lifecycle
+        .stream_fragment_recorded_elsewhere(batch.activity.is_some())
+    {
+        return super::stream_fragments::append(transaction, batch);
+    }
     if let Some(result) = existing(transaction, batch)? {
         return Ok(result);
     }
@@ -76,18 +82,17 @@ fn append(
     )?;
     let transcript_cursor = append_transcript(transaction, batch)?;
     let activity_cursor = normalized_session_activity::append(transaction, batch)?;
-    let result = NormalizedSessionBatchResult {
-        lifecycle_cursor: lifecycle.cursor,
-        transcript_cursor,
-        activity_cursor,
-    };
     transaction
         .execute(
             "INSERT INTO normalized_session_batches (lifecycle_event_id, payload, lifecycle_cursor, transcript_event_id, transcript_cursor, activity_event_id, activity_cursor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![batch.lifecycle_event_id, fingerprint(batch)?, result.lifecycle_cursor, batch.transcript.as_ref().map(|item| &item.event_id), result.transcript_cursor, batch.activity_event_id, result.activity_cursor],
+            params![batch.lifecycle_event_id, fingerprint(batch)?, lifecycle.cursor, batch.transcript.as_ref().map(|item| &item.event_id), transcript_cursor, batch.activity_event_id, activity_cursor],
         )
         .map_err(storage_error)?;
-    Ok(result)
+    Ok(NormalizedSessionBatchResult {
+        lifecycle_cursor: Some(lifecycle.cursor),
+        transcript_cursor,
+        activity_cursor,
+    })
 }
 
 fn validate(batch: &NormalizedSessionBatch) -> Result<(), LedgerError> {
@@ -179,13 +184,13 @@ fn existing(
         ));
     }
     Ok(Some(NormalizedSessionBatchResult {
-        lifecycle_cursor,
+        lifecycle_cursor: Some(lifecycle_cursor),
         transcript_cursor,
         activity_cursor,
     }))
 }
 
-fn require_owner(
+pub(super) fn require_owner(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<(), LedgerError> {
@@ -222,7 +227,7 @@ fn require_owner(
     })
 }
 
-fn reject_source_collisions(
+pub(super) fn reject_source_collisions(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<(), LedgerError> {
@@ -270,7 +275,7 @@ fn lifecycle_event(batch: &NormalizedSessionBatch) -> Event {
     }
 }
 
-fn append_transcript(
+pub(super) fn append_transcript(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<Option<u64>, LedgerError> {

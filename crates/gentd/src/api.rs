@@ -235,7 +235,8 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
     fn agent_chat_checkpoint(
         &self,
         _: AgentChatCheckpointFrame,
-    ) -> Result<AgentChatCheckpointFrame, String> {
+    ) -> Result<AgentChatCheckpointFrame, crate::agent_chat_intent_error::AgentChatIntentError>
+    {
         Err("agent-chat checkpoint is unavailable for this runtime".into())
     }
     fn agent_chat_side_question(

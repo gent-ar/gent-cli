@@ -17,8 +17,8 @@ use super::queries::{find_receipt, insert_receipt, receipt_matches_command, stor
 use super::reviewed_plan_values::{effort, mode, provider};
 use gent_ports::{AgentChatLedger, LedgerError};
 use gent_types::{
-    AgentChatConversationCreate, AgentChatConversationCreated, Command, Receipt, ReceiptStatus,
-    WorkspaceRecord,
+    AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
+    Command, Receipt, ReceiptStatus, WorkspaceRecord,
 };
 pub(super) use prompt::save_in as save_prompt_in;
 pub(super) use prompt_dispatch::require_open;
@@ -31,7 +31,7 @@ impl AgentChatLedger for SqliteLedger {
         &self,
         create: &AgentChatConversationCreate,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, None)
+        create_conversation(self, create, None, None)
     }
 }
 
@@ -39,10 +39,11 @@ pub(super) fn create_conversation(
     ledger: &SqliteLedger,
     create: &AgentChatConversationCreate,
     workspace: Option<&WorkspaceRecord>,
+    worktree: Option<&AgentChatConversationWorktree>,
 ) -> Result<AgentChatConversationCreated, LedgerError> {
     validate(create)?;
     validate_workspace(workspace)?;
-    let command = command_for(create, workspace);
+    let command = command_for(create, workspace, worktree);
     let mut connection = ledger.lock()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -63,6 +64,9 @@ pub(super) fn create_conversation(
     }
     reject_receipt_id_collision(&transaction, create)?;
     insert_rows(&transaction, create, workspace)?;
+    if let Some(worktree) = worktree {
+        transaction.execute("INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) VALUES (?1, ?2, ?3)", params![create.conversation_id.0, worktree.path, worktree.branch]).map_err(storage_error)?;
+    }
     let receipt = Receipt {
         receipt_id: create.receipt_id.clone(),
         idempotency_key: create.idempotency_key.clone(),
@@ -241,13 +245,18 @@ fn insert_rows(
 fn command_for(
     create: &AgentChatConversationCreate,
     workspace: Option<&WorkspaceRecord>,
+    worktree: Option<&AgentChatConversationWorktree>,
 ) -> Command {
+    let mut payload = json!({ "conversationId": create.conversation_id.0, "runId": create.run_id.0, "selection": create.selection, "workspaceId": workspace.map(|value| &value.workspace_id) });
+    if let Some(worktree) = worktree {
+        payload["worktree"] = json!(worktree);
+    }
     Command {
         receipt_id: create.receipt_id.clone(),
         idempotency_key: create.idempotency_key.clone(),
         host_epoch: create.host_epoch,
         kind: "agentChatCreateConversation".into(),
-        payload: json!({ "conversationId": create.conversation_id.0, "runId": create.run_id.0, "selection": create.selection, "workspaceId": workspace.map(|value| &value.workspace_id) }),
+        payload,
     }
 }
 

@@ -1,12 +1,8 @@
-//! Negotiated local IPC for durable per-turn file checkpoints and their restore.
-
-use gent_types::{AgentChatFileCheckpoint, AgentChatFileCheckpointFile, AgentChatFileSnapshot};
+use gent_types::{AgentChatCheckpointFileRestore, AgentChatFileCheckpoint};
 use serde::{Deserialize, Serialize};
 
-/// Negotiated capability for local checkpoint capture, listing, and restore.
-pub const AGENT_CHAT_CHECKPOINT_CAPABILITY: &str = "agent-chat-checkpoint-v1";
+pub const AGENT_CHAT_CHECKPOINT_CAPABILITY: &str = "agent-chat-checkpoint-v2";
 
-/// One finite checkpoint exchange. Provider execution is never part of this protocol.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "type",
@@ -16,18 +12,6 @@ pub const AGENT_CHAT_CHECKPOINT_CAPABILITY: &str = "agent-chat-checkpoint-v1";
     deny_unknown_fields
 )]
 pub enum AgentChatCheckpointFrame {
-    CaptureCheckpoint {
-        request_id: String,
-        receipt_id: String,
-        conversation_id: String,
-        run_id: String,
-        message_ordinal: u64,
-        files: Vec<AgentChatFileSnapshot>,
-    },
-    Captured {
-        request_id: String,
-        checkpoint: AgentChatFileCheckpoint,
-    },
     ListCheckpoints {
         request_id: String,
         conversation_id: String,
@@ -51,13 +35,18 @@ pub enum AgentChatCheckpointFrame {
         checkpoint_id: String,
         run_id: String,
         visible_through_ordinal: u64,
-        restored_files: Vec<AgentChatFileCheckpointFile>,
+        file_restore: AgentChatCheckpointFileRestore,
+        restored_files: Vec<String>,
     },
 }
 
 #[cfg(test)]
 mod tests {
     use super::{AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame};
+    use gent_types::{
+        AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatConversationId,
+        AgentChatFileCheckpoint, AgentChatRunId, WorkspaceFileChange,
+    };
     use serde_json::json;
 
     #[test]
@@ -81,7 +70,53 @@ mod tests {
                 }
             })
         );
-        assert_eq!(AGENT_CHAT_CHECKPOINT_CAPABILITY, "agent-chat-checkpoint-v1");
+        assert_eq!(AGENT_CHAT_CHECKPOINT_CAPABILITY, "agent-chat-checkpoint-v2");
+    }
+
+    #[test]
+    fn listed_and_restored_frames_name_their_file_state() {
+        let listed = AgentChatCheckpointFrame::Checkpoints {
+            request_id: "request-1".into(),
+            checkpoints: vec![AgentChatFileCheckpoint {
+                checkpoint_id: "checkpoint-1".into(),
+                conversation_id: AgentChatConversationId("conversation-1".into()),
+                run_id: AgentChatRunId("run-1".into()),
+                turn_id: Some("turn-1".into()),
+                boundary: AgentChatCheckpointBoundary::TurnEnd,
+                message_ordinal: 2,
+                created_at_unix_ms: 7,
+                files_available: true,
+                changed_files: vec![WorkspaceFileChange {
+                    path: "src/lib.rs".into(),
+                    added: 3,
+                    removed: 1,
+                }],
+                changed_files_truncated: false,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&listed).unwrap()["body"]["checkpoints"][0],
+            json!({
+                "checkpointId": "checkpoint-1", "conversationId": "conversation-1",
+                "runId": "run-1", "turnId": "turn-1", "boundary": "turnEnd",
+                "messageOrdinal": 2, "createdAtUnixMs": 7, "filesAvailable": true,
+                "changedFiles": [{ "path": "src/lib.rs", "added": 3, "removed": 1 }],
+                "changedFilesTruncated": false
+            })
+        );
+        let restored = AgentChatCheckpointFrame::Restored {
+            request_id: "request-2".into(),
+            conversation_id: "conversation-1".into(),
+            checkpoint_id: "checkpoint-1".into(),
+            run_id: "run-2".into(),
+            visible_through_ordinal: 2,
+            file_restore: AgentChatCheckpointFileRestore::Unavailable,
+            restored_files: vec![],
+        };
+        assert_eq!(
+            serde_json::to_value(&restored).unwrap()["body"]["fileRestore"],
+            "unavailable"
+        );
     }
 
     #[test]
@@ -89,6 +124,15 @@ mod tests {
         let frame = json!({
             "type": "listCheckpoints",
             "body": { "requestId": "request-1", "conversationId": "conversation-1", "extra": true }
+        });
+        assert!(serde_json::from_value::<AgentChatCheckpointFrame>(frame).is_err());
+    }
+
+    #[test]
+    fn clients_can_no_longer_supply_file_snapshots() {
+        let frame = json!({
+            "type": "captureCheckpoint",
+            "body": { "requestId": "request-1", "conversationId": "conversation-1" }
         });
         assert!(serde_json::from_value::<AgentChatCheckpointFrame>(frame).is_err());
     }

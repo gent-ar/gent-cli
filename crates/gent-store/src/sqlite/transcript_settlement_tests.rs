@@ -124,11 +124,23 @@ fn visible(ledger: &SqliteLedger, turn: &str) -> Vec<(String, String, bool)> {
         .collect()
 }
 
+fn without(
+    events: Vec<gent_types::AgentChatProjectionEvent>,
+    superseded: &[&str],
+) -> Vec<gent_types::AgentChatProjectionEvent> {
+    events
+        .into_iter()
+        .filter(|event| {
+            !superseded.contains(&event.payload["eventId"].as_str().unwrap_or_default())
+        })
+        .collect()
+}
+
 const ANSWER: NormalizedTranscriptKind = NormalizedTranscriptKind::AssistantMessage;
 const THINKING: NormalizedTranscriptKind = NormalizedTranscriptKind::Thinking;
 
 #[test]
-fn page_reads_skip_partials_a_later_final_supersedes_while_committed_facts_stay_unchanged() {
+fn a_final_drops_the_partials_it_supersedes_and_leaves_every_other_committed_fact() {
     let (_directory, ledger) = conversation();
     let turn = prompt(&ledger, "prompt");
     stream(
@@ -164,8 +176,9 @@ fn page_reads_skip_partials_a_later_final_supersedes_while_committed_facts_stay_
         ]
     );
     let after = projected(&ledger);
-    assert_eq!(&after[..committed.len()], committed.as_slice());
-    assert_eq!(after.len(), committed.len() + 2);
+    let kept = without(committed, &["p3"]);
+    assert_eq!(&after[..kept.len()], kept.as_slice());
+    assert_eq!(after.len(), kept.len() + 2);
 }
 
 #[test]
@@ -188,8 +201,9 @@ fn settling_an_interrupted_turn_appends_its_unfinished_reply_after_every_committ
     settle(&ledger, &turn, DurableTurnPhase::Interrupted);
 
     let after = projected(&ledger);
-    assert_eq!(&after[..committed.len()], committed.as_slice());
-    let appended = &after[committed.len()..];
+    let kept = without(committed, &["p2", "p3"]);
+    assert_eq!(&after[..kept.len()], kept.as_slice());
+    let appended = &after[kept.len()..];
     assert_eq!(appended[0].kind, "transcript");
     assert_eq!(appended[0].payload["eventId"], "interrupted:p3");
     assert_eq!(appended[0].payload["text"], "3, 4");

@@ -128,7 +128,7 @@ fn narrow_terminal_uses_compact_workspace_facts() {
                 .with_chat_input(true)
                 .with_metadata(metadata)
                 .with_workspace_git(
-                    "workspace",
+                    "/Users/example/Clouseau/gent-cli",
                     Some(crate::terminal::state::state_workspace_git::tests::report(
                         "main", 12,
                     )),

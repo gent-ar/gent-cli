@@ -56,16 +56,14 @@ CREATE TABLE agent_chat_file_checkpoints (
     conversation_id TEXT NOT NULL REFERENCES agent_chat_conversations(conversation_id),
     run_id TEXT NOT NULL REFERENCES runs(run_id),
     message_ordinal INTEGER NOT NULL CHECK (message_ordinal >= 0),
-    created_at_unix_ms INTEGER NOT NULL
+    created_at_unix_ms INTEGER NOT NULL,
+    turn_id TEXT,
+    boundary TEXT NOT NULL DEFAULT 'turnEnd' CHECK (boundary IN ('turnStart', 'turnEnd')),
+    commit_oid TEXT,
+    changed_files_json TEXT NOT NULL DEFAULT '[]',
+    changed_files_truncated INTEGER NOT NULL DEFAULT 0 CHECK (changed_files_truncated IN (0, 1))
 );
 CREATE INDEX agent_chat_file_checkpoints_by_conversation ON agent_chat_file_checkpoints(conversation_id, created_at_unix_ms DESC);
-CREATE TABLE agent_chat_checkpoint_files (
-    checkpoint_id TEXT NOT NULL REFERENCES agent_chat_file_checkpoints(checkpoint_id),
-    file_path TEXT NOT NULL,
-    storage_key TEXT NOT NULL,
-    byte_len INTEGER NOT NULL,
-    PRIMARY KEY (checkpoint_id, file_path)
-);
 CREATE TABLE agent_chat_checkpoint_restore_receipts (
     idempotency_key TEXT PRIMARY KEY NOT NULL REFERENCES receipts(idempotency_key),
     conversation_id TEXT NOT NULL REFERENCES agent_chat_conversations(conversation_id),

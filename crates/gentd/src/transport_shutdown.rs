@@ -64,8 +64,9 @@ pub(crate) async fn serve_until<R: RuntimeApi>(
                 let (stream, _) = accepted?;
                 let runtime = runtime.clone();
                 let shutdown = shutdown.clone();
-                connections.spawn(async move {
-                    if let Err(error) = crate::transport::serve_connection_until(stream, runtime, shutdown).await {
+                let handle = tokio::runtime::Handle::current();
+                connections.spawn_blocking(move || {
+                    if let Err(error) = handle.block_on(crate::transport::serve_connection_until(stream, runtime, shutdown)) {
                         eprintln!("gentd connection closed: {error}");
                     }
                 });

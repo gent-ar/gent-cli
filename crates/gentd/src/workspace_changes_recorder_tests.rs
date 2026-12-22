@@ -12,7 +12,15 @@ use gent_types::{
     WorkspaceFileChange, WorkspaceRecord,
 };
 
-use super::{prepare_baseline, record_after};
+use super::record_after;
+use crate::agent_chat_checkpoint_api::capture::PromptSnapshots;
+
+fn prepare_baseline(
+    ledger: &SqliteLedger,
+    conversation_id: &str,
+) -> Result<Option<String>, gent_ports::LedgerError> {
+    PromptSnapshots::prepare(ledger, conversation_id).map(|snapshots| snapshots.baseline)
+}
 
 fn git(directory: &std::path::Path, args: &[&str]) {
     assert!(

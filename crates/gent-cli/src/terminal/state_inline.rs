@@ -185,6 +185,7 @@ impl UiState {
             entry.title = value.title.or(entry.title.take());
             entry.workspace_id = value.workspace_id.or(entry.workspace_id.take());
             entry.workspace_path = value.workspace_path.or(entry.workspace_path.take());
+            entry.execution_path = value.execution_path.or(entry.execution_path.take());
             entry.updated_at_unix_ms = value.updated_at_unix_ms;
             entry.running = value.running;
         }

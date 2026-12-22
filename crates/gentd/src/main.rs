@@ -114,7 +114,6 @@ mod forge_api;
 mod forge_transport;
 #[allow(dead_code)]
 mod fresh_compatibility_authorizer;
-mod git_status_runtime;
 mod goal_api;
 mod goal_pursuit_host;
 mod goal_transport;
@@ -277,8 +276,7 @@ mod workspace_changes_recorder;
 mod workspace_documents;
 mod workspace_documents_transport;
 mod workspace_git_api;
-#[cfg(test)]
-mod workspace_git_api_tests;
+mod workspace_git_gate;
 mod workspace_git_transport;
 #[allow(dead_code)]
 mod workspace_identity;

@@ -24,6 +24,7 @@ gent-runtime = { path = "../gent-runtime" }
 gent-store = { path = "../gent-store" }
 gent-types = { path = "../gent-types" }
 hex.workspace = true
+notify = "8.2"
 reqwest.workspace = true
 process-wrap = { version = "=10.0.1", default-features = false, features = ["std", "tokio1", "creation-flags", "job-object", "kill-on-drop", "process-group"] }
 serde_json.workspace = true

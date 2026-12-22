@@ -8,7 +8,7 @@ function Assert-Archive([string]$Archive, [string]$ManifestPath, [string]$Checks
     $expectedBinaries = @("gent.exe", "gentd.exe", "gent-launcher.exe" | Sort-Object)
     if (($binaries -join ',') -ne ($expectedBinaries -join ',')) { Fail "release manifest has invalid binaries" }
     if ((@($manifest.runtimes) -join ',') -ne "runtime/node,runtime/claurst") { Fail "release manifest has invalid runtimes" }
-    $requiredCapabilities = @("agent-chat-conversations-v1", "agent-chat-intents-v1", "agent-chat-transcript-import-v1", "agent-chat-projection-v1", "agent-chat-transcript-v1", "agent-chat-turn-follow-v1", "agent-chat-permissions-v1", "attachments-v1", "local-models-v1", "workspace-git-v1", "agent-chat-conversation-config-v1", "agent-chat-checkpoint-v1", "agent-chat-side-question-v1", "provider-auth-v1", "provider-readiness-v2", "permission-policy-v2", "prompt-provider-provision-v1")
+    $requiredCapabilities = @("agent-chat-conversations-v1", "agent-chat-intents-v1", "agent-chat-transcript-import-v1", "agent-chat-projection-v1", "agent-chat-transcript-v1", "agent-chat-turn-follow-v1", "agent-chat-permissions-v1", "attachments-v1", "local-models-v1", "workspace-git-v2", "agent-chat-conversation-config-v1", "agent-chat-checkpoint-v2", "agent-chat-side-question-v1", "provider-auth-v1", "provider-readiness-v2", "permission-policy-v2", "prompt-provider-provision-v1")
     foreach ($capability in $requiredCapabilities) { if ($capability -notin @($manifest.capabilities)) { Fail "release manifest has incomplete capabilities" } }
 }
 function Assert-ZipMembers([string]$Archive, [string]$ReleaseVersion) {

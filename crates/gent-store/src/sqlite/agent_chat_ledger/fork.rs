@@ -76,6 +76,12 @@ fn persist(
         &mode,
         workspace_id.as_deref(),
     )?;
+    transaction
+        .execute(
+            "INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) SELECT ?1, execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?2",
+            params![conversation_id.0, fork.source_conversation_id.0],
+        )
+        .map_err(storage_error)?;
     let copied = copy_messages(&transaction, conversation_id, run_id, &messages)?;
     let receipt = Receipt {
         receipt_id: fork.receipt_id.clone(),

@@ -209,11 +209,11 @@ mod tests {
         AgentChatRunContextReader, AgentChatSelectionLedger, AgentChatWorkspaceLedger,
     };
     use gent_types::{
-        AgentChatCheckpointCapture, AgentChatCheckpointRestore, AgentChatConversationCreate,
+        AgentChatCheckpointBoundary, AgentChatCheckpointRestore, AgentChatConversationCreate,
         AgentChatConversationId, AgentChatEffort, AgentChatFork, AgentChatMode,
         AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider, AgentChatRequestId,
         AgentChatRunContextOrigin, AgentChatRunId, AgentChatSelection, AgentChatSelectionSwitch,
-        ContextPolicy, HostEpoch, ReceiptId, WorkspaceRecord,
+        AgentChatTurnCheckpointCapture, ContextPolicy, HostEpoch, ReceiptId, WorkspaceRecord,
     };
 
     use super::SqliteLedger;
@@ -238,45 +238,66 @@ mod tests {
                 },
             )
             .unwrap();
-        let checkpoint = ledger
-            .save_file_checkpoint(
-                &AgentChatCheckpointCapture {
-                    request_id: AgentChatRequestId("capture-request".into()),
-                    receipt_id: ReceiptId("capture-receipt".into()),
+        let prompt = ledger
+            .save_agent_chat_prompt(&AgentChatPromptCreate {
+                request_id: AgentChatRequestId("prompt-request".into()),
+                receipt_id: ReceiptId("prompt-receipt".into()),
+                host_epoch: HostEpoch(1),
+                conversation_id: conversation.clone(),
+                disposition: AgentChatPromptDisposition::Send,
+                attachment_ids: vec![],
+                tool_source_ids: vec![],
+                text: "hello".into(),
+            })
+            .unwrap();
+        let saved = ledger
+            .save_turn_checkpoint(
+                &AgentChatTurnCheckpointCapture {
+                    checkpoint_id: "checkpoint-a".into(),
                     host_epoch: HostEpoch(1),
                     conversation_id: conversation.clone(),
                     run_id: AgentChatRunId("root".into()),
-                    message_ordinal: 3,
+                    turn_id: prompt.message.turn_id.clone(),
+                    boundary: AgentChatCheckpointBoundary::TurnEnd,
+                    commit: Some("a".repeat(40)),
+                    changed_files: vec![],
+                    changed_files_truncated: false,
                     created_at_unix_ms: 1000,
-                    files: vec![],
                 },
-                "checkpoint-a",
-                "capture-idempotency",
-                &[],
                 25,
             )
             .unwrap();
-        let restored = ledger
-            .restore_file_checkpoint(
-                &AgentChatCheckpointRestore {
-                    request_id: AgentChatRequestId("restore-request".into()),
-                    receipt_id: ReceiptId("restore-receipt".into()),
-                    host_epoch: HostEpoch(1),
-                    conversation_id: conversation.clone(),
-                    checkpoint_id: checkpoint.checkpoint_id,
-                    restore_files: false,
-                    restore_files_confirmation: None,
-                },
-                "restore-idempotency",
-                &AgentChatRunId("restored".into()),
-            )
+        let restore = AgentChatCheckpointRestore {
+            request_id: AgentChatRequestId("restore-request".into()),
+            receipt_id: ReceiptId("restore-receipt".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation.clone(),
+            checkpoint_id: saved.checkpoint.checkpoint_id,
+            restore_files: false,
+            restore_files_confirmation: None,
+        };
+        let restored_run = AgentChatRunId("restored".into());
+        assert!(matches!(
+            ledger.restore_file_checkpoint(&restore, "restore-idempotency", &restored_run),
+            Err(gent_ports::LedgerError::Rejected(
+                gent_types::AgentChatRejection::CheckpointRestoreBlockedByActiveTurn
+            ))
+        ));
+        ledger
+            .lock()
+            .unwrap()
+            .execute("UPDATE turns SET phase = 'completed'", [])
             .unwrap();
+        let restored = ledger
+            .restore_file_checkpoint(&restore, "restore-idempotency", &restored_run)
+            .unwrap();
+        assert_eq!(restored.commit, Some("a".repeat(40)));
         let context = ledger
             .read_agent_chat_run_context(&conversation, &restored.run_id)
             .unwrap();
         assert_eq!(context.origin, AgentChatRunContextOrigin::CheckpointRestore);
         assert_eq!(context.context_policy, ContextPolicy::Preserve);
-        assert_eq!(context.context_through_ordinal, 3);
+        assert_eq!(context.context_through_ordinal, 1);
     }
 
     #[test]

@@ -6,6 +6,7 @@ pub(crate) struct ConversationMetadata {
     pub(crate) preview: Option<String>,
     pub(crate) workspace_id: Option<String>,
     pub(crate) workspace_path: Option<String>,
+    pub(crate) execution_path: Option<String>,
     pub(crate) mcp_server_count: u16,
     pub(crate) mcp_server_names: Vec<String>,
     pub(crate) automation_count: u16,

@@ -1,6 +1,9 @@
 //! Atomic ownership boundary for creating a provider-neutral agent-chat conversation.
 
-use gent_types::{AgentChatConversationCreate, AgentChatConversationCreated, WorkspaceRecord};
+use gent_types::{
+    AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
+    WorkspaceRecord,
+};
 
 use crate::LedgerError;
 
@@ -44,6 +47,18 @@ pub trait AgentChatWorkspaceLedger: Send + Sync {
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
     ) -> Result<AgentChatConversationCreated, LedgerError>;
+
+    fn create_agent_chat_conversation_in_worktree(
+        &self,
+        create: &AgentChatConversationCreate,
+        workspace: &WorkspaceRecord,
+        worktree: &AgentChatConversationWorktree,
+    ) -> Result<AgentChatConversationCreated, LedgerError> {
+        let _ = (create, workspace, worktree);
+        Err(LedgerError::Invariant(
+            "worktree conversations are unavailable".into(),
+        ))
+    }
 
     /// Resolves the one durable workspace binding for a conversation run.
     ///

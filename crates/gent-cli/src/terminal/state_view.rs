@@ -60,6 +60,18 @@ impl UiState {
     }
 
     #[must_use]
+    pub(crate) fn selected_git_directory(&self) -> Option<&str> {
+        self.selected()
+            .and_then(|item| self.metadata(&item.conversation_id))
+            .and_then(|metadata| {
+                metadata
+                    .execution_path
+                    .as_deref()
+                    .or(metadata.workspace_path.as_deref())
+            })
+    }
+
+    #[must_use]
     pub(crate) fn selected_workspace_id(&self) -> Option<&str> {
         self.selected()
             .and_then(|item| self.metadata(&item.conversation_id))

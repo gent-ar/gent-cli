@@ -4,7 +4,7 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::task::JoinSet;
 
 use crate::api::RuntimeApi;
-use crate::transport::serve_connection;
+use crate::transport::spawn_connection;
 
 pub(crate) const LISTENING_INSTANCES: usize = 4;
 const INSTANCE_RETRY: Duration = Duration::from_millis(100);
@@ -49,11 +49,6 @@ async fn accept<R: RuntimeApi>(
             eprintln!("gentd named-pipe client left before it was served: {error}");
             continue;
         }
-        let runtime = runtime.clone();
-        tokio::spawn(async move {
-            if let Err(error) = serve_connection(server, runtime).await {
-                eprintln!("gentd connection closed: {error}");
-            }
-        });
+        spawn_connection(server, runtime.clone());
     }
 }

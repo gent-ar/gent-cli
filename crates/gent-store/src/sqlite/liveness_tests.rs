@@ -65,7 +65,7 @@ fn a_v36_ledger_gains_liveness_without_rewriting_history_and_reads_its_open_turn
     let identity: String = connection
         .query_row("SELECT identity FROM gent_schema", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(identity, "gent-fresh-schema-v37");
+    assert_eq!(identity, "gent-fresh-schema-v38");
 }
 
 #[test]

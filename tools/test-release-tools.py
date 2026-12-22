@@ -169,9 +169,9 @@ def main() -> None:
         manifest = json.loads(Path(f"{first}.manifest.json").read_text())
         assert manifest["binaries"] == ["gent", "gentd"]
         assert "local-models-v1" in manifest["capabilities"]
-        assert "workspace-git-v1" in manifest["capabilities"]
+        assert "workspace-git-v2" in manifest["capabilities"]
         assert "agent-chat-conversation-config-v1" in manifest["capabilities"]
-        assert "agent-chat-checkpoint-v1" in manifest["capabilities"]
+        assert "agent-chat-checkpoint-v2" in manifest["capabilities"]
         assert "agent-chat-side-question-v1" in manifest["capabilities"]
         assert "provider-auth-v1" in manifest["capabilities"]
         assert "provider-readiness-v2" in manifest["capabilities"]

@@ -27,3 +27,10 @@ pub struct WorktreeRecord {
     pub repository_id: String,
     pub canonical_path: String,
 }
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentChatConversationWorktree {
+    pub path: String,
+    pub branch: String,
+}

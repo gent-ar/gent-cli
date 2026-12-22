@@ -36,6 +36,7 @@ impl DaemonCompositionState {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let capabilities = declared_capabilities_with_profiles(capability_profile);
         let ledger = SqliteLedger::open(data_dir.join("gent.db"))?;
+        ledger.purge_stream_fragments_in_background();
         let coordinator = Coordinator::new(ledger.clone(), capabilities);
         Ok(Self {
             data_dir: data_dir.into(),

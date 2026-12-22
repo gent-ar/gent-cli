@@ -29,14 +29,14 @@ where
     };
     if !matches!(
         frame,
-        WorkspaceGitFrame::StatusRequest { .. }
-            | WorkspaceGitFrame::SubReposRequest { .. }
+        WorkspaceGitFrame::GitRequest { .. }
             | WorkspaceGitFrame::ResolveRequest { .. }
+            | WorkspaceGitFrame::ResolveIdRequest { .. }
     ) {
         write_error(
             stream,
             "invalidWorkspaceGit",
-            "workspace git response frames are server-only",
+            "only gitRequest, gitFollow, resolveRequest and resolveIdRequest are client frames",
         )
         .await?;
         return Ok(true);
@@ -47,3 +47,6 @@ where
     }
     Ok(true)
 }
+
+#[path = "workspace_git_follow.rs"]
+pub(crate) mod follow;

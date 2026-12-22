@@ -1,9 +1,10 @@
+use gent_protocol::AgentChatIntentFrame;
 use gent_protocol::model_catalog::{
     ModelCatalog, ModelCatalogFrame, ModelListing, ProviderAvailability, ProviderModelCatalog,
 };
 use gent_types::{
-    AgentChatConversationId, AgentChatProvider, AgentChatRejection, AgentChatRequestId,
-    AgentChatSelection, ReceiptId,
+    AgentChatConversationId, AgentChatConversationWorktree, AgentChatProvider, AgentChatRejection,
+    AgentChatRequestId, AgentChatSelection, ReceiptId,
 };
 
 use crate::{
@@ -22,6 +23,34 @@ pub(super) struct CreateLinkedInput {
     pub(super) prompt: Option<String>,
     pub(super) origin_tool_use_id: Option<String>,
     pub(super) wait_seconds: Option<u32>,
+}
+
+impl CreateLinkedInput {
+    pub(super) fn creation(
+        &self,
+        workspace_path: &str,
+        worktree: Option<AgentChatConversationWorktree>,
+        selection: AgentChatSelection,
+    ) -> AgentChatIntentFrame {
+        let request_id = AgentChatRequestId(format!("linked-create-{}", self.request_id.0));
+        let receipt_id = self.receipt_id.clone();
+        let workspace_path = workspace_path.to_owned();
+        match worktree {
+            Some(worktree) => AgentChatIntentFrame::CreateWorktreeConversation {
+                request_id,
+                receipt_id,
+                workspace_path,
+                branch: worktree.branch,
+                selection,
+            },
+            None => AgentChatIntentFrame::CreateConversation {
+                request_id,
+                receipt_id,
+                workspace_path,
+                selection: Some(selection),
+            },
+        }
+    }
 }
 
 impl RuntimeFacade {

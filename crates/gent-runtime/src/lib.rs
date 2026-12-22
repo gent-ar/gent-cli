@@ -1,4 +1,3 @@
-mod agent_chat_checkpoint;
 mod agent_chat_compaction_recovery;
 mod agent_chat_conversation_config;
 mod agent_chat_conversations;
@@ -40,9 +39,6 @@ mod dependency_actions;
 mod events;
 mod exports;
 mod forge_connectors;
-mod git_operations;
-mod git_status;
-mod git_status_events;
 mod goal_pursuit;
 mod goals;
 mod mcp_connectors;
@@ -114,9 +110,6 @@ use gent_ports::{
     HostIngress, LeaseClaim, Ledger, LedgerError, RunLease, RunLeaseClaim, RunRecord, WorktreeLease,
 };
 use gent_types::{CapabilitySet, HostStatus, PROTOCOL_MAX, PROTOCOL_MIN, RunVersionLock};
-pub use git_status::{
-    GitStatusAuthority, GitStatusRequest, GitStatusResult, GitStatusService, GitStatusState,
-};
 pub use goal_pursuit::{
     GoalContinuationAdmission, GoalContinuationWake, GoalPursuitService, GoalPursuitTick,
 };

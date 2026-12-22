@@ -15,6 +15,11 @@ use super::SqliteLedger;
 
 fn prepared() -> (SqliteLedger, String) {
     let ledger = SqliteLedger::in_memory().unwrap();
+    let turn_id = prepare(&ledger);
+    (ledger, turn_id)
+}
+
+pub(super) fn prepare(ledger: &SqliteLedger) -> String {
     ledger
         .create_agent_chat_conversation_in_workspace(
             &AgentChatConversationCreate {
@@ -61,10 +66,10 @@ fn prepared() -> (SqliteLedger, String) {
             provider_session_id: "private-session".into(),
         })
         .unwrap();
-    (ledger, prompt.message.turn_id)
+    prompt.message.turn_id
 }
 
-fn batch(turn_id: String) -> NormalizedSessionBatch {
+pub(super) fn batch(turn_id: String) -> NormalizedSessionBatch {
     NormalizedSessionBatch {
         coordinator_id: "daemon-a".into(),
         conversation_id: "conversation-a".into(),
@@ -105,7 +110,7 @@ fn batch_commits_all_projections_with_exact_retry_cursors() {
     let first = ledger.append_normalized_session_batch(&input).unwrap();
     let retry = ledger.append_normalized_session_batch(&input).unwrap();
     assert_eq!(first, retry);
-    assert_eq!(first.lifecycle_cursor, 1);
+    assert_eq!(first.lifecycle_cursor, Some(1));
     assert_eq!(first.transcript_cursor, Some(2));
     assert_eq!(first.activity_cursor, Some(2));
     let events = ledger.read_event_page(0, 100).unwrap().events;
@@ -116,7 +121,7 @@ fn batch_commits_all_projections_with_exact_retry_cursors() {
             .unwrap()
             .facts[0]
             .cursor,
-        first.lifecycle_cursor
+        first.lifecycle_cursor.unwrap()
     );
     assert_eq!(
         ledger
@@ -372,8 +377,12 @@ fn a_provider_interruption_appends_the_unfinished_reply_before_its_terminal_fact
         .agent_chat_projection_page(&AgentChatConversationId("conversation-a".into()), 0, 100)
         .unwrap()
         .events;
-    assert_eq!(&after[..before.len()], before.as_slice());
-    let appended = after[before.len()..]
+    let kept = before
+        .into_iter()
+        .filter(|event| event.payload["isPartial"] != 1)
+        .collect::<Vec<_>>();
+    assert_eq!(&after[..kept.len()], kept.as_slice());
+    let appended = after[kept.len()..]
         .iter()
         .filter(|event| event.kind != "lifecycle")
         .map(|event| {
@@ -393,7 +402,7 @@ fn a_provider_interruption_appends_the_unfinished_reply_before_its_terminal_fact
     );
 }
 
-fn output(turn_id: &str, index: usize) -> NormalizedSessionBatch {
+pub(super) fn output(turn_id: &str, index: usize) -> NormalizedSessionBatch {
     NormalizedSessionBatch {
         lifecycle_event_id: format!("lifecycle-{index}"),
         lifecycle: NormalizedSessionLifecycle::Event {
@@ -429,13 +438,22 @@ fn a_drained_batch_of_facts_is_recorded_in_order_or_not_at_all() {
             .append_normalized_session_batches(&colliding)
             .is_err()
     );
-    assert!(ledger.read_event_page(0, 100).unwrap().events.is_empty());
+    let transcript = |ledger: &SqliteLedger| {
+        ledger
+            .normalized_transcript_page(&AgentChatConversationId("conversation-a".into()), 0, 10)
+            .unwrap()
+            .events
+            .len()
+    };
+    assert_eq!(transcript(&ledger), 1);
     let recorded = ledger.append_normalized_session_batches(&drained).unwrap();
     let cursors = recorded
         .iter()
-        .map(|result| result.lifecycle_cursor)
+        .map(|result| (result.lifecycle_cursor, result.transcript_cursor))
         .collect::<Vec<_>>();
-    assert_eq!(cursors, [1, 2, 3]);
+    assert_eq!(cursors, [(None, Some(2)), (None, Some(3)), (None, Some(4))]);
+    assert_eq!(transcript(&ledger), 4);
+    assert_eq!(ledger.read_event_page(0, 100).unwrap().events.len(), 0);
     assert_eq!(
         ledger.append_normalized_session_batches(&drained).unwrap(),
         recorded

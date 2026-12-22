@@ -117,7 +117,11 @@ fn window_reads(connection: &Connection, from: u64) -> Vec<(String, (i32, i32))>
         .collect::<Vec<_>>();
     reads.push((
         facts.clone(),
-        steps(connection, &facts, params!["conversation", turn, from]),
+        steps(
+            connection,
+            &facts,
+            params!["conversation", turn, from, 4097],
+        ),
     ));
     reads.push((
         latest.clone(),
@@ -162,7 +166,7 @@ fn every_window_read_searches_an_index() {
     plans.extend(plan(
         &connection,
         &format!("{COLUMNS} {TURN_FACTS}"),
-        params!["conversation", "turn", 9],
+        params!["conversation", "turn", 9, 4097],
     ));
     plans.extend(plan(
         &connection,

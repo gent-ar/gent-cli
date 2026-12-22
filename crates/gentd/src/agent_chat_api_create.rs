@@ -1,5 +1,3 @@
-//! Daemon-only workspace canonicalization for agent-chat conversation creation.
-
 use std::path::Path;
 
 use gent_protocol::AgentChatIntentFrame;
@@ -7,32 +5,66 @@ use gent_runtime::{
     AgentChatConversationRequest, AgentChatConversationResult, AgentChatConversationService,
     AgentChatSelectionGate,
 };
-use gent_types::HostEpoch;
+use gent_types::{AgentChatConversationWorktree, HostEpoch};
 
-use crate::workspace_identity::CanonicalWorkspace;
+use crate::{
+    agent_chat_intent_error::AgentChatIntentError, workspace_identity::CanonicalWorkspace,
+};
 
 pub(super) fn create<L, G>(
     service: &AgentChatConversationService<L, G>,
     host_epoch: HostEpoch,
-    request_id: gent_types::AgentChatRequestId,
-    receipt_id: gent_types::ReceiptId,
-    workspace_path: &str,
-    selection: gent_types::AgentChatSelection,
-) -> Result<Vec<AgentChatIntentFrame>, crate::agent_chat_intent_error::AgentChatIntentError>
+    frame: AgentChatIntentFrame,
+) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError>
 where
     L: gent_ports::AgentChatLedger + gent_ports::AgentChatWorkspaceLedger,
     G: AgentChatSelectionGate,
 {
-    crate::workspace_identity::require_directory(workspace_path)?;
-    let workspace = CanonicalWorkspace::from_path(Path::new(workspace_path))
+    let (request_id, receipt_id, workspace_path, branch, selection) = match frame {
+        AgentChatIntentFrame::CreateConversation {
+            request_id,
+            receipt_id,
+            workspace_path,
+            selection,
+        } => (
+            request_id,
+            receipt_id,
+            workspace_path,
+            None,
+            selection.ok_or("agent-chat conversation creation requires a model selection")?,
+        ),
+        AgentChatIntentFrame::CreateWorktreeConversation {
+            request_id,
+            receipt_id,
+            workspace_path,
+            branch,
+            selection,
+        } => (
+            request_id,
+            receipt_id,
+            workspace_path,
+            Some(branch),
+            selection,
+        ),
+        _ => return Err("only conversation creation frames create conversations".into()),
+    };
+    crate::workspace_identity::require_directory(&workspace_path)?;
+    let workspace = CanonicalWorkspace::from_path(Path::new(&workspace_path))
         .map_err(|_| "agent-chat workspace must be an accessible local directory".to_owned())?;
-    match service.create(&AgentChatConversationRequest {
+    let request = AgentChatConversationRequest {
         request_id: request_id.clone(),
         receipt_id,
         host_epoch,
         selection,
         workspace: workspace.record().clone(),
-    })? {
+    };
+    let result = match branch {
+        Some(branch) => {
+            service.create_in_worktree(&request, &worktree(&workspace_path, &branch)?)?
+        }
+        None => service.create(&request)?,
+    };
+    match result {
         AgentChatConversationResult::Created(created) => Ok(vec![AgentChatIntentFrame::Created {
             request_id,
             receipt: created.receipt,
@@ -43,4 +75,12 @@ where
             Err("agent-chat authority is disabled".into())
         }
     }
+}
+
+fn worktree(
+    workspace_path: &str,
+    branch: &str,
+) -> Result<AgentChatConversationWorktree, AgentChatIntentError> {
+    crate::workspace_git_api::conversation_worktree(Path::new(workspace_path), branch)
+        .map_err(|failure| AgentChatIntentError::coded(failure.code.as_str(), &failure.message))
 }

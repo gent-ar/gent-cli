@@ -38,6 +38,28 @@ pub(super) fn add_liveness(transaction: &rusqlite::Transaction<'_>) -> Result<()
         .map_err(storage_error)
 }
 
+pub(super) fn add_stream_fragment_purge(
+    transaction: &rusqlite::Transaction<'_>,
+) -> Result<(), LedgerError> {
+    if !has_tables(
+        transaction,
+        &[
+            "events",
+            "agent_chat_transcript_events",
+            "agent_chat_projection_events",
+        ],
+    )? {
+        return Ok(());
+    }
+    transaction
+        .execute_batch(concat!(
+            include_str!("fresh_schema_stream_fragments.sql"),
+            "INSERT OR IGNORE INTO stream_fragment_purge (singleton, events_after, events_through, transcripts_after, transcripts_through)
+             VALUES (1, 0, (SELECT COALESCE(MAX(cursor), 0) FROM events), 0, (SELECT COALESCE(MAX(rowid), 0) FROM agent_chat_transcript_events));"
+        ))
+        .map_err(storage_error)
+}
+
 pub(super) fn add_conversation_containment(
     transaction: &rusqlite::Transaction<'_>,
 ) -> Result<(), LedgerError> {
@@ -121,7 +143,22 @@ pub(super) fn ensure_status_indexes(
     transaction: rusqlite::Transaction<'_>,
 ) -> Result<(), LedgerError> {
     add_status_indexes(&transaction)?;
+    add_turn_checkpoints(&transaction)?;
+    transaction
+        .execute_batch(include_str!("fresh_schema_conversation_worktrees.sql"))
+        .map_err(storage_error)?;
     transaction.commit().map_err(storage_error)
+}
+
+fn add_turn_checkpoints(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    if !has_table(transaction, "agent_chat_file_checkpoints")?
+        || has_column(transaction, "agent_chat_file_checkpoints", "commit_oid")?
+    {
+        return Ok(());
+    }
+    transaction
+        .execute_batch(include_str!("fresh_schema_turn_checkpoints.sql"))
+        .map_err(storage_error)
 }
 
 fn add_status_indexes(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {

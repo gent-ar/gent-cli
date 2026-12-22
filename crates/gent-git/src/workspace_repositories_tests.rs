@@ -32,7 +32,7 @@ fn repository(directory: &Path) {
 }
 
 fn canonical(path: &Path) -> String {
-    path.canonicalize().unwrap().display().to_string()
+    crate::repository::native(path).display().to_string()
 }
 
 fn git_reported_nested(root: &Path) -> Vec<String> {
@@ -123,7 +123,7 @@ fn a_repository_without_nested_repositories_is_presented_as_one_repository() {
         directory.path(),
         &["worktree", "add", "--quiet", "linked", "-b", "feature"],
     );
-    assert!(workspace_repositories(directory.path()).unwrap().is_empty());
+    assert_eq!(workspace_repositories(directory.path()).unwrap().len(), 0);
 }
 
 #[test]

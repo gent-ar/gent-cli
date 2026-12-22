@@ -39,6 +39,13 @@ pub enum AgentChatIntentFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection: Option<AgentChatSelection>,
     },
+    CreateWorktreeConversation {
+        request_id: AgentChatRequestId,
+        receipt_id: gent_types::ReceiptId,
+        workspace_path: String,
+        branch: String,
+        selection: AgentChatSelection,
+    },
     ImportTranscript {
         request_id: AgentChatRequestId,
         conversation_id: AgentChatConversationId,

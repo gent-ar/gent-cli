@@ -12,7 +12,6 @@ use super::super::super::queries::{
 };
 use super::super::fork::current_selection;
 use super::super::prompt_dispatch::require_open;
-use super::reads::files_for;
 
 pub(super) fn restore_persist(
     ledger: &SqliteLedger,
@@ -27,6 +26,7 @@ pub(super) fn restore_persist(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     require_open(&transaction, restore.host_epoch)?;
+    require_settled(&transaction, &restore.conversation_id.0)?;
     if let Some(result) = existing_restore(&transaction, idempotency_key, restore)? {
         if !receipt_matches_command(&transaction, &command)? {
             return Err(conflict());
@@ -38,11 +38,11 @@ pub(super) fn restore_persist(
             "agent chat checkpoint restore idempotency key is owned by another command".into(),
         ));
     }
-    let message_ordinal = transaction
+    let (message_ordinal, commit) = transaction
         .query_row(
-            "SELECT message_ordinal FROM agent_chat_file_checkpoints WHERE checkpoint_id = ?1 AND conversation_id = ?2",
+            "SELECT message_ordinal, commit_oid FROM agent_chat_file_checkpoints WHERE checkpoint_id = ?1 AND conversation_id = ?2",
             params![restore.checkpoint_id, restore.conversation_id.0],
-            |row| row.get::<_, u64>(0),
+            |row| Ok((row.get::<_, u64>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()
         .map_err(storage_error)?
@@ -73,7 +73,6 @@ pub(super) fn restore_persist(
             params![idempotency_key, restore.conversation_id.0, restore.checkpoint_id, run_id.0, message_ordinal],
         )
         .map_err(storage_error)?;
-    let restored_files = files_for(&transaction, &restore.checkpoint_id)?;
     transaction.commit().map_err(storage_error)?;
     Ok(AgentChatCheckpointRestored {
         receipt,
@@ -81,8 +80,36 @@ pub(super) fn restore_persist(
         checkpoint_id: restore.checkpoint_id.clone(),
         run_id: run_id.clone(),
         visible_through_ordinal: message_ordinal,
-        restored_files,
+        commit,
     })
+}
+
+fn require_settled(
+    transaction: &Transaction<'_>,
+    conversation_id: &str,
+) -> Result<(), LedgerError> {
+    if open_turn_exists(transaction, conversation_id)? {
+        return Err(LedgerError::Rejected(
+            gent_types::AgentChatRejection::CheckpointRestoreBlockedByActiveTurn,
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn open_turn_exists(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+) -> Result<bool, LedgerError> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM turns t JOIN runs r ON r.run_id = t.run_id WHERE r.conversation_id = ?1 AND {})",
+                super::super::super::liveness::turn_open("t")
+            ),
+            [conversation_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(storage_error)
 }
 
 fn validate_restore(restore: &AgentChatCheckpointRestore) -> Result<(), LedgerError> {
@@ -121,7 +148,7 @@ fn existing_restore(
 ) -> Result<Option<AgentChatCheckpointRestored>, LedgerError> {
     let row = transaction
         .query_row(
-            "SELECT r.receipt_id, r.status, r.host_epoch, c.conversation_id, c.checkpoint_id, c.run_id, c.visible_through_ordinal FROM agent_chat_checkpoint_restore_receipts c JOIN receipts r ON r.idempotency_key = c.idempotency_key WHERE c.idempotency_key = ?1",
+            "SELECT r.receipt_id, r.status, r.host_epoch, c.conversation_id, c.checkpoint_id, c.run_id, c.visible_through_ordinal, f.commit_oid FROM agent_chat_checkpoint_restore_receipts c JOIN receipts r ON r.idempotency_key = c.idempotency_key LEFT JOIN agent_chat_file_checkpoints f ON f.checkpoint_id = c.checkpoint_id WHERE c.idempotency_key = ?1",
             [idempotency_key],
             |row| {
                 Ok((
@@ -132,12 +159,14 @@ fn existing_restore(
                     row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, u64>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             },
         )
         .optional()
         .map_err(storage_error)?;
-    let Some((receipt_id, status, epoch, conversation, checkpoint_id, run, ordinal)) = row else {
+    let Some((receipt_id, status, epoch, conversation, checkpoint_id, run, ordinal, commit)) = row
+    else {
         return Ok(None);
     };
     if receipt_id != restore.receipt_id.0
@@ -147,7 +176,6 @@ fn existing_restore(
     {
         return Err(conflict());
     }
-    let restored_files = files_for(transaction, &checkpoint_id)?;
     Ok(Some(AgentChatCheckpointRestored {
         receipt: Receipt {
             receipt_id: restore.receipt_id.clone(),
@@ -159,7 +187,7 @@ fn existing_restore(
         checkpoint_id,
         run_id: AgentChatRunId(run),
         visible_through_ordinal: ordinal,
-        restored_files,
+        commit,
     }))
 }
 

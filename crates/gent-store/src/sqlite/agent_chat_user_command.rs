@@ -11,7 +11,7 @@ use super::queries::{host_ingress, storage_error};
 use super::tool_settlement::Placement;
 
 const LATEST: &str = "SELECT json_extract(payload, '$.activity.command'), json_extract(payload, '$.activity.phase'), json_extract(payload, '$.runId'), json_extract(payload, '$.activity.turnId'), json_extract(payload, '$.activity.hostEpoch') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'userCommand' AND json_extract(payload, '$.activity.commandId') = ?2 ORDER BY cursor DESC LIMIT 1";
-const WORKSPACE: &str = "SELECT w.canonical_path FROM agent_chat_conversations c LEFT JOIN workspaces w ON w.workspace_id = c.workspace_id WHERE c.conversation_id = ?1";
+const WORKSPACE: &str = "SELECT COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_conversations c LEFT JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE c.conversation_id = ?1";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UserCommandStart {

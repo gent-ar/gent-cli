@@ -1,25 +1,13 @@
 use std::path::Path;
 
-use gent_git::workspace_changes::{changes_since, snapshot_tree};
-use gent_ports::LedgerError;
+use gent_git::workspace_changes::changes_between;
 use gent_store::SqliteLedger;
+use gent_types::AgentChatCheckpointBoundary;
 
+use crate::agent_chat_checkpoint_api::capture::{TurnBoundary, record_turn_end};
 use crate::ordinary_lifecycle_control::OrdinaryLifecycleControl;
 
 const TURN_PAGE: usize = 64;
-
-pub(crate) fn prepare_baseline(
-    ledger: &SqliteLedger,
-    conversation_id: &str,
-) -> Result<Option<String>, LedgerError> {
-    if ledger.has_workspace_baseline(conversation_id)? {
-        return Ok(None);
-    }
-    let Some(workspace) = ledger.conversation_workspace_path(conversation_id)? else {
-        return Ok(None);
-    };
-    Ok(snapshot_tree(Path::new(&workspace)).ok())
-}
 
 pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, String> {
     let mut cursor = cursor;
@@ -29,16 +17,28 @@ pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, St
             .map_err(|error| error.to_string())?;
         let full = turns.len() >= TURN_PAGE;
         for turn in turns {
-            let Some(baseline) = &turn.baseline_tree else {
+            let snapshot = record_turn_end(
+                ledger,
+                &TurnBoundary {
+                    host_epoch: turn.host_epoch,
+                    conversation_id: &turn.conversation_id,
+                    run_id: &turn.run_id,
+                    turn_id: &turn.turn_id,
+                    workspace: &turn.workspace_path,
+                    boundary: AgentChatCheckpointBoundary::TurnEnd,
+                },
+            );
+            let (Some(baseline), Some(snapshot)) = (&turn.baseline_tree, snapshot) else {
                 continue;
             };
-            let recorded = changes_since(Path::new(&turn.workspace_path), baseline)
-                .map_err(|error| error.to_string())
-                .and_then(|changes| {
-                    ledger
-                        .record_workspace_changes(&turn, changes.files, changes.truncated)
-                        .map_err(|error| error.to_string())
-                });
+            let recorded =
+                changes_between(Path::new(&turn.workspace_path), baseline, &snapshot.tree)
+                    .map_err(|error| error.to_string())
+                    .and_then(|changes| {
+                        ledger
+                            .record_workspace_changes(&turn, changes.files, changes.truncated)
+                            .map_err(|error| error.to_string())
+                    });
             if let Err(error) = recorded {
                 eprintln!(
                     "workspace changes for turn {} were not recorded: {error}",

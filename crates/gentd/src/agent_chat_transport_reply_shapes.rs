@@ -5,11 +5,16 @@ pub(super) const MISMATCHED_REQUEST: &str =
     "agent chat reply validation received a mismatched request";
 
 pub(super) fn created(request: &Frame, replies: &[Frame]) -> Result<(), &'static str> {
-    let Frame::CreateConversation {
+    let (Frame::CreateConversation {
         request_id,
         receipt_id,
         ..
-    } = request
+    }
+    | Frame::CreateWorktreeConversation {
+        request_id,
+        receipt_id,
+        ..
+    }) = request
     else {
         return Err(MISMATCHED_REQUEST);
     };

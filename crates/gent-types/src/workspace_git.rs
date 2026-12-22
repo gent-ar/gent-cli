@@ -1,78 +1,176 @@
-//! Read-only durable projection of a workspace's git status and worktrees.
-
 use serde::{Deserialize, Serialize};
 
-/// One file's porcelain status, matching `git status --porcelain=v1 -z` semantics.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspaceGitFileStatus {
     pub index_status: char,
     pub worktree_status: char,
     pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_path: Option<String>,
 }
 
-/// One entry from `git worktree list`, real git-backed state rather than durable metadata.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitWorktree {
-    pub canonical_path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub enum WorkspaceGitSequence {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceGitStatus {
+    pub repository_root: String,
     pub branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detached_head: Option<String>,
+    pub unborn: bool,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub files: Vec<WorkspaceGitFileStatus>,
+    pub truncated: bool,
+    pub operation: Option<WorkspaceGitSequence>,
+    pub conflicted: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceGitCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub authored_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceGitBranch {
+    pub name: String,
+    pub is_remote: bool,
+    pub is_current: bool,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceGitStashEntry {
+    pub index: u32,
+    pub hash: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceGitWorktree {
+    pub path: String,
+    pub branch: Option<String>,
     pub head: Option<String>,
+    pub is_main: bool,
     pub is_detached: bool,
     pub is_locked: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitCommit {
-    pub hash: String,
+pub enum WorkspaceGitErrorCode {
+    NotRepository,
+    InvalidPath,
+    InvalidRequest,
+    GitUnavailable,
+    TimedOut,
+    Conflict,
+    BranchNotMerged,
+    BranchExists,
+    WorktreeDirty,
+    WorktreeExists,
+    NothingToCommit,
+    NoRemote,
+    NoUpstream,
+    PushRejected,
+    AuthenticationFailed,
+    LocalChangesOverwritten,
+    NoOperationInProgress,
+    StashChanged,
+    GitFailed,
+}
+
+impl WorkspaceGitErrorCode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotRepository => "notRepository",
+            Self::InvalidPath => "invalidPath",
+            Self::InvalidRequest => "invalidRequest",
+            Self::GitUnavailable => "gitUnavailable",
+            Self::TimedOut => "timedOut",
+            Self::Conflict => "conflict",
+            Self::BranchNotMerged => "branchNotMerged",
+            Self::BranchExists => "branchExists",
+            Self::WorktreeDirty => "worktreeDirty",
+            Self::WorktreeExists => "worktreeExists",
+            Self::NothingToCommit => "nothingToCommit",
+            Self::NoRemote => "noRemote",
+            Self::NoUpstream => "noUpstream",
+            Self::PushRejected => "pushRejected",
+            Self::AuthenticationFailed => "authenticationFailed",
+            Self::LocalChangesOverwritten => "localChangesOverwritten",
+            Self::NoOperationInProgress => "noOperationInProgress",
+            Self::StashChanged => "stashChanged",
+            Self::GitFailed => "gitFailed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("{message}")]
+pub struct WorkspaceGitFailure {
+    pub code: WorkspaceGitErrorCode,
     pub message: String,
-    pub author: String,
-    pub date: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitBranch {
-    pub name: String,
-    pub is_current: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tracking_remote: Option<String>,
-    pub ahead: u32,
-    pub behind: u32,
+impl WorkspaceGitFailure {
+    #[must_use]
+    pub fn new(code: WorkspaceGitErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitStashEntry {
-    pub index: u32,
-    pub message: String,
-}
+#[cfg(test)]
+mod tests {
+    use super::WorkspaceGitErrorCode as Code;
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitRemoteStatus {
-    pub ahead: u32,
-    pub behind: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tracking_branch: Option<String>,
-}
-
-/// A workspace's full git report, or absent when the workspace is not inside a git repository.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceGitReport {
-    pub repository_root: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
-    pub files: Vec<WorkspaceGitFileStatus>,
-    pub worktrees: Vec<WorkspaceGitWorktree>,
-    pub recent_commits: Vec<WorkspaceGitCommit>,
-    pub branches: Vec<WorkspaceGitBranch>,
-    pub stashes: Vec<WorkspaceGitStashEntry>,
-    pub remote_status: WorkspaceGitRemoteStatus,
+    #[test]
+    fn every_error_code_names_itself_as_it_serializes() {
+        for code in [
+            Code::NotRepository,
+            Code::InvalidPath,
+            Code::InvalidRequest,
+            Code::GitUnavailable,
+            Code::TimedOut,
+            Code::Conflict,
+            Code::BranchNotMerged,
+            Code::BranchExists,
+            Code::WorktreeDirty,
+            Code::WorktreeExists,
+            Code::NothingToCommit,
+            Code::NoRemote,
+            Code::NoUpstream,
+            Code::PushRejected,
+            Code::AuthenticationFailed,
+            Code::LocalChangesOverwritten,
+            Code::NoOperationInProgress,
+            Code::StashChanged,
+            Code::GitFailed,
+        ] {
+            assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
+        }
+    }
 }

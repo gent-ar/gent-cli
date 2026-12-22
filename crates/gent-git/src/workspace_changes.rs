@@ -3,10 +3,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use gent_ports::GitExecutorError;
-use gent_types::WorkspaceFileChange;
+use gent_types::{WorkspaceFileChange, WorkspaceGitErrorCode, WorkspaceGitFailure};
 
-use crate::executor::{git_output, git_output_with_index};
+use crate::runner::git;
 
 pub const MAX_CHANGED_FILES: usize = 500;
 
@@ -16,7 +15,18 @@ pub struct WorkspaceChanges {
     pub truncated: bool,
 }
 
-struct ScratchIndex(PathBuf);
+pub(crate) struct ScratchIndex(pub(crate) PathBuf);
+
+impl ScratchIndex {
+    pub(crate) fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(std::env::temp_dir().join(format!(
+            "gent-workspace-index-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+}
 
 impl Drop for ScratchIndex {
     fn drop(&mut self) {
@@ -24,66 +34,73 @@ impl Drop for ScratchIndex {
     }
 }
 
-pub fn snapshot_tree(workspace: &Path) -> Result<String, GitExecutorError> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let index = text(git_output(
-        workspace,
-        &["rev-parse", "--path-format=absolute", "--git-path", "index"],
-    )?)?;
-    let scratch = ScratchIndex(std::env::temp_dir().join(format!(
-        "gent-workspace-index-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )));
+pub fn snapshot_tree(workspace: &Path) -> Result<String, WorkspaceGitFailure> {
+    let index = text(
+        git(["rev-parse", "--path-format=absolute", "--git-path", "index"])
+            .succeed(workspace)?
+            .stdout,
+    )?;
+    let scratch = ScratchIndex::new();
     match std::fs::copy(&index, &scratch.0) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(GitExecutorError::StatusFailed),
+        Err(_) => return Err(malformed()),
     }
-    git_output_with_index(workspace, &["add", "--all", "--", ":/"], Some(&scratch.0))?;
-    text(git_output_with_index(
-        workspace,
-        &["write-tree"],
-        Some(&scratch.0),
-    )?)
+    git(["add", "--all"])
+        .env("GIT_INDEX_FILE", &scratch.0)
+        .succeed(workspace)?;
+    text(
+        git(["write-tree"])
+            .env("GIT_INDEX_FILE", &scratch.0)
+            .succeed(workspace)?
+            .stdout,
+    )
 }
 
 pub fn changes_since(
     workspace: &Path,
     baseline: &str,
-) -> Result<WorkspaceChanges, GitExecutorError> {
+) -> Result<WorkspaceChanges, WorkspaceGitFailure> {
     if !is_object_id(baseline) {
-        return Err(GitExecutorError::InvalidOutput);
+        return Err(malformed());
     }
-    let current = snapshot_tree(workspace)?;
-    let output = git_output(
-        workspace,
-        &[
-            "diff",
-            "--numstat",
-            "-z",
-            "--no-renames",
-            "--relative",
-            baseline,
-            &current,
-        ],
-    )?;
-    parse_numstat_z(&output)
+    changes_between(workspace, baseline, &snapshot_tree(workspace)?)
 }
 
-fn parse_numstat_z(output: &[u8]) -> Result<WorkspaceChanges, GitExecutorError> {
+pub fn changes_between(
+    workspace: &Path,
+    from: &str,
+    to: &str,
+) -> Result<WorkspaceChanges, WorkspaceGitFailure> {
+    if !is_object_id(from) || !is_object_id(to) {
+        return Err(malformed());
+    }
+    let output = git([
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-renames",
+        "--relative",
+        from,
+        to,
+    ])
+    .succeed(workspace)?;
+    parse_numstat_z(&output.stdout)
+}
+
+fn parse_numstat_z(output: &[u8]) -> Result<WorkspaceChanges, WorkspaceGitFailure> {
     let mut files = Vec::new();
     let mut truncated = false;
     for record in output
         .split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
     {
-        let record = std::str::from_utf8(record).map_err(|_| GitExecutorError::InvalidOutput)?;
+        let record = std::str::from_utf8(record).map_err(|_| malformed())?;
         let mut fields = record.splitn(3, '\t');
         let (Some(added), Some(removed), Some(path)) =
             (fields.next(), fields.next(), fields.next())
         else {
-            return Err(GitExecutorError::InvalidOutput);
+            return Err(malformed());
         };
         if added == "-" && removed == "-" {
             continue;
@@ -94,24 +111,29 @@ fn parse_numstat_z(output: &[u8]) -> Result<WorkspaceChanges, GitExecutorError> 
         }
         files.push(WorkspaceFileChange {
             path: path.to_owned(),
-            added: added.parse().map_err(|_| GitExecutorError::InvalidOutput)?,
-            removed: removed
-                .parse()
-                .map_err(|_| GitExecutorError::InvalidOutput)?,
+            added: added.parse().map_err(|_| malformed())?,
+            removed: removed.parse().map_err(|_| malformed())?,
         });
     }
     Ok(WorkspaceChanges { files, truncated })
 }
 
-fn text(output: Vec<u8>) -> Result<String, GitExecutorError> {
-    let value = String::from_utf8(output).map_err(|_| GitExecutorError::InvalidOutput)?;
+pub(crate) fn text(output: Vec<u8>) -> Result<String, WorkspaceGitFailure> {
+    let value = String::from_utf8(output).map_err(|_| malformed())?;
     let value = value.trim();
     (!value.is_empty() && !value.contains('\0'))
         .then(|| value.to_owned())
-        .ok_or(GitExecutorError::InvalidOutput)
+        .ok_or_else(malformed)
 }
 
-fn is_object_id(value: &str) -> bool {
+pub(crate) fn malformed() -> WorkspaceGitFailure {
+    WorkspaceGitFailure::new(
+        WorkspaceGitErrorCode::GitFailed,
+        "git returned malformed workspace snapshot output",
+    )
+}
+
+pub(crate) fn is_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 

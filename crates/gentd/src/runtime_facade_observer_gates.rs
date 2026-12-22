@@ -20,14 +20,6 @@ pub(super) fn fork_authority(enabled: bool) -> gent_runtime::AgentChatForkAuthor
     }
 }
 
-pub(super) fn checkpoint_authority(enabled: bool) -> gent_runtime::AgentChatCheckpointAuthority {
-    if enabled {
-        gent_runtime::AgentChatCheckpointAuthority::Approved
-    } else {
-        gent_runtime::AgentChatCheckpointAuthority::Observer
-    }
-}
-
 pub(super) fn side_question_authority(
     enabled: bool,
 ) -> gent_runtime::AgentChatSideQuestionAuthority {

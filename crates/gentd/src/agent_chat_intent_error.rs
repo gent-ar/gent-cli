@@ -3,7 +3,7 @@ use gent_protocol::sandbox_unavailable::{
     SANDBOX_UNAVAILABLE, SandboxRejectionFrame, SandboxUnavailable,
 };
 use gent_protocol::workspace_unavailable::{
-    WORKSPACE_UNAVAILABLE, WorkspaceRejectionFrame, WorkspaceUnavailable,
+    WORKSPACE_UNAVAILABLE, WORKTREE_UNAVAILABLE, WorkspaceRejectionFrame, WorkspaceUnavailable,
 };
 use gent_runtime::RuntimeError;
 use gent_types::AgentChatRejection;
@@ -31,6 +31,17 @@ impl AgentChatIntentError {
             code,
             message: message.into(),
             details: None,
+        }
+    }
+
+    pub(crate) fn worktree_unavailable(worktree: WorkspaceUnavailable) -> Self {
+        Self {
+            code: WORKTREE_UNAVAILABLE,
+            message: format!(
+                "the worktree {} of this conversation no longer exists",
+                worktree.path
+            ),
+            details: Some(RejectionDetails::Workspace(worktree)),
         }
     }
 

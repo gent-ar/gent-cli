@@ -1,7 +1,8 @@
-//! Workspace-bound creation and resolution for durable agent-chat conversations.
-
 use gent_ports::{AgentChatWorkspaceLedger, LedgerError};
-use gent_types::{AgentChatConversationCreate, AgentChatConversationCreated, WorkspaceRecord};
+use gent_types::{
+    AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
+    WorkspaceRecord,
+};
 use rusqlite::params;
 
 use super::SqliteLedger;
@@ -14,7 +15,24 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, Some(workspace))
+        create_conversation(self, create, Some(workspace), None)
+    }
+
+    fn create_agent_chat_conversation_in_worktree(
+        &self,
+        create: &AgentChatConversationCreate,
+        workspace: &WorkspaceRecord,
+        worktree: &AgentChatConversationWorktree,
+    ) -> Result<AgentChatConversationCreated, LedgerError> {
+        if worktree.path.trim().is_empty()
+            || worktree.branch.trim().is_empty()
+            || worktree.path.contains('\0')
+        {
+            return Err(LedgerError::Invariant(
+                "agent chat worktree binding is invalid".into(),
+            ));
+        }
+        create_conversation(self, create, Some(workspace), Some(worktree))
     }
 
     fn agent_chat_workspace_for_run(
@@ -25,7 +43,7 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         let connection = self.lock()?;
         connection
             .query_row(
-                "SELECT w.workspace_id, w.canonical_path FROM agent_chat_conversations c JOIN runs r ON r.conversation_id = c.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id WHERE c.conversation_id = ?1 AND r.run_id = ?2",
+                "SELECT w.workspace_id, COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_conversations c JOIN runs r ON r.conversation_id = c.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE c.conversation_id = ?1 AND r.run_id = ?2",
                 params![conversation_id, run_id],
                 |row| {
                     Ok(WorkspaceRecord {

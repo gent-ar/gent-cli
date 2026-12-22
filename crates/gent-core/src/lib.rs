@@ -7,7 +7,6 @@ mod agent_chat_compaction_tests;
 mod attachment_transfer;
 mod conversation_activity;
 mod decision_settlement;
-mod git_operation;
 mod goal;
 mod goal_pursuit;
 #[cfg(test)]
@@ -45,7 +44,6 @@ pub use decision_settlement::{
     DecisionCommandOutcome, DecisionCommandUpdate, DecisionEvidence, DecisionEvidenceUpdate,
     DecisionSettlementState, apply_decision_evidence, submit_decision,
 };
-pub use git_operation::permits_git_operation_transition;
 pub use goal::{
     GoalDraft, GoalRejection, GoalUserCommand, apply_user_command, create_goal, replaced_goal,
     reported_goal, stopped_goal,

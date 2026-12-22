@@ -66,7 +66,7 @@ impl SqliteLedger {
     ) -> Result<Option<String>, LedgerError> {
         self.lock()?
             .query_row(
-                "SELECT w.canonical_path FROM agent_chat_conversations c JOIN workspaces w ON w.workspace_id = c.workspace_id WHERE c.conversation_id = ?1",
+                "SELECT COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_conversations c JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE c.conversation_id = ?1",
                 [conversation_id],
                 |row| row.get(0),
             )
@@ -106,7 +106,7 @@ impl SqliteLedger {
             )
             .map_err(storage_error)?;
         let mut statement = connection
-            .prepare_cached("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), w.canonical_path, json_extract(b.payload, '$.tree') FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN events b ON b.event_id = 'agent-chat-workspace-baseline:' || p.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 AND p.cursor <= ?2 ORDER BY p.cursor LIMIT ?3")
+            .prepare_cached("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), COALESCE(x.execution_path, w.canonical_path), json_extract(b.payload, '$.tree') FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id LEFT JOIN events b ON b.event_id = 'agent-chat-workspace-baseline:' || p.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 AND p.cursor <= ?2 ORDER BY p.cursor LIMIT ?3")
             .map_err(storage_error)?;
         let turns = statement
             .query_map(

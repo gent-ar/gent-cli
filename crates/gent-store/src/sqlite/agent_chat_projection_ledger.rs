@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use gent_ports::{AgentChatProjectionLedger, LedgerError};
 use gent_types::{
     AgentChatConversationId, AgentChatProjectionEvent, AgentChatProjectionPage,
@@ -8,12 +6,14 @@ use gent_types::{
 use rusqlite::{Connection, Row, params};
 
 use super::{SqliteLedger, queries::storage_error};
+use tail::latest;
+
+#[path = "projection_tail.rs"]
+mod tail;
 
 const MAX_PAGE_LIMIT: u16 = 100;
-const LATEST_CHUNK_ROWS: usize = 256;
 pub(super) const COLUMNS: &str =
     "SELECT cursor, source_event_id, kind, payload FROM agent_chat_projection_events";
-pub(super) const LATEST_CHUNK: &str = "SELECT cursor, source_event_id, kind, payload FROM agent_chat_projection_events WHERE conversation_id = ?1 AND (kind = ?2 OR (?2 = 'activity' AND kind = 'lifecycle' AND json_extract(payload, '$.lifecycle.event.type') = 'toolOutputDelta')) AND cursor < ?3 ORDER BY cursor DESC LIMIT ?4";
 
 pub(super) fn append_summary(
     connection: &Connection,
@@ -173,84 +173,6 @@ impl AgentChatProjectionLedger for SqliteLedger {
             activity_truncated,
         })
     }
-}
-
-fn latest(
-    connection: &Connection,
-    conversation_id: &AgentChatConversationId,
-    kind: &str,
-    through_cursor: u64,
-    limit: u16,
-) -> Result<(Vec<AgentChatProjectionEvent>, bool), LedgerError> {
-    let mut statement = connection
-        .prepare_cached(LATEST_CHUNK)
-        .map_err(storage_error)?;
-    let mut settled = HashSet::new();
-    let mut window = Vec::new();
-    let mut bytes = 0_usize;
-    let mut before = through_cursor.saturating_add(1);
-    loop {
-        let mut chunk = statement
-            .query_map(
-                params![conversation_id.0, kind, before, LATEST_CHUNK_ROWS],
-                event,
-            )
-            .map_err(storage_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)?;
-        let Some(oldest) = chunk.last().map(|event| event.cursor) else {
-            return attached(connection, window, false);
-        };
-        before = oldest;
-        let exhausted = chunk.len() < LATEST_CHUNK_ROWS;
-        super::historical_tool_output::project(connection, &mut chunk)?;
-        for event in chunk {
-            if event.kind != kind || (kind == "transcript" && superseded(&event, &mut settled)) {
-                continue;
-            }
-            bytes = bytes.saturating_add(super::page_budget::projection_bytes(&event));
-            if window.len() == usize::from(limit)
-                || (!window.is_empty() && bytes > gent_types::MAX_PAGE_BYTES)
-            {
-                return attached(connection, window, true);
-            }
-            window.push(event);
-        }
-        if exhausted {
-            return attached(connection, window, false);
-        }
-    }
-}
-
-fn attached(
-    connection: &Connection,
-    mut window: Vec<AgentChatProjectionEvent>,
-    truncated: bool,
-) -> Result<(Vec<AgentChatProjectionEvent>, bool), LedgerError> {
-    window.reverse();
-    super::transcript_attachments::attach_to_projection(connection, &mut window)?;
-    Ok((window, truncated))
-}
-
-fn superseded(event: &AgentChatProjectionEvent, settled: &mut HashSet<(String, String)>) -> bool {
-    let text = |field: &str| {
-        event
-            .payload
-            .get(field)
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let identity = (text("turnId"), text("kind"));
-    let partial = event
-        .payload
-        .get("isPartial")
-        .is_some_and(|value| value.as_bool() == Some(true) || value.as_i64() == Some(1));
-    if partial {
-        return settled.contains(&identity);
-    }
-    settled.insert(identity);
-    false
 }
 
 fn validate_limit(limit: u16) -> Result<(), LedgerError> {

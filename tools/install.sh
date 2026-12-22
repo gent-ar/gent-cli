@@ -147,7 +147,7 @@ required_capabilities = {
     'agent-chat-conversations-v1', 'agent-chat-intents-v1', 'agent-chat-transcript-import-v1',
     'agent-chat-projection-v1', 'agent-chat-transcript-v1',
     'agent-chat-turn-follow-v1', 'agent-chat-permissions-v1', 'attachments-v1', 'local-models-v1',
-    'workspace-git-v1', 'agent-chat-conversation-config-v1', 'agent-chat-checkpoint-v1',
+    'workspace-git-v2', 'agent-chat-conversation-config-v1', 'agent-chat-checkpoint-v2',
     'agent-chat-side-question-v1', 'provider-auth-v1', 'provider-readiness-v2',
     'permission-policy-v2', 'prompt-provider-provision-v1',
 }

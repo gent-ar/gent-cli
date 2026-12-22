@@ -39,6 +39,7 @@ pub(super) async fn initial_metadata(
     let mut metadata = BTreeMap::new();
     while let Some(result) = tasks.join_next().await {
         if let Ok(Some((summary, running))) = result {
+            let execution_path = summary.execution_path().map(str::to_owned);
             metadata.insert(
                 summary.conversation_id.clone(),
                 terminal::ConversationMetadata {
@@ -46,6 +47,7 @@ pub(super) async fn initial_metadata(
                     preview: summary.recap.clone(),
                     recap: summary.recap,
                     workspace_id: summary.workspace_id,
+                    execution_path,
                     workspace_path: summary.workspace_path,
                     mcp_server_count: summary.mcp_server_count,
                     mcp_server_names: summary.mcp_server_names,

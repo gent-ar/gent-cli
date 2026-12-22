@@ -28,8 +28,9 @@ pub(super) const CONVERSATION_RUNS: &str =
     "SELECT run_id FROM runs WHERE conversation_id = ?1 AND ?2 > 0";
 pub(super) const TURN_CURSOR_PAGE: &str = "SELECT turn_id, run_id, first_projection_cursor, first_transcript_cursor, first_activity_cursor FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND first_projection_cursor < ?2 ORDER BY first_projection_cursor DESC LIMIT ?3";
 pub(super) const WINDOW_BUDGET: &str = "SELECT cursor, length(CAST(payload AS BLOB)) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND cursor < ?2 ORDER BY cursor DESC LIMIT ?3";
-pub(super) const TURN_FACT_COUNT: &str = "SELECT count(*) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3";
-pub(super) const TURN_FACTS: &str = "WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3 ORDER BY cursor";
+pub(super) const TURN_FACT_COUNT: &str = "SELECT count(*) FROM (SELECT 1 FROM agent_chat_projection_events WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3 LIMIT ?4)";
+pub(super) const TURN_FACTS: &str = "WHERE conversation_id = ?1 AND json_extract(payload, '$.turnId') = ?2 AND cursor < ?3 ORDER BY cursor LIMIT ?4";
+const OVER_CARRY: usize = MAX_PROJECTION_WINDOW_CARRY + 1;
 pub(super) const LATEST_ACTIVITY: &str = "WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = ?2 AND cursor < ?3 ORDER BY cursor DESC LIMIT ?4";
 pub(super) const LATEST_SUMMARY: &str =
     "WHERE conversation_id = ?1 AND kind = 'summary' AND cursor < ?2 ORDER BY cursor DESC LIMIT 1";
@@ -114,8 +115,11 @@ impl SqliteLedger {
             events.extend(read(
                 &connection,
                 &format!("{COLUMNS} {TURN_FACTS}"),
-                params![conversation_id, turn, from_cursor],
+                params![conversation_id, turn, from_cursor, OVER_CARRY],
             )?);
+            if events.len() > MAX_PROJECTION_WINDOW_CARRY {
+                return Err(oversized());
+            }
         }
         for (activity, limit) in LATEST_TYPES {
             events.extend(read(
@@ -137,9 +141,7 @@ impl SqliteLedger {
         events.sort_by_key(|event| event.cursor);
         events.dedup_by_key(|event| event.cursor);
         if events.len() > MAX_PROJECTION_WINDOW_CARRY {
-            return Err(LedgerError::Invariant(
-                "the projection window carries more facts than one read may return".into(),
-            ));
+            return Err(oversized());
         }
         super::historical_tool_output::project(&connection, &mut events)?;
         super::transcript_attachments::attach_to_projection(&connection, &mut events)?;
@@ -148,6 +150,12 @@ impl SqliteLedger {
             events,
         })
     }
+}
+
+fn oversized() -> LedgerError {
+    LedgerError::Invariant(
+        "the projection window carries more facts than one read may return".into(),
+    )
 }
 
 fn carried_turns(
@@ -199,9 +207,10 @@ fn carry_fits(
         + 1;
     for turn in carried_turns(connection, conversation_id, from_cursor)? {
         carried += statement
-            .query_row(params![conversation_id, turn, from_cursor], |row| {
-                row.get::<_, usize>(0)
-            })
+            .query_row(
+                params![conversation_id, turn, from_cursor, OVER_CARRY],
+                |row| row.get::<_, usize>(0),
+            )
             .map_err(storage_error)?;
         if carried > MAX_PROJECTION_WINDOW_CARRY {
             return Ok(false);
@@ -280,3 +289,7 @@ mod tests;
 #[cfg(test)]
 #[path = "projection_window_budget_tests.rs"]
 mod budget_tests;
+
+#[cfg(test)]
+#[path = "projection_window_carry_cost_tests.rs"]
+mod carry_cost_tests;

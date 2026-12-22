@@ -1,12 +1,10 @@
-//! Negotiated local IPC for read-only workspace git status and worktrees.
-
-use gent_types::WorkspaceGitReport;
+use gent_types::{
+    WorkspaceGitErrorCode, WorkspaceGitOperation, WorkspaceGitResult, WorkspaceGitStatus,
+};
 use serde::{Deserialize, Serialize};
 
-/// Negotiated capability for local workspace git status and sub-repository discovery.
-pub const WORKSPACE_GIT_CAPABILITY: &str = "workspace-git-v1";
+pub const WORKSPACE_GIT_CAPABILITY: &str = "workspace-git-v2";
 
-/// One finite workspace-git exchange. No mutation of the repository is part of this protocol.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "type",
@@ -16,28 +14,45 @@ pub const WORKSPACE_GIT_CAPABILITY: &str = "workspace-git-v1";
     deny_unknown_fields
 )]
 pub enum WorkspaceGitFrame {
-    StatusRequest {
+    GitRequest {
         request_id: String,
-        workspace_id: String,
+        directory: String,
+        operation: WorkspaceGitOperation,
     },
-    Status {
+    GitReply {
         request_id: String,
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        report: Option<WorkspaceGitReport>,
+        directory: String,
+        result: WorkspaceGitResult,
     },
-    SubReposRequest {
+    GitFailed {
         request_id: String,
-        workspace_id: String,
+        directory: String,
+        code: WorkspaceGitErrorCode,
+        message: String,
+        status: Option<WorkspaceGitStatus>,
     },
-    SubRepos {
+    GitFollow {
         request_id: String,
-        workspace_id: String,
-        canonical_paths: Vec<String>,
+        directory: String,
+    },
+    GitStatusChanged {
+        request_id: String,
+        directory: String,
+        status: Option<WorkspaceGitStatus>,
+    },
+    GitStatusFailed {
+        request_id: String,
+        directory: String,
+        code: WorkspaceGitErrorCode,
+        message: String,
     },
     ResolveRequest {
         request_id: String,
         workspace_path: String,
+    },
+    ResolveIdRequest {
+        request_id: String,
+        workspace_id: String,
     },
     Resolved {
         request_id: String,
@@ -49,31 +64,68 @@ pub enum WorkspaceGitFrame {
 #[cfg(test)]
 mod tests {
     use super::{WORKSPACE_GIT_CAPABILITY, WorkspaceGitFrame};
+    use gent_types::{WorkspaceGitErrorCode, WorkspaceGitOperation, WorkspaceGitResult};
     use serde_json::json;
 
     #[test]
-    fn status_response_omits_the_report_when_not_a_git_repository() {
-        let frame = WorkspaceGitFrame::Status {
-            request_id: "request-1".into(),
-            workspace_id: "workspace-1".into(),
-            report: None,
+    fn requests_and_replies_use_the_documented_shapes() {
+        let request: WorkspaceGitFrame = serde_json::from_value(json!({
+            "type": "gitRequest",
+            "body": {
+                "requestId": "r1",
+                "directory": "/work/repo",
+                "operation": {"kind": "stage", "paths": ["a b.txt"]}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            request,
+            WorkspaceGitFrame::GitRequest {
+                request_id: "r1".into(),
+                directory: "/work/repo".into(),
+                operation: WorkspaceGitOperation::Stage {
+                    paths: vec!["a b.txt".into()]
+                },
+            }
+        );
+        let reply = WorkspaceGitFrame::GitReply {
+            request_id: "r1".into(),
+            directory: "/work/repo".into(),
+            result: WorkspaceGitResult::Status { status: None },
         };
         assert_eq!(
-            serde_json::to_value(&frame).unwrap(),
-            json!({
-                "type": "status",
-                "body": { "requestId": "request-1", "workspaceId": "workspace-1" }
-            })
+            serde_json::to_value(&reply).unwrap(),
+            json!({"type": "gitReply", "body": {
+                "requestId": "r1",
+                "directory": "/work/repo",
+                "result": {"kind": "status", "status": null}
+            }})
         );
-        assert_eq!(WORKSPACE_GIT_CAPABILITY, "workspace-git-v1");
+        let failed = WorkspaceGitFrame::GitFailed {
+            request_id: "r2".into(),
+            directory: "/work/repo".into(),
+            code: WorkspaceGitErrorCode::BranchNotMerged,
+            message: "error: the branch 'x' is not fully merged.".into(),
+            status: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&failed).unwrap()["body"]["code"],
+            json!("branchNotMerged")
+        );
+        assert_eq!(WORKSPACE_GIT_CAPABILITY, "workspace-git-v2");
     }
 
     #[test]
-    fn frame_rejects_unknown_fields() {
-        let frame = json!({
-            "type": "statusRequest",
-            "body": { "requestId": "request-1", "workspaceId": "workspace-1", "extra": true }
-        });
-        assert!(serde_json::from_value::<WorkspaceGitFrame>(frame).is_err());
+    fn unknown_fields_and_unknown_operations_are_rejected() {
+        for operation in [
+            json!({"kind": "stage", "paths": [], "extra": true}),
+            json!({"kind": "rebaseInteractive"}),
+        ] {
+            let frame = json!({
+                "type": "gitRequest",
+                "body": {"requestId": "r", "directory": "/d", "operation": operation}
+            });
+            assert!(serde_json::from_value::<WorkspaceGitFrame>(frame).is_err());
+        }
     }
 }

@@ -1,16 +1,19 @@
 use std::path::{Path, PathBuf};
 
-use gent_ports::GitExecutorError;
+use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
-use crate::executor::git_text;
+use crate::{repository::native, runner::git};
 
 const MAX_DEPTH: usize = 3;
 const MAX_DIRECTORIES: usize = 10_000;
 
-pub fn workspace_repositories(workspace: &Path) -> Result<Vec<String>, GitExecutorError> {
-    let workspace = workspace
-        .canonicalize()
-        .map_err(|_| GitExecutorError::InvalidWorktree)?;
+pub fn workspace_repositories(workspace: &Path) -> Result<Vec<String>, WorkspaceGitFailure> {
+    let workspace = workspace.canonicalize().map_err(|_| {
+        WorkspaceGitFailure::new(
+            WorkspaceGitErrorCode::InvalidPath,
+            format!("{} is not an accessible directory", workspace.display()),
+        )
+    })?;
     let own = repository(&workspace).map(|found| found.common_dir);
     let mut nested = Vec::new();
     let mut pending = vec![(workspace.clone(), 0)];
@@ -42,12 +45,10 @@ struct Repository {
 }
 
 fn repository(directory: &Path) -> Option<Repository> {
-    let output = git_text(
-        directory,
-        &["rev-parse", "--show-toplevel", "--git-common-dir"],
-    )
-    .ok()?;
-    let mut lines = output.lines();
+    let output = git(["rev-parse", "--show-toplevel", "--git-common-dir"])
+        .succeed(directory)
+        .ok()?;
+    let mut lines = output.text().ok()?.lines();
     let top_level = Path::new(lines.next()?).canonicalize().ok()?;
     let common_dir = directory.join(lines.next()?).canonicalize().ok()?;
     Some(Repository {
@@ -85,7 +86,7 @@ fn presented(
         .then(|| workspace.to_path_buf())
         .into_iter()
         .chain(nested)
-        .map(|path| path.display().to_string())
+        .map(|path| native(&path).display().to_string())
         .collect()
 }
 

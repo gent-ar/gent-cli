@@ -23,8 +23,6 @@ mod credential_store;
 mod dependency_action_executor;
 mod exports;
 mod forge_connector_ledger;
-mod git_executor;
-mod git_operation_ledger;
 mod goal_ledger;
 mod host_mcp_journal;
 mod ingress;
@@ -80,10 +78,6 @@ pub use dependency_action_executor::{
 };
 pub use exports::*;
 pub use forge_connector_ledger::ForgeConnectorLedger;
-pub use git_executor::{
-    GitExecutor, GitExecutorError, GitReport, GitStatusOperation, GitStatusSummary,
-};
-pub use git_operation_ledger::{GitOperationLedger, GitOperationUpdate};
 pub use goal_ledger::*;
 pub use ingress::{HostIngress, IngressMode};
 pub use ledger::{

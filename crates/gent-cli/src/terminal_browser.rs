@@ -166,7 +166,7 @@ fn workspace_git_port<'a>(
 ) -> Box<dyn FnMut(Option<String>) -> Option<terminal::WorkspaceGitResult> + 'a> {
     let mut pending: Option<std::sync::mpsc::Receiver<terminal::WorkspaceGitResult>> = None;
     Box::new(move |request| {
-        if let Some(workspace_id) = request {
+        if let Some(directory) = request {
             if pending.is_none() {
                 let (sender, receiver) = std::sync::mpsc::channel();
                 let runtime = runtime.clone();
@@ -176,10 +176,10 @@ fn workspace_git_port<'a>(
                         .block_on(crate::workspace_git_cli::status(
                             data_dir,
                             no_autostart,
-                            workspace_id.clone(),
+                            directory.clone(),
                         ))
                         .map_err(|error| error.to_string());
-                    let _ = sender.send((workspace_id, result));
+                    let _ = sender.send((directory, result));
                 });
                 pending = Some(receiver);
             }

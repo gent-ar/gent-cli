@@ -88,6 +88,19 @@ fn summary(
             gent_types::Containment::Unsandboxed
         },
         live_turn: super::projection_liveness::live_turn(&connection, conversation_id)?,
+        worktree: connection
+            .query_row(
+                "SELECT execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?1",
+                [conversation_id],
+                |row| {
+                    Ok(gent_types::AgentChatConversationWorktree {
+                        path: row.get(0)?,
+                        branch: row.get(1)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(storage_error)?,
     })
 }
 

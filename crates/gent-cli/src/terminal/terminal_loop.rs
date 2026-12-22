@@ -34,7 +34,7 @@ pub(crate) struct TerminalPorts<'a> {
 
 pub(crate) type WorkspaceGitResult = (
     String,
-    Result<Option<gent_types::WorkspaceGitReport>, String>,
+    Result<Option<gent_types::WorkspaceGitStatus>, String>,
 );
 
 pub(crate) type ConversationList = (

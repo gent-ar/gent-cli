@@ -117,19 +117,10 @@ where
         workspace_baseline,
     } = context;
     match frame {
-        AgentChatIntentFrame::CreateConversation {
-            request_id,
-            receipt_id,
-            workspace_path,
-            selection,
-        } => create(
-            conversations,
-            host_epoch,
-            request_id,
-            receipt_id,
-            &workspace_path,
-            selection.ok_or("agent-chat conversation creation requires a model selection")?,
-        ),
+        frame @ (AgentChatIntentFrame::CreateConversation { .. }
+        | AgentChatIntentFrame::CreateWorktreeConversation { .. }) => {
+            create(conversations, host_epoch, frame)
+        }
         AgentChatIntentFrame::SendPrompt {
             request_id,
             receipt_id,

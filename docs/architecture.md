@@ -27,7 +27,9 @@ confirmation persists Bypass without a launch flag; Autonomous/Bypass fail close
 A policy revision may also carry command grants (`allowedCommands`: a tool name, literal leading
 words and whether further arguments are allowed), appended by an `approveCommandPattern` decision
 under `agent-chat-permission-command-grants-v1`; a compound or expanding shell command never
-matches a grant. The ledger schema is `gent-fresh-schema-v37`; opening a v36 ledger only adds
+matches a grant. The ledger schema is `gent-fresh-schema-v38`; opening a v37 ledger adds the
+superseded-partial trigger and a `stream_fragment_purge` row that gentd works off in the background,
+and opening a v36 ledger also adds
 `turns.host_epoch` and `host_state.epoch_floor` without rewriting history, and opening an older ledger adds the
 missing pieces (`policies.allowed_commands`, `agent_chat_side_questions.failure_code` with
 `providerFailed` for earlier failures, `agent_chat_transcript_events.recorded_at_unix_ms`,
@@ -65,6 +67,17 @@ conversation/session runtime. In the future authority profile, only `gentd`
 composes them; callers, including a later Flutter integration, invoke `gent`
 or the local protocol rather than launching Claude, Codex, Claurst, or MCP
 processes directly.
+
+Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). When a prompt is
+admitted to an idle conversation, and again when each turn settles, gentd snapshots the whole
+working tree through a scratch Git index into a commit kept under
+`refs/gent/checkpoints/<checkpoint id>`, never touching the user's index, branch or worktree.
+The ledger row in `agent_chat_file_checkpoints` holds the boundary, message ordinal, commit and the
+files changed since the previous checkpoint; each conversation keeps its newest 50 and evicted
+references are deleted. Opening an older ledger adds those columns and drops the former
+client-supplied snapshot table. Restore is refused while a turn is open, resets the workspace to
+the checkpoint tree (rewriting, recreating and deleting files; nested repositories excluded) and
+reports `fileRestore: unavailable` for a workspace outside Git.
 
 Device pairing and application-specific UI automations are explicitly
 Flutter-app-owned. They are outside this workspace: they are not `gentd` APIs

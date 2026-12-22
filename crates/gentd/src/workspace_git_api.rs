@@ -1,17 +1,20 @@
-//! Daemon-only workspace resolution for read-only git status and sub-repository discovery.
+use std::path::Path;
 
-#[path = "single_flight.rs"]
-mod single_flight;
-
-use gent_git::executor::SystemGitExecutor;
-use gent_ports::{GitExecutor, GitExecutorError, Ledger, WorkspaceLedger};
+use gent_git::Repository;
 use gent_protocol::WorkspaceGitFrame;
-use gent_runtime::Coordinator;
-use gent_types::WorkspaceGitReport;
-use single_flight::SingleFlight;
-use std::{path::Path, sync::LazyLock};
+use gent_types::{
+    AgentChatConversationWorktree, WorkspaceGitFailure, WorkspaceGitOperation, WorkspaceGitResult,
+    WorkspaceGitStatus,
+};
 
-use crate::{agent_chat_intent_error::AgentChatIntentError, workspace_identity::require_directory};
+use gent_ports::{Ledger, WorkspaceLedger};
+use gent_runtime::Coordinator;
+
+use crate::{
+    agent_chat_intent_error::AgentChatIntentError,
+    workspace_git_gate,
+    workspace_identity::{CanonicalWorkspace, require_directory},
+};
 
 pub(crate) fn rejected(error: impl std::fmt::Display) -> AgentChatIntentError {
     AgentChatIntentError::coded("workspaceGitRejected", &error.to_string())
@@ -24,108 +27,142 @@ pub(crate) fn exchange<L>(
 where
     L: Ledger + WorkspaceLedger,
 {
-    match frame {
-        WorkspaceGitFrame::StatusRequest {
+    let (request_id, directory, operation) = match frame {
+        WorkspaceGitFrame::GitRequest {
             request_id,
-            workspace_id,
-        } => {
-            let workspace = resolve(coordinator, &workspace_id)?;
-            let report = status(&workspace).map_err(rejected)?;
-            Ok(WorkspaceGitFrame::Status {
-                request_id,
-                workspace_id,
-                report,
-            })
-        }
-        WorkspaceGitFrame::SubReposRequest {
-            request_id,
-            workspace_id,
-        } => {
-            let workspace = resolve(coordinator, &workspace_id)?;
-            let canonical_paths =
-                gent_git::workspace_repositories(Path::new(&workspace)).map_err(rejected)?;
-            Ok(WorkspaceGitFrame::SubRepos {
-                request_id,
-                workspace_id,
-                canonical_paths,
-            })
-        }
+            directory,
+            operation,
+        } => (request_id, directory, operation),
         WorkspaceGitFrame::ResolveRequest {
             request_id,
             workspace_path,
+        } => return resolve(coordinator, request_id, &workspace_path),
+        WorkspaceGitFrame::ResolveIdRequest {
+            request_id,
+            workspace_id,
         } => {
-            require_directory(&workspace_path)?;
-            let workspace = crate::workspace_identity::CanonicalWorkspace::from_path(Path::new(
-                &workspace_path,
-            ))
-            .map_err(|error| rejected(format!("workspace path is unavailable: {error:?}")))?;
-            let record = workspace.record().clone();
-            if coordinator
-                .workspace(&record.workspace_id)
+            let record = coordinator
+                .workspace(&workspace_id)
                 .map_err(rejected)?
-                .is_none()
-            {
-                coordinator.create_workspace(&record).map_err(rejected)?;
-            }
-            Ok(WorkspaceGitFrame::Resolved {
+                .ok_or_else(|| {
+                    AgentChatIntentError::coded("workspaceNotFound", "workspace was not found")
+                })?;
+            return Ok(WorkspaceGitFrame::Resolved {
                 request_id,
                 workspace_id: record.workspace_id,
                 canonical_path: record.canonical_path,
-            })
+            });
         }
-        WorkspaceGitFrame::Status { .. }
-        | WorkspaceGitFrame::SubRepos { .. }
-        | WorkspaceGitFrame::Resolved { .. } => {
-            Err(rejected("workspace git response frames are server-only"))
+        _ => {
+            return Err(rejected(
+                "only gitRequest, resolveRequest and resolveIdRequest frames are answered",
+            ));
+        }
+    };
+    Ok(match answer(Path::new(&directory), &operation) {
+        Answer::Reply(result) => WorkspaceGitFrame::GitReply {
+            request_id,
+            directory,
+            result,
+        },
+        Answer::Failed(failure, status) => WorkspaceGitFrame::GitFailed {
+            request_id,
+            directory,
+            code: failure.code,
+            message: failure.message,
+            status,
+        },
+    })
+}
+
+enum Answer {
+    Reply(WorkspaceGitResult),
+    Failed(WorkspaceGitFailure, Option<WorkspaceGitStatus>),
+}
+
+impl From<Result<WorkspaceGitResult, WorkspaceGitFailure>> for Answer {
+    fn from(read: Result<WorkspaceGitResult, WorkspaceGitFailure>) -> Self {
+        match read {
+            Ok(result) => Self::Reply(result),
+            Err(failure) => Self::Failed(failure, None),
         }
     }
 }
 
-fn resolve<L: Ledger + WorkspaceLedger>(
-    coordinator: &Coordinator<L>,
-    workspace_id: &str,
-) -> Result<String, AgentChatIntentError> {
-    let path = coordinator
-        .workspace(workspace_id)
-        .map_err(rejected)?
-        .map(|workspace| workspace.canonical_path)
-        .ok_or_else(|| {
-            AgentChatIntentError::coded(
-                "workspaceNotFound",
-                &format!("workspace {workspace_id} was not found"),
-            )
-        })?;
-    require_directory(&path)?;
-    Ok(path)
-}
-
-fn status(workspace_canonical_path: &str) -> Result<Option<WorkspaceGitReport>, String> {
-    static STATUS: LazyLock<SingleFlight<Result<Option<WorkspaceGitReport>, String>>> =
-        LazyLock::new(SingleFlight::new);
-    STATUS.run(workspace_canonical_path, || {
-        uncoalesced_status(workspace_canonical_path)
+fn answer(directory: &Path, operation: &WorkspaceGitOperation) -> Answer {
+    if matches!(operation, WorkspaceGitOperation::Status) {
+        return workspace_git_gate::status_of(directory)
+            .map(|status| WorkspaceGitResult::Status { status })
+            .into();
+    }
+    if !operation.is_mutation() {
+        return gent_git::execute(directory, operation).into();
+    }
+    let repository = match Repository::require(directory) {
+        Ok(repository) => repository,
+        Err(failure) => return Answer::Failed(failure, None),
+    };
+    let gate = workspace_git_gate::gate(repository.root());
+    if operation.is_network()
+        && let Err(failure) = gate.transfer(|| gent_git::transfer(directory, operation))
+    {
+        return Answer::Failed(failure, gent_git::status(&repository).ok());
+    }
+    gate.mutate(|| match gent_git::execute_local(directory, operation) {
+        Ok(result) => Answer::Reply(result),
+        Err(failure) => Answer::Failed(failure, gent_git::status(&repository).ok()),
     })
 }
 
-fn uncoalesced_status(
-    workspace_canonical_path: &str,
-) -> Result<Option<WorkspaceGitReport>, String> {
-    let root = match SystemGitExecutor.repository_root(workspace_canonical_path) {
-        Ok(root) => root,
-        Err(GitExecutorError::NotRepository) => return Ok(None),
-        Err(error) => return Err(error.to_string()),
-    };
-    let report = SystemGitExecutor
-        .report(&root)
-        .map_err(|error| error.to_string())?;
-    Ok(Some(WorkspaceGitReport {
-        repository_root: root,
-        branch: report.branch,
-        files: report.files,
-        worktrees: report.worktrees,
-        recent_commits: report.recent_commits,
-        branches: report.branches,
-        stashes: report.stashes,
-        remote_status: report.remote_status,
-    }))
+pub(crate) fn conversation_worktree(
+    workspace: &Path,
+    branch: &str,
+) -> Result<AgentChatConversationWorktree, WorkspaceGitFailure> {
+    let repository = Repository::require(workspace)?;
+    let added = workspace_git_gate::gate(repository.root())
+        .mutate(|| gent_git::add_worktree(&repository, branch, None))?;
+    if !Path::new(&added.path).is_dir() {
+        return Err(WorkspaceGitFailure::new(
+            gent_types::WorkspaceGitErrorCode::GitFailed,
+            format!("the worktree {} does not exist on disk", added.path),
+        ));
+    }
+    Ok(AgentChatConversationWorktree {
+        path: added.path,
+        branch: branch.to_owned(),
+    })
 }
+
+fn resolve<L>(
+    coordinator: &Coordinator<L>,
+    request_id: String,
+    workspace_path: &str,
+) -> Result<WorkspaceGitFrame, AgentChatIntentError>
+where
+    L: Ledger + WorkspaceLedger,
+{
+    require_directory(workspace_path)?;
+    let workspace = CanonicalWorkspace::from_path(Path::new(workspace_path))
+        .map_err(|error| rejected(format!("workspace path is unavailable: {error:?}")))?;
+    let record = workspace.record().clone();
+    if coordinator
+        .workspace(&record.workspace_id)
+        .map_err(rejected)?
+        .is_none()
+    {
+        coordinator.create_workspace(&record).map_err(rejected)?;
+    }
+    Ok(WorkspaceGitFrame::Resolved {
+        request_id,
+        workspace_id: record.workspace_id,
+        canonical_path: record.canonical_path,
+    })
+}
+
+#[cfg(test)]
+#[path = "workspace_git_api_tests.rs"]
+pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "worktree_conversation_transport_tests.rs"]
+mod worktree_conversation_tests;

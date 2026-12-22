@@ -41,6 +41,10 @@ fn require_workspace(summary: &AgentChatConversationSummary) -> Result<(), Agent
     if let Some(path) = &summary.workspace_path {
         crate::workspace_identity::require_directory(path)?;
     }
+    if let Some(worktree) = &summary.worktree {
+        crate::workspace_identity::require_directory(&worktree.path)
+            .map_err(AgentChatIntentError::worktree_unavailable)?;
+    }
     Ok(())
 }
 

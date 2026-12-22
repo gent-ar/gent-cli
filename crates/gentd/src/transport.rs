@@ -40,13 +40,21 @@ pub async fn serve<R: RuntimeApi>(
 ) -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let (stream, _) = listener.accept().await?;
-        let runtime = runtime.clone();
-        tokio::spawn(async move {
-            if let Err(error) = serve_connection(stream, runtime).await {
-                eprintln!("gentd connection closed: {error}");
-            }
-        });
+        spawn_connection(stream, runtime.clone());
     }
+}
+
+pub(crate) fn spawn_connection<S, R>(stream: S, runtime: R)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    R: RuntimeApi,
+{
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = handle.block_on(serve_connection(stream, runtime)) {
+            eprintln!("gentd connection closed: {error}");
+        }
+    });
 }
 
 /// Serves one connection until it completes or the daemon closes local IPC admissions.
@@ -145,6 +153,19 @@ where
                     run_id,
                     turn_id,
                     after_cursor,
+                )
+                .await;
+            }
+        }
+        if extensions.supports(gent_protocol::WORKSPACE_GIT_CAPABILITY) {
+            if let Ok(gent_protocol::WorkspaceGitFrame::GitFollow {
+                request_id,
+                directory,
+            }) = serde_json::from_value(raw.clone())
+            {
+                drop(operation);
+                return crate::workspace_git_transport::follow::serve(
+                    stream, request_id, directory,
                 )
                 .await;
             }

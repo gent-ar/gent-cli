@@ -16,9 +16,9 @@ use gent_runtime::{
 };
 use gent_store::{FileAttachmentBlobs, SqliteLedger};
 use observer_gates::{
-    activity_authority, automation_authority, chat_authority, checkpoint_authority, fork_authority,
-    goal_authority, maintenance_authority, orchestration_authority, prompt_authority,
-    reviewed_plan_authority, session_authority, side_question_authority, switch_authority,
+    activity_authority, automation_authority, chat_authority, fork_authority, goal_authority,
+    maintenance_authority, orchestration_authority, prompt_authority, reviewed_plan_authority,
+    session_authority, side_question_authority, switch_authority,
 };
 
 type RuntimeSelectionGate = Arc<dyn AgentChatSelectionGate>;
@@ -106,8 +106,7 @@ pub(crate) struct RuntimeFacade {
     orchestration: OrchestrationService<SqliteLedger>,
     runtime_maintenance: RuntimeMaintenanceService<SqliteLedger>,
     attachments: AttachmentService<SqliteLedger, FileAttachmentBlobs>,
-    agent_chat_checkpoints:
-        gent_runtime::AgentChatCheckpointService<SqliteLedger, FileAttachmentBlobs>,
+    agent_chat_checkpoints: crate::agent_chat_checkpoint_api::AgentChatCheckpoints,
     agent_chat_side_questions: gent_runtime::AgentChatSideQuestionService<SqliteLedger>,
     agent_chat_side_question_runners:
         Option<crate::agent_chat_side_question_runners::AgentChatSideQuestionRunnerSources>,
@@ -189,10 +188,9 @@ impl RuntimeFacade {
             ledger.clone(),
             FileAttachmentBlobs::open(data_dir.join("attachments"))?,
         );
-        let agent_chat_checkpoints = gent_runtime::AgentChatCheckpointService::new(
+        let agent_chat_checkpoints = crate::agent_chat_checkpoint_api::AgentChatCheckpoints::new(
             ledger.clone(),
-            FileAttachmentBlobs::open(data_dir.join("attachments"))?,
-            checkpoint_authority(agent_chat_enabled),
+            agent_chat_enabled,
         );
         let turn_follow_source = capability_profile
             .turn_follow_enabled()

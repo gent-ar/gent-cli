@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const WORKSPACE_UNAVAILABLE: &str = "workspaceUnavailable";
+pub const WORKTREE_UNAVAILABLE: &str = "worktreeUnavailable";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

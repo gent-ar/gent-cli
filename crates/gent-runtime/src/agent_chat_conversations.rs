@@ -6,7 +6,8 @@
 use gent_ports::{AgentChatLedger, AgentChatWorkspaceLedger};
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationId,
-    AgentChatRequestId, AgentChatRunId, AgentChatSelection, HostEpoch, ReceiptId, WorkspaceRecord,
+    AgentChatConversationWorktree, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
+    HostEpoch, ReceiptId, WorkspaceRecord,
 };
 use sha2::{Digest, Sha256};
 
@@ -83,18 +84,39 @@ impl<L: AgentChatLedger + AgentChatWorkspaceLedger, G: AgentChatSelectionGate>
         &self,
         request: &AgentChatConversationRequest,
     ) -> Result<AgentChatConversationResult, RuntimeError> {
+        self.create_bound(request, None)
+    }
+
+    pub fn create_in_worktree(
+        &self,
+        request: &AgentChatConversationRequest,
+        worktree: &AgentChatConversationWorktree,
+    ) -> Result<AgentChatConversationResult, RuntimeError> {
+        self.create_bound(request, Some(worktree))
+    }
+
+    fn create_bound(
+        &self,
+        request: &AgentChatConversationRequest,
+        worktree: Option<&AgentChatConversationWorktree>,
+    ) -> Result<AgentChatConversationResult, RuntimeError> {
         if self.authority != AgentChatConversationAuthority::Approved {
             return Ok(AgentChatConversationResult::DeniedObserver);
         }
         if !self.selection_gate.allows(&request.selection) {
             return Err(RuntimeError::AgentChatSelectionDenied);
         }
-        Ok(AgentChatConversationResult::Created(
-            self.ledger.create_agent_chat_conversation_in_workspace(
-                &ledger_create(request),
+        let create = ledger_create(request);
+        Ok(AgentChatConversationResult::Created(match worktree {
+            Some(worktree) => self.ledger.create_agent_chat_conversation_in_worktree(
+                &create,
                 &request.workspace,
+                worktree,
             )?,
-        ))
+            None => self
+                .ledger
+                .create_agent_chat_conversation_in_workspace(&create, &request.workspace)?,
+        }))
     }
 }
 

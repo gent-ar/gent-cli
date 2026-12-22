@@ -1,0 +1,9 @@
+mod branching;
+mod diffs;
+mod regressions;
+mod remotes;
+mod staging;
+mod stashes;
+mod support;
+mod watching;
+mod worktrees;

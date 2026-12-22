@@ -376,7 +376,7 @@ fn slash_git_reads_the_selected_workspace_projection() {
         .with_command_catalog(Some(crate::terminal::commands::tests::catalog()))
         .with_metadata(super::state_workspace_git::tests::metadata("one"))
         .with_workspace_git(
-            "workspace",
+            "/workspace",
             Some(super::state_workspace_git::tests::report("feature/chat", 3)),
         );
     for character in "/git".chars() {

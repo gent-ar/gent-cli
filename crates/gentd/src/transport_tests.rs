@@ -141,6 +141,9 @@ impl RuntimeApi for FakeRuntime {
         &self,
         conversation_id: &str,
     ) -> Result<gent_types::ConversationStatus, String> {
+        if conversation_id == SLOW_CONVERSATION {
+            std::thread::sleep(SLOW_GIT_STATUS);
+        }
         Ok(gent_types::ConversationStatus {
             conversation_id: conversation_id.into(),
             runs: Vec::new(),
@@ -163,23 +166,25 @@ impl RuntimeApi for FakeRuntime {
         &self,
         frame: WorkspaceGitFrame,
     ) -> Result<WorkspaceGitFrame, crate::agent_chat_intent_error::AgentChatIntentError> {
-        let WorkspaceGitFrame::StatusRequest {
+        let WorkspaceGitFrame::GitRequest {
             request_id,
-            workspace_id,
+            directory,
+            ..
         } = frame
         else {
             return Err("not used".into());
         };
         std::thread::sleep(SLOW_GIT_STATUS);
-        Ok(WorkspaceGitFrame::Status {
+        Ok(WorkspaceGitFrame::GitReply {
             request_id,
-            workspace_id,
-            report: None,
+            directory,
+            result: gent_types::WorkspaceGitResult::Status { status: None },
         })
     }
 }
 
 pub(crate) const SLOW_GIT_STATUS: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const SLOW_CONVERSATION: &str = "slow-conversation";
 
 pub(crate) fn hello() -> WireFrame {
     WireFrame::Hello(Hello {
@@ -351,9 +356,10 @@ async fn a_slow_workspace_git_request_leaves_the_runtime_free_for_other_clients(
     let _ = read_frame(&mut busy).await.unwrap();
     write_json_frame(
         &mut busy,
-        &WorkspaceGitFrame::StatusRequest {
+        &WorkspaceGitFrame::GitRequest {
             request_id: "request-1".into(),
-            workspace_id: "workspace-1".into(),
+            directory: "/workspace".into(),
+            operation: gent_types::WorkspaceGitOperation::Status,
         },
     )
     .await
@@ -372,6 +378,6 @@ async fn a_slow_workspace_git_request_leaves_the_runtime_free_for_other_clients(
         read_json_frame::<_, WorkspaceGitFrame>(&mut busy)
             .await
             .unwrap(),
-        WorkspaceGitFrame::Status { .. }
+        WorkspaceGitFrame::GitReply { .. }
     ));
 }
