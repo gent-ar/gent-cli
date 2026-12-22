@@ -17,7 +17,11 @@ impl Repository {
         if !directory.is_dir() {
             return Err(WorkspaceGitFailure::new(
                 WorkspaceGitErrorCode::InvalidPath,
-                format!("{} is not a directory", directory.display()),
+                if directory.exists() {
+                    format!("{} is not a directory", directory.display())
+                } else {
+                    format!("{} no longer exists", directory.display())
+                },
             ));
         }
         let output = git([

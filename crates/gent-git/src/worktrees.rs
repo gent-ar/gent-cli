@@ -251,7 +251,7 @@ fn require_removable(target: &Path, path: &str) -> Result<(), WorkspaceGitFailur
 fn unregister(repository: &Repository, path: &Path) -> Result<(), WorkspaceGitFailure> {
     git(["worktree", "remove", "--force"])
         .args([path.as_os_str()])
-        .succeed(repository.root())
+        .succeed(repository.common_dir())
         .map(drop)
 }
 

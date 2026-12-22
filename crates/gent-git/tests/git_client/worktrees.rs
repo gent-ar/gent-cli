@@ -72,6 +72,37 @@ fn adds_a_worktree_beside_the_repository_and_refuses_to_remove_it_with_uncommitt
 }
 
 #[test]
+fn removing_the_worktree_one_stands_in_succeeds_and_later_reads_say_it_is_gone() {
+    let fixture = Fixture::committed("inside");
+    let WorkspaceGitResult::WorktreeAdded { path, .. } = fixture.execute(Operation::AddWorktree {
+        branch: "done".into(),
+        start_point: None,
+    }) else {
+        panic!("expected an added worktree");
+    };
+    let removed = gent_git::execute(
+        Path::new(&path),
+        &Operation::RemoveWorktree {
+            path: path.clone(),
+            force: false,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        removed,
+        WorkspaceGitResult::Applied { status: None }
+    ));
+    assert!(!Path::new(&path).exists());
+    let gone = gent_git::execute(Path::new(&path), &Operation::Status).unwrap_err();
+    assert_eq!(gone.code, Code::InvalidPath);
+    assert!(
+        gone.message.ends_with("no longer exists"),
+        "{}",
+        gone.message
+    );
+}
+
+#[test]
 fn a_worktree_watches_its_own_git_directory_and_the_shared_one() {
     let fixture = Fixture::committed("watched");
     let WorkspaceGitResult::WorktreeAdded { path, .. } = fixture.execute(Operation::AddWorktree {

@@ -83,8 +83,14 @@ fn apply(
         });
     }
     mutate(repository, operation)?;
+    let removed =
+        matches!(operation, Operation::RemoveWorktree { .. }) && !repository.root().exists();
     Ok(WorkspaceGitResult::Applied {
-        status: Some(status(repository)?),
+        status: if removed {
+            None
+        } else {
+            Some(status(repository)?)
+        },
     })
 }
 
