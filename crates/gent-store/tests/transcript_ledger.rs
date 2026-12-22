@@ -155,6 +155,7 @@ fn summary_tracks_the_current_provider_after_a_selection_switch() {
     let (ledger, conversation_id, _, run_id) = ledger();
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("receipt-switch".into()),
             idempotency_key: "switch-key".into(),
             host_epoch: HostEpoch(1),

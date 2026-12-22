@@ -3,6 +3,7 @@ use gent_types::{AgentChatConversationId, AgentChatRunId};
 use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 
+use super::super::super::agent_chat_runs::{self, NewRun};
 use super::super::super::queries::storage_error;
 
 pub(super) fn message_ordinal(
@@ -53,31 +54,20 @@ pub(super) fn source_messages(
         .map_err(storage_error)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn insert_conversation(
     transaction: &Transaction<'_>,
-    conversation_id: &AgentChatConversationId,
-    run_id: &AgentChatRunId,
-    provider: &str,
-    model: &str,
-    effort: &str,
-    mode: &str,
+    run: &NewRun<'_>,
     workspace_id: Option<&str>,
 ) -> Result<(), LedgerError> {
     transaction
         .execute(
             "INSERT INTO conversations (conversation_id) VALUES (?1)",
-            [&conversation_id.0],
+            [run.conversation_id],
         )
         .map_err(storage_error)?;
-    transaction
-        .execute(
-            "INSERT INTO runs (run_id, conversation_id, parent_run_id, provider) VALUES (?1, ?2, NULL, ?3)",
-            params![run_id.0, conversation_id.0, provider],
-        )
-        .map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![conversation_id.0, run_id.0, provider, model, effort, mode, workspace_id]).map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_run_selections (run_id, provider, model, effort, mode) VALUES (?1, ?2, ?3, ?4, ?5)", params![run_id.0, provider, model, effort, mode]).map_err(storage_error)?;
+    agent_chat_runs::insert(transaction, run)?;
+    let selection = &run.selection;
+    transaction.execute("INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![run.conversation_id, run.run_id, selection.provider, selection.model, selection.effort, selection.mode, workspace_id]).map_err(storage_error)?;
     Ok(())
 }
 

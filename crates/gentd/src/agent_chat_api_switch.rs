@@ -14,6 +14,7 @@ pub(super) struct SwitchInput {
     pub(super) parent_run_id: gent_types::AgentChatRunId,
     pub(super) selection: gent_types::AgentChatSelection,
     pub(super) context_policy: gent_types::ContextPolicy,
+    pub(super) account_id: Option<String>,
 }
 
 pub(super) fn switch<L, G>(
@@ -33,6 +34,7 @@ where
         parent_run_id: input.parent_run_id,
         selection: input.selection,
         context_policy: input.context_policy,
+        account_id: input.account_id,
     })? {
         AgentChatSelectionSwitchResult::Switched(switched) => {
             Ok(vec![AgentChatIntentFrame::Switched {

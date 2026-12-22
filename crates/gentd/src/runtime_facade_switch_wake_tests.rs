@@ -60,6 +60,7 @@ async fn a_prompt_waiting_for_claurst_wakes_claude_when_a_switch_carries_it_ther
     crate::readiness_test_support::release(&ledger, &waiting);
     let switched = runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch-to-claude".into()),
             receipt_id: ReceiptId("switch-to-claude-receipt".into()),
             conversation_id: conversation.clone(),

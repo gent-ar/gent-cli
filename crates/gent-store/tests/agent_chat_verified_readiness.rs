@@ -333,6 +333,7 @@ fn a_current_run_switch_fences_out_an_older_verified_readiness_decision() {
     let (ledger, saved) = seeded();
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch-receipt".into()),
             idempotency_key: "switch-key".into(),
             host_epoch: HostEpoch(1),

@@ -85,8 +85,9 @@ impl StandaloneProviderAuthPort {
         checks.push((provider, ProviderAuthCheck::Running));
         let checks = Arc::clone(&self.checks);
         let (timeout, retry) = (self.probe_timeout, self.probe_retry);
+        let home = self.home.clone();
         thread::spawn(move || {
-            let outcome = probe(provider, &executable, timeout, retry, &control);
+            let outcome = probe(provider, &executable, timeout, retry, &home, &control);
             let mut checks = recover(&checks);
             let index = checks.iter().position(|(checked, _)| *checked == provider);
             match (index, outcome) {
@@ -136,10 +137,11 @@ fn probe(
     executable: &std::path::Path,
     timeout: Duration,
     retry: ProbeRetry,
+    home: &gent_drivers::ProviderHome,
     control: &crate::ordinary_lifecycle_control::OrdinaryLifecycleControl,
 ) -> Option<ProviderAuthOutcome> {
     for attempt in 1..=retry.attempts {
-        match probe_once(provider, executable, timeout, control) {
+        match probe_once(provider, executable, timeout, home, control) {
             Ok(outcome) => return Some(outcome),
             Err(_) if attempt < retry.attempts => thread::sleep(retry.delay),
             Err(_) => {}
@@ -152,18 +154,25 @@ fn probe_once(
     provider: ProviderAuthProvider,
     executable: &std::path::Path,
     timeout: Duration,
+    home: &gent_drivers::ProviderHome,
     control: &crate::ordinary_lifecycle_control::OrdinaryLifecycleControl,
 ) -> Result<ProviderAuthOutcome, ProviderLaunchError> {
-    let lock = match identified_lock(provider, executable, timeout, control) {
+    let lock = match identified_lock(provider, executable, timeout, home, control) {
         Ok(lock) => lock,
         Err(timed_out @ ProviderLaunchError::TimedOut(_)) => return Err(timed_out),
         Err(ProviderLaunchError::Failed(_)) => {
             return Ok(ProviderAuthOutcome::Unlocked(ProviderAuthLifecycle::Failed));
         }
     };
-    let lifecycle = authentication(provider, &lock, timeout, control)?;
+    let lifecycle = authentication(provider, &lock, timeout, home, control)?;
     Ok(ProviderAuthOutcome::Session(Box::new(
-        ProviderAuthSession::new(provider, lock, lifecycle, Some(control.clone())),
+        ProviderAuthSession::new(
+            provider,
+            lock,
+            lifecycle,
+            home.clone(),
+            Some(control.clone()),
+        ),
     )))
 }
 

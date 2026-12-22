@@ -7,6 +7,7 @@ use crate::interrupt::{
 pub use crate::launch_spec::LaunchIntent;
 use crate::lock::{LockError, recheck};
 use crate::output_pump::{MAX_OUTPUT_CHUNK_BYTES, OutputPumpError, ProviderOutputPump};
+use crate::provider_home::ProviderHome;
 use crate::session::{DriverSession, OutputLimits, SessionEffect, SessionInput};
 use gent_types::{RunVersionLock, SandboxWorkspaceAccess};
 use std::path::PathBuf;
@@ -24,6 +25,7 @@ pub struct ProviderLaunch {
     pub workspace_root: Option<PathBuf>,
     /// Exact filesystem authority derived from the durable run selection.
     pub workspace_access: SandboxWorkspaceAccess,
+    pub home: ProviderHome,
 }
 
 /// Process-spawning infrastructure. Production implementations belong at an outer edge.
@@ -282,6 +284,7 @@ impl<P: ProviderProcess> ProviderSupervisor<P> {
             intent,
             workspace_root: None,
             workspace_access: SandboxWorkspaceAccess::ReadOnly,
+            home: ProviderHome::Default,
         })
     }
 

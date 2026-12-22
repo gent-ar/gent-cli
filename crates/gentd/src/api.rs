@@ -25,17 +25,6 @@ pub(crate) struct SummaryChanges {
     pub(crate) more: bool,
 }
 
-pub(crate) fn stamped_status(
-    status: Result<HostStatus, gent_runtime::RuntimeError>,
-) -> Result<HostStatus, String> {
-    status
-        .map(|status| HostStatus {
-            executable_digest_sha256: executable_digest().map(str::to_owned),
-            ..status
-        })
-        .map_err(|error| error.to_string())
-}
-
 pub(crate) fn executable_digest() -> Option<&'static str> {
     static DIGEST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     DIGEST
@@ -57,6 +46,11 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
     fn model_catalog_port(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::runtime_facade::ModelCatalogPort>> {
+        None
+    }
+    fn provider_accounts_port(
+        &self,
+    ) -> Option<std::sync::Arc<crate::provider_accounts::host::ProviderAccountHost>> {
         None
     }
     fn capabilities(&self) -> Result<CapabilitySet, String>;

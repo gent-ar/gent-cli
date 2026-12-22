@@ -61,7 +61,7 @@ fn the_meter_reads_the_latest_recorded_limits() {
         exhausted: false,
     };
     ledger
-        .record_provider_rate_limit(AgentChatProvider::Codex, &limit)
+        .record_provider_rate_limit(AgentChatProvider::Codex, "run", &limit)
         .unwrap();
     let request = ConversationStateFrame::ReadProviderUsage {
         request_id: "usage".into(),

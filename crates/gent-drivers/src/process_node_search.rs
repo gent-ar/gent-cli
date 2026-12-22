@@ -68,6 +68,12 @@ pub(super) fn provider_environment(command: &mut Command, provider: &str) {
     );
 }
 
+pub(super) fn validate_public_provider(provider: &str) -> Result<(), SupervisorError> {
+    matches!(provider, "claude" | "codex")
+        .then_some(())
+        .ok_or_else(|| SupervisorError::UnsupportedProvider(provider.into()))
+}
+
 fn node_first_path(node_bin: &std::path::Path) -> Result<std::ffi::OsString, SupervisorError> {
     let inherited = std::env::var_os("PATH").unwrap_or_default();
     std::env::join_paths(

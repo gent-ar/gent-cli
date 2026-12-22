@@ -102,6 +102,7 @@ fn request() -> SandboxedLaunchRequest {
 
 fn launch(provider: &str, executable: &str) -> ProviderLaunch {
     ProviderLaunch {
+        home: crate::ProviderHome::Default,
         permission_binding: None,
         run_id: Some("run-1".into()),
         lock: request().lock,

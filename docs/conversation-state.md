@@ -33,11 +33,12 @@ one does not.
 # Provider usage
 
 Clients negotiate `provider-usage-v1`. `readProviderUsage{requestId}` replies
-`providerUsage{requestId, providers:[{provider, updatedAtUnixMs, limits:[{window, windowMinutes?,
-usedPercent?, resetsAt?, exhausted}]}]}`: the latest fact of each provider window, `resetsAt` in Unix
+`providerUsage{requestId, providers:[{provider, accountId?, updatedAtUnixMs,
+limits:[{window, windowMinutes?, usedPercent?, resetsAt?, exhausted}]}]}`: the latest fact of each provider window, `resetsAt` in Unix
 seconds. A window whose reset has passed is left out. Codex windows are `primary` and `secondary`
 (`<limitId>:primary` for a separate model limit); Claude windows are its own `rateLimitType` names.
-`usedPercent` is absent when the provider did not report it.
+`usedPercent` is absent when the provider did not report it. A row with `accountId` belongs to an added
+account (`docs/provider-accounts.md`); a row without it belongs to the default account.
 
 # Resume at reset
 

@@ -61,6 +61,7 @@ impl Harness {
             AgentChatConversationAuthority::Approved,
         )
         .create(&AgentChatConversationRequest {
+            account_id: None,
             request_id: AgentChatRequestId("conversation".into()),
             receipt_id: ReceiptId("conversation".into()),
             host_epoch: HostEpoch(1),
@@ -175,6 +176,7 @@ impl Harness {
             gent_runtime::AgentChatSelectionSwitchAuthority::Approved,
         )
         .switch(&gent_runtime::AgentChatSelectionSwitchRequest {
+            account_id: None,
             request_id: AgentChatRequestId(format!("switch-{model}")),
             receipt_id: ReceiptId(format!("switch-{model}")),
             host_epoch: self.epoch,

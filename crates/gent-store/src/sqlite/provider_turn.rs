@@ -15,6 +15,7 @@ pub(super) fn start(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     require_open(&transaction, host_epoch)?;
+    super::agent_chat_runs::require_account(&transaction, run_id)?;
     let sequence = transaction
         .query_row(
             "SELECT COALESCE(MAX(sequence), 0) + 1 FROM turns WHERE conversation_id = ?1 AND EXISTS (SELECT 1 FROM runs WHERE run_id = ?2 AND conversation_id = ?1)",

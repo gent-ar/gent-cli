@@ -79,6 +79,7 @@ where
             prompt: rendered_prompt,
             attachments: prompt.attachments,
             interrupted_reply: prompt.interrupted_reply,
+            home: prompt.home,
         };
         let mut runner = lock(&self.runner);
         let result = if prewarm {

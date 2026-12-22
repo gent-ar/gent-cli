@@ -6,6 +6,7 @@ use std::{
 };
 
 use crate::codex_prompt_lifecycle::CodexSummaryHook;
+use crate::provider_accounts::{ProviderAccounts, account_home};
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_drivers::{
     buffering::BufferPolicy,
@@ -16,7 +17,7 @@ use gent_drivers::{
 };
 use gent_ports::{ConversationSummaryRunner, PortError, PublicProviderResolver};
 use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
-use gent_types::{NormalizedProviderEvent, SandboxWorkspaceAccess};
+use gent_types::{AgentChatProvider, NormalizedProviderEvent, SandboxWorkspaceAccess};
 
 const BUFFERED_FRAMES: usize = 16;
 const MAX_POLL_TIME: Duration =
@@ -28,6 +29,7 @@ pub(crate) struct CodexSummaryRunner<L = SystemLauncher> {
     launcher: L,
     resolver: Arc<dyn PublicProviderResolver>,
     workspace_root: PathBuf,
+    accounts: Option<ProviderAccounts>,
 }
 
 impl<L> std::fmt::Debug for CodexSummaryRunner<L> {
@@ -44,11 +46,13 @@ impl<L> CodexSummaryRunner<L> {
         launcher: L,
         resolver: Arc<dyn PublicProviderResolver>,
         workspace_root: PathBuf,
+        accounts: Option<ProviderAccounts>,
     ) -> Self {
         Self {
             launcher,
             resolver,
             workspace_root,
+            accounts,
         }
     }
 }
@@ -60,6 +64,7 @@ where
     fn run_summary(
         &self,
         provider: &str,
+        account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
     ) -> Result<String, PortError> {
@@ -81,6 +86,12 @@ where
             turn_options: options,
             mcp_servers: None,
         };
+        let home = account_home(
+            self.accounts.as_ref(),
+            AgentChatProvider::Codex,
+            account_id,
+            Some(&self.workspace_root),
+        )?;
         let run_id = format!("summary-{}", uuid::Uuid::new_v4());
         let mut runner = CodexAppServerRunner::new(
             self.launcher.clone(),
@@ -94,6 +105,7 @@ where
         );
         runner
             .start(CodexRunStart {
+                home,
                 run_id: run_id.clone(),
                 lock: self
                     .resolver

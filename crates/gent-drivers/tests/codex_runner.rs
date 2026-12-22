@@ -96,6 +96,7 @@ fn start(run_id: &str, root: &Path) -> CodexRunStart {
     let executable = root.join("codex");
     std::fs::write(&executable, "test executable").unwrap();
     CodexRunStart {
+        home: gent_drivers::ProviderHome::Default,
         run_id: run_id.into(),
         lock: capture("codex", &executable, "0.144.1", "entry").unwrap(),
         session: CodexSessionConfig {
@@ -219,6 +220,7 @@ fn prompt_adapter_preserves_the_first_pending_prompt_until_durable_start() {
         .prepare(
             "run-1".into(),
             CodexPromptStart {
+                home: gent_drivers::ProviderHome::Default,
                 working_directory: Some("/work".into()),
                 workspace_root: directory.path().into(),
                 workspace_access: gent_types::SandboxWorkspaceAccess::ReadWrite,
@@ -236,6 +238,7 @@ fn prompt_adapter_preserves_the_first_pending_prompt_until_durable_start() {
             .prepare(
                 "run-1".into(),
                 CodexPromptStart {
+                    home: gent_drivers::ProviderHome::Default,
                     working_directory: Some("/other".into()),
                     workspace_root: directory.path().into(),
                     workspace_access: gent_types::SandboxWorkspaceAccess::ReadWrite,

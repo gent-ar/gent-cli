@@ -48,15 +48,16 @@ pub trait AgentChatWorkspaceLedger: Send + Sync {
         workspace: &WorkspaceRecord,
     ) -> Result<AgentChatConversationCreated, LedgerError>;
 
-    fn create_agent_chat_conversation_in_worktree(
+    fn create_agent_chat_conversation_placed(
         &self,
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
-        worktree: &AgentChatConversationWorktree,
+        worktree: Option<&AgentChatConversationWorktree>,
+        account_id: Option<&str>,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        let _ = (create, workspace, worktree);
+        let _ = (create, workspace, worktree, account_id);
         Err(LedgerError::Invariant(
-            "worktree conversations are unavailable".into(),
+            "placed conversations are unavailable".into(),
         ))
     }
 

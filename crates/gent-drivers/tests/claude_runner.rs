@@ -75,6 +75,7 @@ fn start(run_id: &str, root: &Path, session: Option<&str>) -> ClaudeRunStart {
     let executable = root.join("claude");
     std::fs::write(&executable, "test executable").unwrap();
     ClaudeRunStart {
+        home: gent_drivers::ProviderHome::Default,
         run_id: run_id.into(),
         message_id: format!("message-{run_id}"),
         lock: capture("claude", &executable, "2.1.0", "entry").unwrap(),

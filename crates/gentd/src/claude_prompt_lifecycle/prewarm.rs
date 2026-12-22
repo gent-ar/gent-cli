@@ -249,7 +249,8 @@ where
             .ledger()
             .read_agent_chat_detail(conversation_id)?
             .current_run_id
-            == run_id)
+            == run_id
+            && !self.runtime.account_is_removed(run_id)?)
     }
 }
 

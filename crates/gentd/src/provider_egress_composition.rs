@@ -66,9 +66,10 @@ impl ProviderGatewayLease {
         lock: RunVersionLock,
         probe_root: &Path,
         resources: &crate::windows_provider_resources::ManagedProviderResources,
+        home: &gent_drivers::ProviderHome,
     ) -> Result<Arc<Self>, EgressError> {
         Self::claude_using(ledger, coordinator, binding, lock, probe_root, |lock| {
-            claude_credential::resolve_managed(lock, probe_root, resources)
+            claude_credential::resolve_managed(lock, probe_root, resources, home)
         })
     }
 

@@ -125,6 +125,7 @@ fn a_typed_clear_names_its_command_and_a_clear_switch_does_not() {
     );
     let switched = runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("clear-switch".into()),
             receipt_id: ReceiptId("clear-switch".into()),
             conversation_id: conversation_id.clone(),

@@ -10,6 +10,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::super::SqliteLedger;
+use super::super::agent_chat_runs::{NewRun, SelectionColumns};
 use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
 use super::prompt_dispatch::require_open;
 
@@ -68,12 +69,19 @@ fn persist(
     )?;
     insert_conversation(
         &transaction,
-        conversation_id,
-        run_id,
-        &provider,
-        &model,
-        &effort,
-        &mode,
+        &NewRun {
+            run_id: &run_id.0,
+            conversation_id: &conversation_id.0,
+            parent_run_id: None,
+            selection: SelectionColumns {
+                provider: &provider,
+                model: &model,
+                effort: &effort,
+                mode: &mode,
+            },
+            account_id: None,
+            account_source: &fork.source_conversation_id.0,
+        },
         workspace_id.as_deref(),
     )?;
     transaction

@@ -170,6 +170,7 @@ fn a_full_pool_stops_only_the_least_recently_used_idle_process() {
 fn switch_first(pool: &Pool, first: &AgentChatConversationId, switched: AgentChatSelection) {
     pool.ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch-receipt".into()),
             idempotency_key: "switch-key".into(),
             host_epoch: HostEpoch(1),

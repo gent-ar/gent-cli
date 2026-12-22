@@ -7,6 +7,7 @@ use gent_types::{
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::json;
 
+use super::super::super::agent_chat_runs::{self, NewRun, SelectionColumns};
 use super::super::super::queries::{find_receipt, insert_receipt, storage_error};
 use super::super::super::{
     SqliteLedger, agent_chat_projection_ledger, agent_chat_queue_activity,
@@ -108,13 +109,22 @@ fn rewind(
 ) -> Result<(), LedgerError> {
     let conversation_id = &restore.conversation_id.0;
     let (provider, model, effort, mode, _) = current_selection(transaction, conversation_id)?;
-    transaction
-        .execute(
-            "INSERT INTO runs (run_id, conversation_id, parent_run_id, provider) VALUES (?1, ?2, NULL, ?3)",
-            params![run_id.0, conversation_id, provider],
-        )
-        .map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_run_selections (run_id, provider, model, effort, mode) VALUES (?1, ?2, ?3, ?4, ?5)", params![run_id.0, provider, model, effort, mode]).map_err(storage_error)?;
+    agent_chat_runs::insert(
+        transaction,
+        &NewRun {
+            run_id: &run_id.0,
+            conversation_id,
+            parent_run_id: None,
+            selection: SelectionColumns {
+                provider: &provider,
+                model: &model,
+                effort: &effort,
+                mode: &mode,
+            },
+            account_id: None,
+            account_source: conversation_id,
+        },
+    )?;
     transaction
         .execute(
             "INSERT INTO agent_chat_checkpoint_restore_receipts (idempotency_key, conversation_id, checkpoint_id, run_id, visible_through_ordinal) VALUES (?1, ?2, ?3, ?4, ?5)",

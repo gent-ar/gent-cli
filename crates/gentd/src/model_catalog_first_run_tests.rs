@@ -138,6 +138,7 @@ fn a_fresh_install_without_hosted_providers_chats_with_the_default_local_model()
 
         let created = runtime
             .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+                account_id: None,
                 request_id: AgentChatRequestId("create".into()),
                 receipt_id: ReceiptId("create-receipt".into()),
                 workspace_path: workspace.path().display().to_string(),
@@ -267,6 +268,7 @@ async fn the_most_recent_in_conversation_switch_becomes_the_next_new_conversatio
             },
         ] = &runtime
             .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+                account_id: None,
                 request_id: AgentChatRequestId(request.into()),
                 receipt_id: ReceiptId(format!("{request}-receipt")),
                 workspace_path: workspace.path().display().to_string(),
@@ -281,6 +283,7 @@ async fn the_most_recent_in_conversation_switch_becomes_the_next_new_conversatio
     let (conversation_id, run_id) = create("first");
     runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch".into()),
             receipt_id: ReceiptId("switch-receipt".into()),
             conversation_id,

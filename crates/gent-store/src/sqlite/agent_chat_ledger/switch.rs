@@ -8,9 +8,10 @@ use gent_types::{
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::json;
 
-use super::super::SqliteLedger;
+use super::super::agent_chat_runs::{self, NewRun, changes_account};
 use super::super::epoch::require_epoch;
 use super::super::queries::{host_ingress, insert_receipt, receipt_matches_command, storage_error};
+use super::super::{SqliteLedger, usage_limit_resume};
 
 impl AgentChatSelectionLedger for SqliteLedger {
     fn switch_agent_chat_selection(
@@ -77,7 +78,7 @@ fn persist(
     )?;
     transaction.execute("INSERT INTO agent_chat_selection_switch_receipts (idempotency_key, conversation_id, parent_run_id, run_id, context_policy, context_through_ordinal) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![switch.idempotency_key, switch.conversation_id.0, switch.parent_run_id.0, switch.run_id.0, context_policy(switch.context_policy), context_through_ordinal]).map_err(storage_error)?;
     if switch.context_policy == gent_types::ContextPolicy::Clear {
-        record_context_cleared(&transaction, switch)?;
+        super::switch_context::record_cleared(&transaction, switch)?;
     }
     transaction.commit().map_err(storage_error)?;
     Ok(result(receipt, switch, context_through_ordinal))
@@ -230,18 +231,37 @@ fn insert_run(
     transaction: &Transaction<'_>,
     switch: &AgentChatSelectionSwitch,
 ) -> Result<(), LedgerError> {
-    transaction.execute("INSERT INTO runs (run_id, conversation_id, parent_run_id, provider) VALUES (?1, ?2, ?3, ?4)", params![switch.run_id.0, switch.conversation_id.0, switch.parent_run_id.0, super::provider(switch.selection.provider)]).map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_run_selections (run_id, provider, model, effort, mode) VALUES (?1, ?2, ?3, ?4, ?5)", params![switch.run_id.0, super::provider(switch.selection.provider), switch.selection.model, super::effort(switch.selection.effort), super::mode(switch.selection.mode)]).map_err(storage_error)?;
-    Ok(())
+    if changes_account(
+        transaction,
+        &switch.parent_run_id.0,
+        switch.account_id.as_deref(),
+    )? {
+        usage_limit_resume::cancel(transaction, &switch.conversation_id.0)?;
+    }
+    agent_chat_runs::insert(
+        transaction,
+        &NewRun {
+            run_id: &switch.run_id.0,
+            conversation_id: &switch.conversation_id.0,
+            parent_run_id: Some(&switch.parent_run_id.0),
+            selection: (&switch.selection).into(),
+            account_id: switch.account_id.as_deref(),
+            account_source: &switch.conversation_id.0,
+        },
+    )
 }
 
 fn command_for(switch: &AgentChatSelectionSwitch) -> Command {
+    let mut payload = json!({ "conversationId": switch.conversation_id.0, "parentRunId": switch.parent_run_id.0, "runId": switch.run_id.0, "selection": switch.selection, "contextPolicy": switch.context_policy });
+    if let Some(account_id) = &switch.account_id {
+        payload["accountId"] = json!(account_id);
+    }
     Command {
         receipt_id: switch.receipt_id.clone(),
         idempotency_key: switch.idempotency_key.clone(),
         host_epoch: switch.host_epoch,
         kind: "agentChatSwitchSelection".into(),
-        payload: json!({ "conversationId": switch.conversation_id.0, "parentRunId": switch.parent_run_id.0, "runId": switch.run_id.0, "selection": switch.selection, "contextPolicy": switch.context_policy }),
+        payload,
     }
 }
 
@@ -259,36 +279,6 @@ fn result(
         context_policy: switch.context_policy,
         context_through_ordinal: boundary,
     }
-}
-
-fn record_context_cleared(
-    transaction: &Transaction<'_>,
-    switch: &AgentChatSelectionSwitch,
-) -> Result<(), LedgerError> {
-    let command = transaction
-        .query_row(
-            "SELECT 1 FROM events WHERE event_id = ?1 AND kind = 'agentChatCommandResolved' AND json_extract(payload, '$.resolved.intent') = 'clearContext'",
-            [format!("agent-chat-command:{}", switch.receipt_id.0)],
-            |_| Ok(gent_types::ContextClearCommand::Clear),
-        )
-        .optional()
-        .map_err(storage_error)?;
-    super::super::agent_chat_queue_activity::append_activity(
-        transaction,
-        format!("agent-chat-context-cleared:{}", switch.idempotency_key),
-        switch.receipt_id.clone(),
-        "agentChatContextActivity",
-        gent_types::ConversationActivityFact::ContextCleared {
-            scope: gent_types::ConversationActivityScope {
-                conversation_id: switch.conversation_id.0.clone(),
-                run_id: switch.run_id.0.clone(),
-                turn_id: format!("context-cleared:{}", switch.receipt_id.0),
-                host_epoch: switch.host_epoch,
-                cursor: 0,
-            },
-            command,
-        },
-    )
 }
 
 fn context_policy(policy: gent_types::ContextPolicy) -> &'static str {

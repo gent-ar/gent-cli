@@ -25,6 +25,7 @@ pub(super) struct CodexDeviceLogin {
 impl CodexDeviceLogin {
     pub(super) fn start(
         lock: &RunVersionLock,
+        home: &gent_drivers::ProviderHome,
         expiry: u64,
         control: &crate::ordinary_lifecycle_control::OrdinaryLifecycleControl,
     ) -> Result<Self, String> {
@@ -32,6 +33,7 @@ impl CodexDeviceLogin {
             ProviderAuthProvider::Codex,
             lock,
             &["app-server", "-c", "check_for_update_on_startup=false"],
+            home,
             control,
         )?;
         let login = Self {

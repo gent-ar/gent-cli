@@ -80,6 +80,7 @@ fn next_turn_context(policy: ContextPolicy) -> FrozenConversationContext {
     let child = AgentChatRunId("run-2".into());
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: EPOCH,

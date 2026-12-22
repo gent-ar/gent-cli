@@ -137,6 +137,7 @@ impl ProviderGatewayLease {
         lock: RunVersionLock,
         probe_root: &Path,
         deployment: LinuxCredentialDeployment,
+        account: &gent_drivers::ProviderHome,
     ) -> Result<Arc<Self>, EgressError> {
         if lock != deployment.provider_lock
             || lock.provider != "claude"
@@ -151,20 +152,21 @@ impl ProviderGatewayLease {
             .map(PathBuf::from)
             .filter(|v| v.is_absolute() && v.is_dir())
             .ok_or(EgressError::Authentication)?;
-        let mut environment = std::collections::BTreeMap::from([
+        let environment = std::collections::BTreeMap::from([
             ("PATH".into(), "/usr/bin:/bin".into()),
             ("HOME".into(), home.to_string_lossy().into_owned()),
         ]);
-        if let Ok(config) = std::env::var("CLAUDE_CONFIG_DIR") {
-            if !Path::new(&config).is_absolute() {
-                return Err(EgressError::Authentication);
-            }
-            environment.insert("CLAUDE_CONFIG_DIR".into(), config);
+        if account.directory().is_none()
+            && std::env::var_os("CLAUDE_CONFIG_DIR")
+                .is_some_and(|config| !Path::new(&config).is_absolute())
+        {
+            return Err(EgressError::Authentication);
         }
         Self::claude_using(ledger, coordinator, binding, lock, probe_root, |lock| {
             claude_credential::resolve_using(
                 lock,
                 probe_root,
+                account,
                 environment,
                 |lock, cwd, args, environment, timeout| {
                     let mut environment = environment.clone();

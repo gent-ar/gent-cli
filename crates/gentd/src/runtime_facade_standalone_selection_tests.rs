@@ -60,6 +60,7 @@ fn standalone_facade_accepts_curated_claurst_create_and_agent_switch() {
     };
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create-receipt".into()),
             workspace_path: directory.path().display().to_string(),
@@ -78,6 +79,7 @@ fn standalone_facade_accepts_curated_claurst_create_and_agent_switch() {
     };
     let switched = runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch".into()),
             receipt_id: ReceiptId("switch-receipt".into()),
             conversation_id: conversation_id.clone(),
@@ -132,6 +134,7 @@ fn standalone_facade_rejects_unlisted_claurst_models() {
     )
     .unwrap();
     let result = runtime.agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+        account_id: None,
         request_id: AgentChatRequestId("create-unknown".into()),
         receipt_id: ReceiptId("create-unknown-receipt".into()),
         workspace_path: directory.path().display().to_string(),

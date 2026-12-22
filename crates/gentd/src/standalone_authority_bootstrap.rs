@@ -78,12 +78,14 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         state.ledger().clone(),
         authority_release.clone(),
     );
+    let accounts = stages::provider_accounts(&state, &data_dir);
     let authority = compose_standalone_authority(
         &state,
         &StandaloneAuthorityConfig {
             data_dir: data_dir.clone(),
             executables: executables.clone(),
             mcp_config: mcp_config.clone(),
+            accounts: Some(accounts.clone()),
         },
     )?;
     let prompt_provider_provision = verified_release
@@ -117,12 +119,10 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             data_dir: data_dir.clone(),
             executables: executables.clone(),
             claurst_models: authority.claurst_side_question_models(),
+            accounts: Some(accounts.clone()),
         };
-    let provider_auth: std::sync::Arc<dyn crate::provider_auth_api::ProviderAuthPort> =
-        std::sync::Arc::new(
-            crate::provider_auth_api::StandaloneProviderAuthPort::new(executables.clone())
-                .with_lifecycle_control(authority.lifecycle_control()),
-        );
+    let (provider_auth, account_host) =
+        stages::provider_auth(accounts.clone(), executables.clone(), &authority);
     let model_catalog = crate::runtime_facade::model_catalog::compose_standalone(
         &data_dir,
         crate::runtime_facade::model_catalog::StandaloneModelCatalogConfig {
@@ -147,6 +147,7 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         Some(side_question_runners),
     )?
     .with_model_catalog(model_catalog)
+    .with_provider_accounts(account_host)
     .with_standalone_doctor(crate::dependency_catalog::standalone::StandaloneDoctor {
         executables,
         node: crate::node_runtime_lock::standalone_node_binary(),

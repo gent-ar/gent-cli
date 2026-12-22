@@ -18,6 +18,8 @@ use crate::{
 
 #[path = "agent_chat_receipt_transport.rs"]
 mod agent_chat_receipt_transport;
+#[path = "provider_accounts_transport.rs"]
+mod provider_accounts_transport;
 #[path = "speech_catalog_transport.rs"]
 mod speech_catalog_transport;
 
@@ -49,6 +51,7 @@ where
         || agent_chat_checkpoint_transport::dispatch(stream, runtime, capabilities, raw).await?
         || agent_chat_side_question_transport::dispatch(stream, runtime, capabilities, raw).await?
         || provider_auth_transport::dispatch(stream, runtime, capabilities, raw).await?
+        || provider_accounts_transport::dispatch(stream, runtime, capabilities, raw).await?
         || reviewed_plan_transport::dispatch(stream, runtime, capabilities, raw).await?
         || orchestration_transport::dispatch(stream, runtime, capabilities, raw).await?
         || crate::conversation_transport::state::dispatch(stream, runtime, capabilities, raw)

@@ -98,6 +98,7 @@ mod tests {
     fn read_write_launch_is_rejected_before_the_system_runner() {
         let launcher = ReadOnlyHostLauncher::new(1);
         let error = launcher.launch(&ProviderLaunch {
+            home: crate::ProviderHome::Default,
             permission_binding: None,
             run_id: None,
             lock: RunVersionLock {
@@ -131,6 +132,7 @@ mod tests {
         let launcher = NodeReadOnlyHostLauncher::new(runtime, 1);
         let error = launcher
             .launch(&ProviderLaunch {
+                home: crate::ProviderHome::Default,
                 permission_binding: None,
                 run_id: None,
                 lock,
@@ -164,6 +166,7 @@ mod tests {
         let launcher = NodeReadOnlyHostLauncher::new(runtime, 1024);
         let process = launcher
             .launch(&ProviderLaunch {
+                home: crate::ProviderHome::Default,
                 permission_binding: None,
                 run_id: None,
                 lock,

@@ -7,6 +7,7 @@ use crate::lock::rechecked_identity;
 use crate::process_exit::ProcessExit;
 use crate::process_streams::ProcessStreams;
 pub use crate::process_streams::{CapturedStream, ProcessOutput};
+use crate::provider_home::ProviderHome;
 use crate::provider_input::ProviderInput;
 use crate::supervisor::{ProcessLauncher, ProviderLaunch, ProviderProcess, SupervisorError};
 use node_search::NodeSearch;
@@ -48,7 +49,7 @@ impl ProcessLauncher for SystemLauncher {
     type Process = SystemProcess;
 
     fn launch(&self, launch: &ProviderLaunch) -> Result<SystemProcess, SupervisorError> {
-        validate_public_provider(&launch.provider)?;
+        node_search::validate_public_provider(&launch.provider)?;
         (rechecked_identity(&launch.lock)? == launch.lock)
             .then_some(())
             .ok_or(SupervisorError::Lock(
@@ -68,6 +69,7 @@ impl ProcessLauncher for SystemLauncher {
             .stderr(Stdio::piped());
         self.node.configure(&mut command)?;
         node_search::provider_environment(&mut command, &launch.provider);
+        launch.home.apply(&mut command, &launch.provider);
         if let Some(workspace_root) = &launch.workspace_root {
             command.current_dir(workspace_root);
         }
@@ -88,8 +90,15 @@ impl ProcessLauncher for SystemLauncher {
             .stdin
             .take()
             .ok_or_else(|| SupervisorError::Launch("stdin was not piped".into()))?;
-        SystemProcess::new(child, stdin, stdout, stderr, self.output_limit)
-            .map_err(|error| SupervisorError::Launch(error.to_string()))
+        SystemProcess::new(
+            child,
+            stdin,
+            stdout,
+            stderr,
+            self.output_limit,
+            &launch.home,
+        )
+        .map_err(|error| SupervisorError::Launch(error.to_string()))
     }
 }
 
@@ -98,8 +107,9 @@ pub struct SystemProcess {
     pid: u32,
     exit: Arc<ProcessExit>,
     input: ProviderInput,
-    streams: ProcessStreams,
+    pub(crate) streams: ProcessStreams,
     tree: Mutex<Option<OwnedTree>>,
+    _home: ProviderHome,
 }
 
 #[cfg(windows)]
@@ -114,6 +124,7 @@ impl SystemProcess {
         stdout: impl Read + Send + 'static,
         stderr: impl Read + Send + 'static,
         output_limit: usize,
+        home: &ProviderHome,
     ) -> Result<Self, ProcessTreeError> {
         #[cfg(windows)]
         let tree = windows::own_tree(&child);
@@ -143,6 +154,7 @@ impl SystemProcess {
             input,
             streams: ProcessStreams::new(stdout, stderr, output_limit),
             tree: Mutex::new(Some(tree)),
+            _home: home.clone(),
         })
     }
 
@@ -246,12 +258,6 @@ mod node_search;
 
 #[path = "process_groups.rs"]
 pub mod groups;
-
-fn validate_public_provider(provider: &str) -> Result<(), SupervisorError> {
-    matches!(provider, "claude" | "codex")
-        .then_some(())
-        .ok_or_else(|| SupervisorError::UnsupportedProvider(provider.into()))
-}
 
 #[cfg(unix)]
 pub fn configure_process_tree(command: &mut Command) {

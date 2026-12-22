@@ -25,6 +25,7 @@ pub struct ClaudeRunStart {
     pub workspace_root: PathBuf,
     pub workspace_access: SandboxWorkspaceAccess,
     pub mcp_config: Option<PathBuf>,
+    pub home: crate::ProviderHome,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

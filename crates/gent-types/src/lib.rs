@@ -56,6 +56,7 @@ mod policies;
 mod projection_liveness;
 mod projection_window;
 mod prompt_templates;
+mod provider_account;
 mod provider_auth;
 mod provider_auth_handoff;
 mod provider_install_progress;
@@ -224,6 +225,7 @@ pub use prompt_templates::{
     PROMPT_TEMPLATE_SCHEMA_VERSION, PromptTemplateError, PromptTemplateRecord,
     PromptTemplateRender, PromptTemplateVariable,
 };
+pub use provider_account::*;
 pub use provider_auth::{
     ProviderAuthBinaryLock, ProviderAuthChallenge, ProviderAuthContractError,
     ProviderAuthLifecycle, ProviderAuthMethod, ProviderAuthMethodSelection, ProviderAuthProvider,

@@ -48,10 +48,11 @@ where
             return Ok(());
         }
         if let PublicWireFact::RateLimit(limit) = fact {
-            return Ok(self
-                .runtime
-                .ledger()
-                .record_provider_rate_limit(gent_types::AgentChatProvider::Claude, limit)?);
+            return Ok(self.runtime.ledger().record_provider_rate_limit(
+                gent_types::AgentChatProvider::Claude,
+                run_id,
+                limit,
+            )?);
         }
         let binding = self
             .active

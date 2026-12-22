@@ -95,6 +95,7 @@ impl ConversationSummaryRunner for FakeRunner {
     fn run_summary(
         &self,
         _provider: &str,
+        _account_id: Option<&str>,
         _model_version: &str,
         _prompt: &str,
     ) -> Result<String, PortError> {

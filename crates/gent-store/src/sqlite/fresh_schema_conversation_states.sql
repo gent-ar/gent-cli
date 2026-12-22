@@ -14,16 +14,6 @@ CREATE TABLE agent_chat_conversation_states (
 );
 CREATE INDEX agent_chat_conversation_states_snoozed ON agent_chat_conversation_states (snoozed_until_unix_ms) WHERE snoozed_until_unix_ms IS NOT NULL;
 CREATE INDEX agent_chat_conversation_states_resuming ON agent_chat_conversation_states (resume_at_reset, resume_at_unix_ms) WHERE resume_at_reset = 1;
-CREATE TABLE provider_rate_limits (
-    provider TEXT NOT NULL,
-    limit_window TEXT NOT NULL,
-    window_minutes INTEGER,
-    used_percent INTEGER,
-    resets_at INTEGER,
-    exhausted INTEGER NOT NULL CHECK (exhausted IN (0, 1)),
-    updated_at_unix_ms INTEGER NOT NULL,
-    PRIMARY KEY (provider, limit_window)
-);
 DROP TRIGGER IF EXISTS agent_chat_conversation_projection_recency;
 CREATE TRIGGER agent_chat_conversation_projection_recency
 AFTER INSERT ON agent_chat_projection_events

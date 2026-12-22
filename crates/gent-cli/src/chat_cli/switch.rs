@@ -137,6 +137,7 @@ fn selection_frame(
     receipt_id: Option<String>,
 ) -> AgentChatIntentFrame {
     AgentChatIntentFrame::SwitchSelection {
+        account_id: None,
         request_id: super::request_id(request_id),
         receipt_id: super::receipt_id(receipt_id),
         conversation_id: AgentChatConversationId(conversation_id),

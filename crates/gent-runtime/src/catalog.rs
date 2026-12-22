@@ -120,6 +120,10 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
             gent_protocol::AGENT_CHAT_CONVERSATION_STATE_CAPABILITY,
         ),
         (agent_chat, gent_protocol::PROVIDER_USAGE_CAPABILITY),
+        (
+            agent_chat && provider_auth,
+            gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY,
+        ),
         (agent_chat, AGENT_CHAT_USER_COMMAND_CAPABILITY),
         (agent_chat, "agent-chat-steer-turn-claude-v1"),
         (agent_chat, "agent-chat-steer-turn-codex-v1"),

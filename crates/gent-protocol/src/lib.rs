@@ -43,6 +43,7 @@ mod orchestration;
 mod permission_policy;
 mod prompt_provider_provision;
 mod prompt_templates;
+mod provider_accounts;
 mod provider_auth;
 mod provider_install_review;
 mod provider_readiness;

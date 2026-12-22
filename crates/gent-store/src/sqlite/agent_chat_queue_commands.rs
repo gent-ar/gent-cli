@@ -1,5 +1,5 @@
 use super::queries::{
-    find_receipt, host_ingress, insert_receipt, receipt_matches_command, storage_error,
+    find_receipt, host_ingress, insert_receipt, receipt_repeats_command, storage_error,
 };
 use super::{SqliteLedger, epoch::require_epoch};
 use gent_ports::{IngressMode, LedgerError};
@@ -53,7 +53,7 @@ pub(super) fn receipted(
         });
     }
     if let Some(receipt) = find_receipt(&transaction, &command.idempotency_key)? {
-        return receipt_matches_command(&transaction, command)?
+        return receipt_repeats_command(&transaction, command)?
             .then_some(receipt)
             .ok_or(conflict);
     }

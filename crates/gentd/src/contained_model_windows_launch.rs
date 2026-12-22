@@ -110,6 +110,7 @@ impl WindowsModelFactory {
             profile,
         };
         let launch = ProviderLaunch {
+            home: gent_drivers::ProviderHome::Default,
             permission_binding: Some(run.binding.clone()),
             run_id: Some(run.binding.run_id().into()),
             lock: self.worker.clone(),

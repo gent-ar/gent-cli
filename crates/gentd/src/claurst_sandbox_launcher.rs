@@ -137,6 +137,7 @@ impl RoutedClaurstStandaloneLauncher {
             .find(|run| run.run_id == binding.run_id())
             .ok_or("Claurst selected run missing")?;
         let request = ProviderLaunch {
+            home: gent_drivers::ProviderHome::Default,
             permission_binding: Some(binding.clone()),
             run_id: Some(binding.run_id().into()),
             provider: "claurst".into(),

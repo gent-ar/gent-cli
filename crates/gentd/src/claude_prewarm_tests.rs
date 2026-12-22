@@ -41,6 +41,7 @@ fn reap(pool: &mut Pool, now: Instant) {
 fn switch(pool: &Pool, conversation: &AgentChatConversationId, provider: AgentChatProvider) {
     pool.ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

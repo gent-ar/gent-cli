@@ -93,6 +93,9 @@ pub(crate) async fn execute(args: Args) -> Result<(), Box<dyn std::error::Error>
         CommandLine::Auth { action } => {
             provider_auth_cli::execute(data_dir, no_autostart, action).await?;
         }
+        CommandLine::Accounts { action } => {
+            print(crate::provider_accounts_cli::execute(data_dir, no_autostart, action).await?)?;
+        }
         CommandLine::Forge { action } => {
             print(crate::forge_cli::execute(data_dir, no_autostart, action).await?)?;
         }

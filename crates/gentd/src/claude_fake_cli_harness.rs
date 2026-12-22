@@ -72,6 +72,7 @@ impl FakeClaudeDaemon {
             state.ledger().clone(),
             state.coordinator().clone(),
             &StandaloneClaudeConfig {
+                accounts: None,
                 mcp_injection: None,
                 data_dir,
                 coordinator_id: format!("gentd-{}", epoch.0),
@@ -164,6 +165,7 @@ impl FakeClaudeDaemon {
         let switched = self
             .ledger
             .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+                account_id: None,
                 receipt_id: ReceiptId(format!("{label}-{key}")),
                 idempotency_key: format!("{label}-{key}"),
                 host_epoch: self.epoch,

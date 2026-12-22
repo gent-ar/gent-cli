@@ -29,6 +29,7 @@ pub(crate) struct ClaudePromptStart {
     pub(crate) selected_mcp_source_names: Vec<String>,
     pub(crate) disallowed_mcp_tools: Vec<String>,
     pub(crate) recreate_session: bool,
+    pub(crate) home: gent_drivers::ProviderHome,
 }
 
 #[derive(Debug)]
@@ -239,6 +240,7 @@ where
             },
             workspace_root: prompt.workspace_root,
             workspace_access: prompt.workspace_access,
+            home: prompt.home,
         };
         let mut runner = lock(&self.runner);
         let result = if prewarm {

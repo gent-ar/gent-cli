@@ -74,13 +74,14 @@ impl Fixture {
             canonical_path: workspace.display().to_string(),
         };
         match worktree {
-            Some(path) => self.ledger.create_agent_chat_conversation_in_worktree(
+            Some(path) => self.ledger.create_agent_chat_conversation_placed(
                 &create,
                 &record,
-                &AgentChatConversationWorktree {
+                Some(&AgentChatConversationWorktree {
                     path: path.display().to_string(),
                     branch: key.into(),
-                },
+                }),
+                None,
             ),
             None => self
                 .ledger

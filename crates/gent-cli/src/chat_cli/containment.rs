@@ -17,6 +17,7 @@ pub(super) async fn create(
 ) -> Result<AgentChatIntentFrame, Box<dyn std::error::Error>> {
     let sandboxed = args.sandboxed;
     let request = AgentChatIntentFrame::CreateConversation {
+        account_id: None,
         request_id: request_id(args.request_id),
         receipt_id: receipt_id(args.receipt_id),
         workspace_path: workspace_path(args.workspace)?,

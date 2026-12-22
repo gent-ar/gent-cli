@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use crate::{
     chat_cli, decision::DecisionCommandLine, goal_cli, local_models_cli, orchestration_cli,
-    permissions_cli, prompt_templates_cli, provider_auth_cli, provider_lifecycle_cli,
-    reviewed_plan_cli, runtime_activation::RuntimeCommand, side_question_cli,
-    update_check::UpdateCommand, workspace_documents_cli, workspace_git_cli,
+    permissions_cli, prompt_templates_cli, provider_accounts_cli, provider_auth_cli,
+    provider_lifecycle_cli, reviewed_plan_cli, runtime_activation::RuntimeCommand,
+    side_question_cli, update_check::UpdateCommand, workspace_documents_cli, workspace_git_cli,
 };
 #[derive(Debug, Parser)]
 #[command(
@@ -108,6 +108,11 @@ pub(crate) enum CommandLine {
     Auth {
         #[command(subcommand)]
         action: provider_auth_cli::ProviderAuthCommand,
+    },
+    #[command(about = "Add, name, and remove extra Claude and Codex accounts")]
+    Accounts {
+        #[command(subcommand)]
+        action: provider_accounts_cli::ProviderAccountsCommand,
     },
     #[command(about = "Manage Forge connectors for a workspace")]
     Forge {

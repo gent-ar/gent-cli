@@ -28,6 +28,7 @@ fn switch_to(scenario: &Scenario, selection: &AgentChatSelection) {
     let switched = scenario
         .ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch-receipt".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

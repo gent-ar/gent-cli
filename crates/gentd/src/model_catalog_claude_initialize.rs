@@ -217,6 +217,7 @@ fn probe(
         arguments,
         timeout,
         workspace_root: workspace.map(Path::to_path_buf),
+        home: gent_drivers::ProviderHome::Default,
     }
     .exchange(&[frame], |value, _| Ok(initialize_response(value)))?
     .map_err(ProviderLaunchError::Failed)

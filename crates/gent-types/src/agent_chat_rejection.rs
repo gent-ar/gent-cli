@@ -48,6 +48,22 @@ pub enum AgentChatRejection {
     UserCommandInvalid,
     #[error("the snooze time has already passed")]
     SnoozeTimePassed,
+    #[error("the provider account does not exist")]
+    ProviderAccountNotFound,
+    #[error("the provider account of this conversation was removed; choose another account")]
+    ProviderAccountRemoved,
+    #[error("the provider account is still in use")]
+    ProviderAccountInUse,
+    #[error("the account name must be 1 to 64 characters without control characters")]
+    ProviderAccountLabelInvalid,
+    #[error("this provider already has 8 added accounts")]
+    ProviderAccountLimitReached,
+    #[error("this provider does not support added accounts")]
+    ProviderAccountUnsupported,
+    #[error("this workspace contains the added accounts; use the default account here")]
+    ProviderAccountInsideWorkspace,
+    #[error("a workspace cannot be inside the added accounts")]
+    WorkspaceInsideProviderAccounts,
 }
 
 impl AgentChatRejection {
@@ -79,6 +95,14 @@ impl AgentChatRejection {
             Self::TitleInvalid => "titleInvalid",
             Self::UserCommandInvalid => "userCommandInvalid",
             Self::SnoozeTimePassed => "snoozeTimePassed",
+            Self::ProviderAccountNotFound => "providerAccountNotFound",
+            Self::ProviderAccountRemoved => "providerAccountRemoved",
+            Self::ProviderAccountInUse => "providerAccountInUse",
+            Self::ProviderAccountLabelInvalid => "providerAccountLabelInvalid",
+            Self::ProviderAccountLimitReached => "providerAccountLimitReached",
+            Self::ProviderAccountUnsupported => "providerAccountUnsupported",
+            Self::ProviderAccountInsideWorkspace => "providerAccountInsideWorkspace",
+            Self::WorkspaceInsideProviderAccounts => "workspaceInsideProviderAccounts",
         }
     }
 }

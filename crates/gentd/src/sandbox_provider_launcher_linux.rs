@@ -49,6 +49,7 @@ impl SandboxProviderLauncher {
             launch.lock.clone(),
             &self.state_root,
             resources.credentials(),
+            &launch.home,
         )
         .map_err(|_| {
             SupervisorError::Launch(

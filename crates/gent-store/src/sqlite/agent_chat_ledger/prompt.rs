@@ -269,6 +269,7 @@ fn insert_prompt(
     prompt: &AgentChatPromptCreate,
     run_id: &str,
 ) -> Result<ConversationMessage, LedgerError> {
+    super::super::agent_chat_runs::require_account(transaction, run_id)?;
     let turn_id = stable_identity("turn", &prompt.request_id.0);
     let message_id = stable_identity("message", &prompt.request_id.0);
     let sequence: i64 = transaction

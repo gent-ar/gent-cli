@@ -63,6 +63,7 @@ fn runner(root: &Path, state: &Arc<State>) -> ClaudeStreamRunner<Launcher, Proce
     );
     runner
         .start(ClaudeRunStart {
+            home: gent_drivers::ProviderHome::Default,
             run_id: "run-1".into(),
             message_id: "message-1".into(),
             lock: capture("claude", &executable, "2.1.0", "entry").unwrap(),

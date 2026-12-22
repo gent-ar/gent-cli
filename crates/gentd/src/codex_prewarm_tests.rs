@@ -79,6 +79,7 @@ fn switch(
 ) {
     pool.ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId(format!("switch-{parent}")),
             idempotency_key: format!("switch-{parent}"),
             host_epoch: HostEpoch(1),

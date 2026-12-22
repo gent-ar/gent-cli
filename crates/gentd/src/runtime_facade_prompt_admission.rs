@@ -16,6 +16,13 @@ impl super::RuntimeFacade {
         let admission = summary.execution_path().map(occupancy::admit);
         require_workspace(&summary)?;
         let provider = summary.selection.provider;
+        if let Some(host) = &self.provider_accounts {
+            host.accounts().require_usable(
+                provider,
+                summary.account_id.as_deref(),
+                summary.execution_path().map(std::path::Path::new),
+            )?;
+        }
         crate::permission_backend_registry::require(provider, summary.containment).map_err(
             |reason| {
                 AgentChatIntentError::sandbox_unavailable(

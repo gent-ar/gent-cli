@@ -28,7 +28,8 @@ A policy revision may also carry command grants (`allowedCommands`: a tool name,
 words and whether further arguments are allowed), appended by an `approveCommandPattern` decision
 under `agent-chat-permission-command-grants-v1`; a compound or expanding shell command never
 matches a grant. The ledger schema is `gent-fresh-schema-v38`; opening a v37 ledger adds the
-superseded-partial trigger and a `stream_fragment_purge` row that gentd works off in the background,
+superseded-partial trigger, the provider account tables (`docs/provider-accounts.md`) and a
+`stream_fragment_purge` row that gentd works off in the background,
 and opening a v36 ledger also adds
 `turns.host_epoch` and `host_state.epoch_floor` without rewriting history, and opening an older ledger adds the
 missing pieces (`policies.allowed_commands`, `agent_chat_side_questions.failure_code` with

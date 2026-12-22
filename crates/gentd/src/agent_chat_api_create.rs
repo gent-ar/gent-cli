@@ -20,18 +20,20 @@ where
     L: gent_ports::AgentChatLedger + gent_ports::AgentChatWorkspaceLedger,
     G: AgentChatSelectionGate,
 {
-    let (request_id, receipt_id, workspace_path, branch, selection) = match frame {
+    let (request_id, receipt_id, workspace_path, branch, selection, account_id) = match frame {
         AgentChatIntentFrame::CreateConversation {
             request_id,
             receipt_id,
             workspace_path,
             selection,
+            account_id,
         } => (
             request_id,
             receipt_id,
             workspace_path,
             None,
             selection.ok_or("agent-chat conversation creation requires a model selection")?,
+            account_id,
         ),
         AgentChatIntentFrame::CreateWorktreeConversation {
             request_id,
@@ -39,12 +41,14 @@ where
             workspace_path,
             branch,
             selection,
+            account_id,
         } => (
             request_id,
             receipt_id,
             workspace_path,
             Some(branch),
             selection,
+            account_id,
         ),
         _ => return Err("only conversation creation frames create conversations".into()),
     };
@@ -57,6 +61,7 @@ where
         host_epoch,
         selection,
         workspace: workspace.record().clone(),
+        account_id,
     };
     let result = match branch {
         Some(branch) => {

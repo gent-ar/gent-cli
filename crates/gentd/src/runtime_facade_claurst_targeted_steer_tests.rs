@@ -271,6 +271,7 @@ fn switch_mid_turn(h: &Harness) -> AgentChatRunId {
     let switched = h
         .runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch".into()),
             receipt_id: ReceiptId("switch-receipt".into()),
             conversation_id: h.conversation_id.clone(),

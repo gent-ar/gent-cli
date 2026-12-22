@@ -14,6 +14,8 @@ pub struct LinkedConversationCreate {
     pub provider: Option<AgentChatProvider>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
@@ -45,6 +47,7 @@ impl LinkedConversationCreate {
             workspace_path: None,
             provider: None,
             model: None,
+            account_id: None,
             label,
             prompt: None,
             origin_tool_use_id: None,

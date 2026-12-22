@@ -51,6 +51,7 @@ pub trait ProviderUsageLedger: Send + Sync {
     fn record_provider_rate_limit(
         &self,
         provider: AgentChatProvider,
+        run_id: &str,
         limit: &ProviderRateLimit,
     ) -> Result<(), LedgerError>;
 

@@ -148,6 +148,8 @@ pub struct AgentChatConversationSummary {
     pub live_turn: Option<crate::LiveTurn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::AgentChatConversationWorktree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     #[serde(default)]
     pub state: crate::AgentChatConversationState,
 }
@@ -170,6 +172,8 @@ pub struct AgentChatRun {
     pub parent_run_id: Option<String>,
     pub selection: AgentChatSelection,
     pub state: AgentChatRunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// A normalized run state for an agent-chat client.

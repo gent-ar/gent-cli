@@ -214,6 +214,7 @@ fn codex_start(
     selected: &serde_json::Value,
 ) -> gent_drivers::codex_prompt_runner::CodexPromptStart {
     gent_drivers::codex_prompt_runner::CodexPromptStart {
+        home: gent_drivers::ProviderHome::Default,
         working_directory: None,
         workspace_root: root.into(),
         workspace_access: SandboxWorkspaceAccess::ReadWrite,

@@ -53,6 +53,7 @@ impl ConversationSummaryRunner for ClaurstSideQuestionRunner {
     fn run_summary(
         &self,
         provider: &str,
+        _account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
     ) -> Result<String, PortError> {

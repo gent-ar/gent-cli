@@ -151,9 +151,12 @@ where
     let resolver = ClaudeOnlyResolver::new(LockedProviderResolver::new(state.ledger().clone()));
     let summary_hook = Arc::new(ClaudeSummarySchedulerHook::new(
         state.ledger().clone(),
-        ClaudeSummaryRunner::new(Arc::new(ClaudeOnlyResolver::new(
-            LockedProviderResolver::new(state.ledger().clone()),
-        ))),
+        ClaudeSummaryRunner::new(
+            Arc::new(ClaudeOnlyResolver::new(LockedProviderResolver::new(
+                state.ledger().clone(),
+            ))),
+            None,
+        ),
     ));
     let runtime = PublicDriversRuntime::new_with_current_compatibility(
         profile,

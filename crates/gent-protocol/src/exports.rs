@@ -85,6 +85,7 @@ pub use crate::prompt_provider_provision::{
     PromptProviderProvisionState,
 };
 pub use crate::prompt_templates::{PROMPT_TEMPLATES_CAPABILITY, PromptTemplateFrame};
+pub use crate::provider_accounts::{PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame};
 pub use crate::provider_auth::{
     MAX_PROVIDER_AUTH_FRAME_BYTES, PROVIDER_AUTH_CAPABILITY, PROVIDER_AUTH_HANDOFF_CAPABILITY,
     PROVIDER_AUTH_LOGOUT_CAPABILITY, ProviderAuthFrame, ProviderAuthFrameError,

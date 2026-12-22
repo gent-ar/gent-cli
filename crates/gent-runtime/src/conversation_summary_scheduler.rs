@@ -47,6 +47,7 @@ where
                 latest(&artifacts, request.kind).map(|value| value.artifact_id.clone());
             match service.generate(
                 &request,
+                detail.summary.account_id.as_deref(),
                 format!("summary:{}", ReceiptId::new().0),
                 supersedes,
             ) {

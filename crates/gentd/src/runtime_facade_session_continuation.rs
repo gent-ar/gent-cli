@@ -43,6 +43,7 @@ impl RuntimeFacade {
             .ok_or("agent-chat reads are unavailable")?;
         if reads.detail(&conversation_id.0)?.current_run_id == message.run_id {
             self.exchange_agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+                account_id: None,
                 request_id: gent_types::AgentChatRequestId(format!("{}:switch", request_id.0)),
                 receipt_id: ReceiptId(format!("{}:switch", receipt_id.0)),
                 conversation_id: conversation_id.clone(),

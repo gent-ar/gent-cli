@@ -29,6 +29,7 @@ mod permissions_cli;
 mod prompt_hold;
 mod prompt_queue;
 mod prompt_templates_cli;
+mod provider_accounts_cli;
 mod provider_auth_cli;
 mod provider_lifecycle_cli;
 mod receipt_cli;

@@ -5,6 +5,7 @@ use std::{
 };
 
 use gent_core::{ProviderAuthEffect, ProviderAuthEvent, ProviderAuthState, reduce_provider_auth};
+use gent_drivers::ProviderHome;
 use gent_protocol::ProviderAuthFrame;
 use gent_types::{
     ProviderAuthChallenge, ProviderAuthLifecycle, ProviderAuthMethod, ProviderAuthProvider,
@@ -53,6 +54,7 @@ pub(crate) trait ProviderAuthPort: Send + Sync {
 #[derive(Clone)]
 pub(crate) struct StandaloneProviderAuthPort {
     executables: crate::provider_executables::ProviderExecutables,
+    home: ProviderHome,
     sessions: Arc<Mutex<Vec<ProviderAuthSession>>>,
     checks: ProviderAuthChecks,
     challenge_window: Duration,
@@ -64,15 +66,10 @@ pub(crate) struct StandaloneProviderAuthPort {
 }
 
 impl StandaloneProviderAuthPort {
-    #[cfg(test)]
-    fn for_test(executables: crate::provider_executables::ProviderExecutables) -> Self {
-        let control = crate::ordinary_lifecycle_control::OrdinaryLifecycleControl::new();
-        control.open_after_recovery();
-        Self::new(executables).with_lifecycle_control(control)
-    }
     pub(crate) fn new(executables: crate::provider_executables::ProviderExecutables) -> Self {
         Self {
             executables,
+            home: ProviderHome::Default,
             sessions: Arc::new(Mutex::new(Vec::new())),
             checks: Arc::new(Mutex::new(Vec::new())),
             challenge_window: AUTH_WINDOW,
@@ -136,7 +133,13 @@ impl StandaloneProviderAuthPort {
             });
         };
         let control = self.control()?;
-        let lock = match identified_lock(provider, &executable, self.probe_timeout, control) {
+        let lock = match identified_lock(
+            provider,
+            &executable,
+            self.probe_timeout,
+            &self.home,
+            control,
+        ) {
             Ok(lock) => lock,
             Err(ProviderLaunchError::TimedOut(_)) => return Ok(checking(request_id)),
             Err(ProviderLaunchError::Failed(message)) => return Err(message),
@@ -155,28 +158,24 @@ impl StandaloneProviderAuthPort {
             }
             sessions.remove(index);
         }
-        let Ok(lifecycle) = authentication(provider, &lock, self.probe_timeout, control) else {
+        let Ok(lifecycle) =
+            authentication(provider, &lock, self.probe_timeout, &self.home, control)
+        else {
             return Ok(checking(request_id));
         };
-        match lifecycle {
-            ProviderAuthLifecycle::Unauthenticated => {}
-            ProviderAuthLifecycle::Authenticated => {
-                let session = ProviderAuthSession::new(
-                    provider,
-                    lock,
-                    ProviderAuthLifecycle::Authenticated,
-                    Some(control.clone()),
-                );
-                let status = session.status();
+        if lifecycle != ProviderAuthLifecycle::Unauthenticated {
+            let session = ProviderAuthSession::new(
+                provider,
+                lock,
+                lifecycle,
+                self.home.clone(),
+                Some(control.clone()),
+            );
+            let status = session.status();
+            if lifecycle == ProviderAuthLifecycle::Authenticated {
                 sessions.push(session);
-                return Ok(ProviderAuthFrame::Status { request_id, status });
             }
-            lifecycle => {
-                let status =
-                    ProviderAuthSession::new(provider, lock, lifecycle, Some(control.clone()))
-                        .status();
-                return Ok(ProviderAuthFrame::Status { request_id, status });
-            }
+            return Ok(ProviderAuthFrame::Status { request_id, status });
         }
         let challenge = ProviderAuthChallenge {
             challenge_id: challenge_id(provider, &request_id, &lock.digest_sha256),
@@ -193,6 +192,7 @@ impl StandaloneProviderAuthPort {
             provider,
             state,
             lock,
+            home: self.home.clone(),
             login: None,
             device_login: None,
             lifecycle_control: Some(control.clone()),

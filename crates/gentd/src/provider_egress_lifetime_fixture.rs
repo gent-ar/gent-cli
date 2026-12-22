@@ -93,6 +93,7 @@ impl Fixture {
             mcp_deployment: Default::default(),
         });
         let launch = ProviderLaunch {
+            home: gent_drivers::ProviderHome::Default,
             permission_binding: Some(binding),
             run_id: Some("run".into()),
             provider: "claude".into(),

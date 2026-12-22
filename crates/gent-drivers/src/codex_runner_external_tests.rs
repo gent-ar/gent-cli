@@ -91,6 +91,7 @@ fn fixture(
         profile,
     };
     let launch = ProviderLaunch {
+        home: crate::ProviderHome::Default,
         permission_binding: Some(binding),
         run_id: Some("run".into()),
         lock,

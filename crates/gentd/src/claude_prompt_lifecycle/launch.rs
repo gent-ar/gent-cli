@@ -103,6 +103,12 @@ where
         selected_mcp_source_names
             .extend(crate::standalone_mcp_config::INTERNAL_SERVER_NAMES.map(str::to_owned));
     }
+    let home = runtime.home_for_run(
+        gent_types::AgentChatProvider::Claude,
+        conversation_id,
+        run_id,
+        std::path::Path::new(&workspace.canonical_path),
+    )?;
     let permission = runtime.conversation_policy(conversation_id, &workspace.workspace_id)?;
     runtime.runner().validate_permission_binding(
         gent_types::SandboxPermissionBinding::new(
@@ -160,6 +166,7 @@ where
                 .map(|config| config.disallowed_tools)
                 .unwrap_or_default(),
             recreate_session: false,
+            home,
         },
         permission,
     ))

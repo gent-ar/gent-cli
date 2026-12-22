@@ -83,7 +83,7 @@ pub(super) fn apply(connection: &mut Connection) -> Result<(), LedgerError> {
         ));
     }
     transaction.execute_batch(SCHEMA).map_err(storage_error)?;
-    transaction.commit().map_err(storage_error)
+    containment::ensure_status_indexes(transaction)
 }
 
 fn upgrade_through_v18(

@@ -8,6 +8,7 @@ use super::{
     CodexAppServerRunner, CodexRunStart, CodexRunnerError, OwnedRun, ProcessLauncher,
     ProviderProcess, sandbox,
 };
+use crate::ProviderHome;
 use crate::codex_turn::{CodexTurnDriver, CodexTurnEffect};
 use crate::lock::recheck;
 use crate::output_pump::{MAX_OUTPUT_CHUNK_BYTES, MAX_PROVIDER_FRAME_BYTES, ProviderOutputPump};
@@ -29,7 +30,7 @@ where
         self.launch(
             start.run_id,
             &start.lock,
-            (start.workspace_root, start.workspace_access),
+            (start.workspace_root, start.workspace_access, start.home),
             turn,
             initial,
         )
@@ -41,7 +42,7 @@ where
         self.launch(
             start.run_id,
             &start.lock,
-            (start.workspace_root, start.workspace_access),
+            (start.workspace_root, start.workspace_access, start.home),
             turn,
             initial,
         )
@@ -61,7 +62,7 @@ where
         &mut self,
         run_id: String,
         lock: &RunVersionLock,
-        (workspace_root, workspace_access): (PathBuf, SandboxWorkspaceAccess),
+        (workspace_root, workspace_access, home): (PathBuf, SandboxWorkspaceAccess, ProviderHome),
         mut turn: CodexTurnDriver,
         initial: Vec<CodexTurnEffect>,
     ) -> Result<(), CodexRunnerError> {
@@ -81,6 +82,7 @@ where
             intent: LaunchIntent::Start,
             workspace_root: Some(workspace_root),
             workspace_access,
+            home,
         };
         let require_evidence = self.launcher.requires_sandbox_evidence(&launch);
         let process = self.launcher.launch(&launch)?;

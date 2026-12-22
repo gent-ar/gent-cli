@@ -15,24 +15,26 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, Some(workspace), None)
+        create_conversation(self, create, Some(workspace), None, None)
     }
 
-    fn create_agent_chat_conversation_in_worktree(
+    fn create_agent_chat_conversation_placed(
         &self,
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
-        worktree: &AgentChatConversationWorktree,
+        worktree: Option<&AgentChatConversationWorktree>,
+        account_id: Option<&str>,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        if worktree.path.trim().is_empty()
-            || worktree.branch.trim().is_empty()
-            || worktree.path.contains('\0')
-        {
+        if worktree.is_some_and(|worktree| {
+            worktree.path.trim().is_empty()
+                || worktree.branch.trim().is_empty()
+                || worktree.path.contains('\0')
+        }) {
             return Err(LedgerError::Invariant(
                 "agent chat worktree binding is invalid".into(),
             ));
         }
-        create_conversation(self, create, Some(workspace), Some(worktree))
+        create_conversation(self, create, Some(workspace), worktree, account_id)
     }
 
     fn agent_chat_workspace_for_run(

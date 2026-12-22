@@ -211,6 +211,7 @@ fn a_kill_in_every_dispatch_state_delivers_each_queued_prompt_once_and_nothing_o
     assert_eq!(withdrawn(&ledger, &marked), 0);
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

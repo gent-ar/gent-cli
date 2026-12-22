@@ -110,6 +110,7 @@ fn launch_without_a_brokered_command_environment_is_rejected_before_any_spawn() 
     .with_gateway(gateway)
     .unwrap();
     let launch = ProviderLaunch {
+        home: crate::ProviderHome::Default,
         permission_binding: None,
         run_id: Some("run-1".into()),
         lock: lock.clone(),

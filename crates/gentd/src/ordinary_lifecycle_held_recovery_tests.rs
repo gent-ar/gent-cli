@@ -232,6 +232,7 @@ fn a_switch_carries_a_held_prompt_to_the_new_selection_without_starving_others()
     let current = held(&ledger, &old, "current-selection");
     ledger
         .switch_agent_chat_selection(&gent_types::AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: gent_types::ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

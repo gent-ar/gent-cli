@@ -62,6 +62,7 @@ fn unavailable(path: &str) -> Value {
 
 fn create(workspace_path: &str) -> AgentChatIntentFrame {
     AgentChatIntentFrame::CreateConversation {
+        account_id: None,
         request_id: AgentChatRequestId("create".into()),
         receipt_id: ReceiptId(format!("create:{workspace_path}")),
         workspace_path: workspace_path.into(),

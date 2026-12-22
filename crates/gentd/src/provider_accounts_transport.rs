@@ -1,0 +1,50 @@
+use gent_protocol::{PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame, write_json_frame};
+use gent_types::CapabilitySet;
+use serde_json::Value;
+use tokio::io::AsyncWrite;
+
+use crate::{
+    api::RuntimeApi,
+    provider_auth_transport::refusal,
+    transport::{off_runtime, write_error},
+};
+
+pub(super) async fn dispatch<S, R>(
+    stream: &mut S,
+    runtime: &R,
+    capabilities: &CapabilitySet,
+    raw: &Value,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
+where
+    S: AsyncWrite + Unpin,
+    R: RuntimeApi,
+{
+    if !capabilities
+        .0
+        .iter()
+        .any(|capability| capability == PROVIDER_ACCOUNTS_CAPABILITY)
+    {
+        return Ok(false);
+    }
+    let Ok(frame) = serde_json::from_value::<ProviderAccountsFrame>(raw.clone()) else {
+        return Ok(false);
+    };
+    if let ProviderAccountsFrame::AccountAuth { frame, .. } = &frame
+        && let Some((code, message)) = refusal(capabilities, frame)
+    {
+        write_error(stream, code, &message).await?;
+        return Ok(true);
+    }
+    let Some(host) = runtime.provider_accounts_port() else {
+        return Ok(false);
+    };
+    match off_runtime(runtime, move |_| host.exchange(frame)).await? {
+        Ok(reply) => write_json_frame(stream, &reply).await?,
+        Err(error) => error.write(stream).await?,
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "provider_accounts_transport_tests.rs"]
+mod tests;

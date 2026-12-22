@@ -39,6 +39,7 @@ impl Chat {
             AgentChatConversationAuthority::Approved,
         )
         .create(&AgentChatConversationRequest {
+            account_id: None,
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create".into()),
             host_epoch: HostEpoch(1),
@@ -142,6 +143,7 @@ impl Chat {
                 AgentChatSelectionSwitchAuthority::Approved,
             )
             .switch(&AgentChatSelectionSwitchRequest {
+                account_id: None,
                 request_id: AgentChatRequestId(id.into()),
                 receipt_id: ReceiptId(id.into()),
                 host_epoch: HostEpoch(1),

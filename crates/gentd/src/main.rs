@@ -196,6 +196,7 @@ mod prompt_provider_provision_boundary;
 mod prompt_provider_provision_transport;
 mod prompt_readiness_admission;
 mod prompt_template_transport;
+mod provider_accounts;
 mod provider_attachments;
 mod provider_auth_api;
 mod provider_auth_transport;

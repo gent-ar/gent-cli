@@ -171,3 +171,34 @@ fn a_v35_ledger_keeps_old_transcript_rows_untimed_and_projects_new_recorded_time
         ]
     );
 }
+
+#[test]
+fn a_v37_ledger_gets_empty_account_tables_and_every_run_stays_on_the_default_account() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    apply(&mut connection).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE agent_chat_run_accounts;
+             DROP TABLE provider_accounts;
+             DROP TABLE provider_account_rate_limits;
+             INSERT INTO conversations VALUES ('conversation');
+             INSERT INTO runs (run_id, provider, conversation_id) VALUES ('run', 'codex', 'conversation');
+             INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES ('turn', 'conversation', 'run', 1, 'completed');
+             INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode)
+             VALUES ('conversation', 'run', 'codex', 'fixture', 'default', 'ask');
+             UPDATE gent_schema SET identity = 'gent-fresh-schema-v37' WHERE singleton = 1;",
+        )
+        .unwrap();
+    apply(&mut connection).unwrap();
+    apply(&mut connection).unwrap();
+    let counts: (String, u64, u64, u64) = connection
+        .query_row(
+            "SELECT (SELECT identity FROM gent_schema), (SELECT COUNT(*) FROM turns),
+                    (SELECT COUNT(*) FROM agent_chat_conversations),
+                    (SELECT COUNT(*) FROM agent_chat_run_accounts) + (SELECT COUNT(*) FROM provider_accounts) + (SELECT COUNT(*) FROM provider_account_rate_limits)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (SCHEMA_ID.into(), 1, 1, 0));
+}

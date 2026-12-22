@@ -6,6 +6,7 @@ use std::{
 
 use gent_core::{ProviderAuthEvent, ProviderAuthState, reduce_provider_auth};
 use gent_drivers::{
+    ProviderHome,
     interrupt::{ProcessTreeControl, ProcessTreeSignal},
     supervisor::ProviderProcess,
 };
@@ -20,6 +21,7 @@ pub(super) struct ProviderAuthSession {
     pub(super) provider: ProviderAuthProvider,
     pub(super) state: ProviderAuthState,
     pub(super) lock: RunVersionLock,
+    pub(super) home: ProviderHome,
     pub(super) login: Option<LoginProcess>,
     pub(super) device_login: Option<CodexDeviceLogin>,
     pub(super) lifecycle_control:
@@ -37,6 +39,7 @@ impl ProviderAuthSession {
         provider: ProviderAuthProvider,
         lock: RunVersionLock,
         lifecycle: ProviderAuthLifecycle,
+        home: ProviderHome,
         lifecycle_control: Option<crate::ordinary_lifecycle_control::OrdinaryLifecycleControl>,
     ) -> Self {
         let status = ProviderAuthStatus {
@@ -54,6 +57,7 @@ impl ProviderAuthSession {
                 status: Some(status),
             },
             lock,
+            home,
             login: None,
             device_login: None,
             lifecycle_control,
@@ -229,5 +233,11 @@ fn auth_probe(
             "provider authentication admission is unavailable".into(),
         ));
     };
-    authentication(session.provider, &session.lock, timeout, control)
+    authentication(
+        session.provider,
+        &session.lock,
+        timeout,
+        &session.home,
+        control,
+    )
 }

@@ -37,6 +37,8 @@ pub enum AgentChatIntentFrame {
         workspace_path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection: Option<AgentChatSelection>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<String>,
     },
     CreateWorktreeConversation {
         request_id: AgentChatRequestId,
@@ -44,6 +46,8 @@ pub enum AgentChatIntentFrame {
         workspace_path: String,
         branch: String,
         selection: AgentChatSelection,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<String>,
     },
     ImportTranscript {
         request_id: AgentChatRequestId,
@@ -142,6 +146,8 @@ pub enum AgentChatIntentFrame {
         parent_run_id: AgentChatRunId,
         selection: AgentChatSelection,
         context_policy: ContextPolicy,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<String>,
     },
     Interrupt {
         request_id: AgentChatRequestId,

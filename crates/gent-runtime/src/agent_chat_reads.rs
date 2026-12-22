@@ -59,11 +59,26 @@ impl<L: AgentChatReadLedger> AgentChatReadService<L> {
         conversation_id: &str,
         run_id: &str,
     ) -> Result<AgentChatSelection, RuntimeError> {
+        self.run(conversation_id, run_id).map(|run| run.selection)
+    }
+
+    pub fn run_account(
+        &self,
+        conversation_id: &str,
+        run_id: &str,
+    ) -> Result<Option<String>, RuntimeError> {
+        self.run(conversation_id, run_id).map(|run| run.account_id)
+    }
+
+    fn run(
+        &self,
+        conversation_id: &str,
+        run_id: &str,
+    ) -> Result<gent_types::AgentChatRun, RuntimeError> {
         self.detail(conversation_id)?
             .runs
             .into_iter()
             .find(|run| run.run_id == run_id)
-            .map(|run| run.selection)
             .ok_or_else(|| invariant("agent-chat run is absent from its conversation"))
     }
 
@@ -365,6 +380,7 @@ mod tests {
 
     fn summary() -> AgentChatConversationSummary {
         AgentChatConversationSummary {
+            account_id: None,
             conversation_id: "conversation".into(),
             title: None,
             recap: None,

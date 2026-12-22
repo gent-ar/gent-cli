@@ -79,6 +79,7 @@ pub(super) fn run(replies: &[String]) -> (Vec<ClaudeRunnerEffect>, Vec<Vec<u8>>)
     );
     runner
         .start(ClaudeRunStart {
+            home: crate::ProviderHome::Default,
             run_id: "run".into(),
             message_id: "message".into(),
             lock: crate::lock::capture("claude", &executable, "2.1.291", "entry").unwrap(),

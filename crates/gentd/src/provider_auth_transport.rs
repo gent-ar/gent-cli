@@ -37,36 +37,8 @@ where
     let Ok(frame) = serde_json::from_value::<ProviderAuthFrame>(raw.clone()) else {
         return Ok(false);
     };
-    if let Some(extension) = required_extension(&frame)
-        && !capabilities
-            .0
-            .iter()
-            .any(|capability| capability == extension)
-    {
-        write_error(
-            stream,
-            "unsupportedCapability",
-            &format!("provider authentication requires {extension}"),
-        )
-        .await?;
-        return Ok(true);
-    }
-    if frame.validate().is_err() {
-        write_error(
-            stream,
-            "invalidProviderAuth",
-            "provider authentication request is invalid",
-        )
-        .await?;
-        return Ok(true);
-    }
-    if !is_client_request(&frame) {
-        write_error(
-            stream,
-            "invalidProviderAuth",
-            "provider authentication response frames are server-only",
-        )
-        .await?;
+    if let Some((code, message)) = refusal(capabilities, &frame) {
+        write_error(stream, code, &message).await?;
         return Ok(true);
     }
     match off_runtime(runtime, move |runtime| runtime.provider_auth(frame)).await? {
@@ -74,6 +46,35 @@ where
         Err(message) => write_error(stream, "providerAuthRejected", &message).await?,
     }
     Ok(true)
+}
+
+pub(crate) fn refusal(
+    capabilities: &CapabilitySet,
+    frame: &ProviderAuthFrame,
+) -> Option<(&'static str, String)> {
+    if let Some(extension) = required_extension(frame)
+        && !capabilities
+            .0
+            .iter()
+            .any(|capability| capability == extension)
+    {
+        return Some((
+            "unsupportedCapability",
+            format!("provider authentication requires {extension}"),
+        ));
+    }
+    if frame.validate().is_err() {
+        return Some((
+            "invalidProviderAuth",
+            "provider authentication request is invalid".into(),
+        ));
+    }
+    (!is_client_request(frame)).then(|| {
+        (
+            "invalidProviderAuth",
+            "provider authentication response frames are server-only".into(),
+        )
+    })
 }
 
 const fn required_extension(frame: &ProviderAuthFrame) -> Option<&'static str> {

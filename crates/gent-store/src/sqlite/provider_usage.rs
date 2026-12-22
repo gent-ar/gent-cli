@@ -1,5 +1,7 @@
 use gent_ports::{LedgerError, ProviderUsageLedger};
-use gent_types::{AgentChatProvider, ProviderRateLimit, ProviderUsage};
+use gent_types::{
+    AgentChatProvider, DEFAULT_PROVIDER_ACCOUNT_ID, ProviderRateLimit, ProviderUsage,
+};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::SqliteLedger;
@@ -12,15 +14,18 @@ impl ProviderUsageLedger for SqliteLedger {
     fn record_provider_rate_limit(
         &self,
         provider: AgentChatProvider,
+        run_id: &str,
         limit: &ProviderRateLimit,
     ) -> Result<(), LedgerError> {
         let connection = self.lock()?;
+        let account = super::agent_chat_runs::account(&connection, run_id)?
+            .unwrap_or_else(|| DEFAULT_PROVIDER_ACCOUNT_ID.into());
         let known = connection
             .query_row(
                 &format!(
-                    "{COLUMNS} FROM provider_rate_limits WHERE provider = ?1 AND limit_window = ?2"
+                    "{COLUMNS} FROM provider_account_rate_limits WHERE provider = ?1 AND account_id = ?2 AND limit_window = ?3"
                 ),
-                params![provider_name(provider), limit.window],
+                params![provider_name(provider), account, limit.window],
                 decode,
             )
             .optional()
@@ -37,9 +42,10 @@ impl ProviderUsageLedger for SqliteLedger {
         }
         connection
             .execute(
-                "INSERT OR REPLACE INTO provider_rate_limits (provider, limit_window, window_minutes, used_percent, resets_at, exhausted, updated_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
+                "INSERT OR REPLACE INTO provider_account_rate_limits (provider, account_id, limit_window, window_minutes, used_percent, resets_at, exhausted, updated_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
                 params![
                     provider_name(provider),
+                    account,
                     next.window,
                     next.window_minutes,
                     next.used_percent,
@@ -55,7 +61,7 @@ impl ProviderUsageLedger for SqliteLedger {
         let connection = self.lock()?;
         let mut statement = connection
             .prepare_cached(&format!(
-                "{COLUMNS}, provider, updated_at_unix_ms FROM provider_rate_limits WHERE resets_at IS NULL OR resets_at > unixepoch() ORDER BY provider, window_minutes, limit_window"
+                "{COLUMNS}, provider, updated_at_unix_ms, NULLIF(account_id, 'default') AS account FROM provider_account_rate_limits WHERE resets_at IS NULL OR resets_at > unixepoch() ORDER BY provider, account, window_minutes, limit_window"
             ))
             .map_err(storage_error)?;
         let rows = statement
@@ -63,6 +69,7 @@ impl ProviderUsageLedger for SqliteLedger {
                 Ok((
                     row.get::<_, String>(5)?,
                     row.get::<_, u64>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                     decode(row)?,
                 ))
             })
@@ -70,15 +77,19 @@ impl ProviderUsageLedger for SqliteLedger {
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage_error)?;
         let mut usage: Vec<ProviderUsage> = Vec::new();
-        for (name, updated_at_unix_ms, limit) in rows {
+        for (name, updated_at_unix_ms, account_id, limit) in rows {
             let provider = super::agent_chat_read_ledger::provider(&name)?;
-            match usage.last_mut().filter(|last| last.provider == provider) {
+            match usage
+                .last_mut()
+                .filter(|last| last.provider == provider && last.account_id == account_id)
+            {
                 Some(last) => {
                     last.updated_at_unix_ms = last.updated_at_unix_ms.max(updated_at_unix_ms);
                     last.limits.push(limit);
                 }
                 None => usage.push(ProviderUsage {
                     provider,
+                    account_id,
                     updated_at_unix_ms,
                     limits: vec![limit],
                 }),

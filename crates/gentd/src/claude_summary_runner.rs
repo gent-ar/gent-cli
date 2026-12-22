@@ -6,6 +6,7 @@ use std::{
 };
 
 use crate::claude_prompt_lifecycle::ClaudeSummaryHook;
+use crate::provider_accounts::{ProviderAccounts, account_home};
 use gent_drivers::{
     MAX_PROVIDER_FRAME_BYTES, PublicProvider, SystemLauncher,
     claude_turn_options::ClaudeTurnOptions,
@@ -17,7 +18,7 @@ use gent_drivers::{
 };
 use gent_ports::{ConversationSummaryRunner, PortError, PublicProviderResolver};
 use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
-use gent_types::{Command, HostEpoch, ReceiptId, SandboxWorkspaceAccess};
+use gent_types::{AgentChatProvider, Command, HostEpoch, ReceiptId, SandboxWorkspaceAccess};
 
 const DIAGNOSTIC_CAPTURE_BYTES: usize = 16 * 1024;
 const MAX_RUNTIME: Duration = crate::provider_launch_budget::launch_budget(Duration::from_secs(30));
@@ -26,6 +27,7 @@ const MAX_RUNTIME: Duration = crate::provider_launch_budget::launch_budget(Durat
 pub(crate) struct ClaudeSummaryRunner {
     launcher: SystemLauncher,
     resolver: Arc<dyn PublicProviderResolver>,
+    accounts: Option<ProviderAccounts>,
 }
 
 impl std::fmt::Debug for ClaudeSummaryRunner {
@@ -37,12 +39,16 @@ impl std::fmt::Debug for ClaudeSummaryRunner {
 }
 
 impl ClaudeSummaryRunner {
-    pub(crate) fn new(resolver: Arc<dyn PublicProviderResolver>) -> Self {
+    pub(crate) fn new(
+        resolver: Arc<dyn PublicProviderResolver>,
+        accounts: Option<ProviderAccounts>,
+    ) -> Self {
         Self {
             launcher: crate::node_runtime_lock::standalone_provider_launcher(
                 DIAGNOSTIC_CAPTURE_BYTES,
             ),
             resolver,
+            accounts,
         }
     }
 }
@@ -51,6 +57,7 @@ impl ConversationSummaryRunner for ClaudeSummaryRunner {
     fn run_summary(
         &self,
         provider: &str,
+        account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
     ) -> Result<String, PortError> {
@@ -72,7 +79,14 @@ impl ConversationSummaryRunner for ClaudeSummaryRunner {
             .resolver
             .resolve("claude")
             .map_err(|error| PortError::Unavailable(error.to_string()))?;
+        let home = account_home(
+            self.accounts.as_ref(),
+            AgentChatProvider::Claude,
+            account_id,
+            None,
+        )?;
         let launch = ProviderLaunch {
+            home,
             permission_binding: None,
             run_id: None,
             executable: PathBuf::from(&lock.canonical_path),

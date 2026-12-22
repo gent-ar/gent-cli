@@ -26,6 +26,7 @@ pub(super) struct LazyStandaloneProviderHost {
     coordinator_id: String,
     host_epoch: gent_types::HostEpoch,
     mcp_config: Option<StandaloneMcpConfig>,
+    accounts: Option<crate::provider_accounts::ProviderAccounts>,
     readiness: StandalonePublicProviderReadinessPort,
     host: Option<Box<dyn OrdinaryLifecycleHost>>,
     control: std::sync::Arc<
@@ -54,6 +55,7 @@ impl LazyStandaloneProviderHost {
             coordinator_id,
             host_epoch,
             mcp_config: config.mcp_config.clone(),
+            accounts: config.accounts.clone(),
             readiness,
             host: None,
             control,
@@ -96,6 +98,7 @@ impl LazyStandaloneProviderHost {
                             coordinator_id: self.coordinator_id.clone(),
                             host_epoch: self.host_epoch,
                             executables: self.executables.clone(),
+                            accounts: self.accounts.clone(),
                             mcp_config,
                             mcp_injection: self
                                 .mcp_config
@@ -118,6 +121,7 @@ impl LazyStandaloneProviderHost {
                             coordinator_id: self.coordinator_id.clone(),
                             host_epoch: self.host_epoch,
                             executables: self.executables.clone(),
+                            accounts: self.accounts.clone(),
                             mcp_servers: self
                                 .mcp_config
                                 .as_ref()

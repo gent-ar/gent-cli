@@ -119,6 +119,7 @@ pub(super) fn run(resources: Arc<dyn ProbeInputs>) -> Result<OsProbeWitness, Str
         },
     );
     let launch = ProviderLaunch {
+        home: gent_drivers::ProviderHome::Default,
         provider: "claude".into(),
         executable: Path::new(&resources.executable().canonical_path).into(),
         lock: resources.executable().clone(),

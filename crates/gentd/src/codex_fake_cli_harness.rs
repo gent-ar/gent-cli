@@ -191,6 +191,7 @@ fn boot(
         state.ledger().clone(),
         state.coordinator().clone(),
         &StandaloneCodexConfig {
+            accounts: None,
             mcp_injection: None,
             data_dir,
             coordinator_id: format!("gentd-{}", epoch.0),

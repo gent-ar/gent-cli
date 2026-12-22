@@ -214,6 +214,7 @@ where
             parent_run_id,
             selection,
             context_policy,
+            account_id,
         } => switch(
             switches,
             host_epoch,
@@ -224,6 +225,7 @@ where
                 parent_run_id,
                 selection,
                 context_policy,
+                account_id,
             },
         ),
         AgentChatIntentFrame::ForkConversation {

@@ -47,6 +47,7 @@ pub(super) fn save(
             "prompt run must belong to its conversation".into(),
         ));
     }
+    super::agent_chat_runs::require_account(&transaction, &prompt.run_id)?;
     let sequence = next_sequence(&transaction, &prompt.run_id)?;
     transaction.execute(
         &format!("INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, ?2, ?3, ?4, 'active', {})", super::liveness::EPOCH),

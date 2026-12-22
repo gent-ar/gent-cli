@@ -99,6 +99,7 @@ fn status_reopens_the_exact_active_challenge_and_cancel_remains_bound_to_it() {
         },
     );
     super::recover(&port.sessions).push(ProviderAuthSession {
+        home: gent_drivers::ProviderHome::Default,
         provider,
         state,
         lock,

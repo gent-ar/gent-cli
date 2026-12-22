@@ -162,8 +162,15 @@ impl SandboxedProviderLaunch for WindowsSandboxLauncher {
         }
         let stdin = child.stdin.take().ok_or(Error::ContainmentRejected)?;
         let stderr = child.stderr.take().ok_or(Error::ContainmentRejected)?;
-        let process = SystemProcess::new(child.finish(), stdin, stdout, stderr, self.output_limit)
-            .map_err(|error| Error::LaunchFailed(error.to_string()))?;
+        let process = SystemProcess::new(
+            child.finish(),
+            stdin,
+            stdout,
+            stderr,
+            self.output_limit,
+            &launch.home,
+        )
+        .map_err(|error| Error::LaunchFailed(error.to_string()))?;
         Ok(WindowsSandboxProcess {
             process: Some(process),
             forced: std::sync::atomic::AtomicBool::new(false),

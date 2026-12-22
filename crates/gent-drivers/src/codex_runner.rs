@@ -30,6 +30,7 @@ pub struct CodexRunStart {
     pub prompt: String,
     pub attachments: Vec<serde_json::Value>,
     pub interrupted_reply: Option<String>,
+    pub home: crate::ProviderHome,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

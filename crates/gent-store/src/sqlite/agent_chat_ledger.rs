@@ -10,9 +10,11 @@ mod prompt_dispatch_readiness;
 mod receipt;
 mod side_question;
 mod switch;
+mod switch_context;
 mod switch_in_place;
 mod switch_queue;
 use super::SqliteLedger;
+use super::agent_chat_runs::NewRun;
 use super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
 use super::reviewed_plan_values::{effort, mode, provider};
 use gent_ports::{AgentChatLedger, LedgerError};
@@ -31,7 +33,7 @@ impl AgentChatLedger for SqliteLedger {
         &self,
         create: &AgentChatConversationCreate,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, None, None)
+        create_conversation(self, create, None, None, None)
     }
 }
 
@@ -40,10 +42,11 @@ pub(super) fn create_conversation(
     create: &AgentChatConversationCreate,
     workspace: Option<&WorkspaceRecord>,
     worktree: Option<&AgentChatConversationWorktree>,
+    account_id: Option<&str>,
 ) -> Result<AgentChatConversationCreated, LedgerError> {
     validate(create)?;
     validate_workspace(workspace)?;
-    let command = command_for(create, workspace, worktree);
+    let command = command_for(create, workspace, worktree, account_id);
     let mut connection = ledger.lock()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -63,7 +66,7 @@ pub(super) fn create_conversation(
         ));
     }
     reject_receipt_id_collision(&transaction, create)?;
-    insert_rows(&transaction, create, workspace)?;
+    insert_rows(&transaction, create, workspace, account_id)?;
     if let Some(worktree) = worktree {
         transaction.execute("INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) VALUES (?1, ?2, ?3)", params![create.conversation_id.0, worktree.path, worktree.branch]).map_err(storage_error)?;
     }
@@ -200,6 +203,7 @@ fn insert_rows(
     transaction: &Transaction<'_>,
     create: &AgentChatConversationCreate,
     workspace: Option<&WorkspaceRecord>,
+    account_id: Option<&str>,
 ) -> Result<(), LedgerError> {
     if let Some(workspace) = workspace {
         transaction.execute("INSERT INTO workspaces (workspace_id, canonical_path) VALUES (?1, ?2) ON CONFLICT(workspace_id) DO NOTHING", params![workspace.workspace_id, workspace.canonical_path]).map_err(storage_error)?;
@@ -222,12 +226,17 @@ fn insert_rows(
             [&create.conversation_id.0],
         )
         .map_err(storage_error)?;
-    transaction
-        .execute(
-            "INSERT INTO runs (run_id, conversation_id, parent_run_id, provider) VALUES (?1, ?2, NULL, ?3)",
-            params![create.run_id.0, create.conversation_id.0, provider(create.selection.provider)],
-        )
-        .map_err(storage_error)?;
+    super::agent_chat_runs::insert(
+        transaction,
+        &NewRun {
+            run_id: &create.run_id.0,
+            conversation_id: &create.conversation_id.0,
+            parent_run_id: None,
+            selection: (&create.selection).into(),
+            account_id,
+            account_source: &create.conversation_id.0,
+        },
+    )?;
     let values = params![
         create.conversation_id.0,
         create.run_id.0,
@@ -238,7 +247,6 @@ fn insert_rows(
         workspace.map(|value| value.workspace_id.as_str()),
     ];
     transaction.execute("INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode, workspace_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", values).map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_run_selections (run_id, provider, model, effort, mode) VALUES (?1, ?2, ?3, ?4, ?5)", params![create.run_id.0, provider(create.selection.provider), create.selection.model, effort(create.selection.effort), mode(create.selection.mode)]).map_err(storage_error)?;
     Ok(())
 }
 
@@ -246,10 +254,14 @@ fn command_for(
     create: &AgentChatConversationCreate,
     workspace: Option<&WorkspaceRecord>,
     worktree: Option<&AgentChatConversationWorktree>,
+    account_id: Option<&str>,
 ) -> Command {
     let mut payload = json!({ "conversationId": create.conversation_id.0, "runId": create.run_id.0, "selection": create.selection, "workspaceId": workspace.map(|value| &value.workspace_id) });
     if let Some(worktree) = worktree {
         payload["worktree"] = json!(worktree);
+    }
+    if let Some(account_id) = account_id {
+        payload["accountId"] = json!(account_id);
     }
     Command {
         receipt_id: create.receipt_id.clone(),

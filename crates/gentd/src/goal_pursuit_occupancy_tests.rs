@@ -58,6 +58,7 @@ impl Goals {
             AgentChatConversationAuthority::Approved,
         )
         .create(&AgentChatConversationRequest {
+            account_id: None,
             request_id: AgentChatRequestId(format!("create-{name}")),
             receipt_id: ReceiptId(format!("create-{name}")),
             host_epoch: EPOCH,

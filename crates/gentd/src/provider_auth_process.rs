@@ -5,7 +5,7 @@ use std::{
 };
 
 use gent_drivers::{
-    ProcessLauncher,
+    ProcessLauncher, ProviderHome,
     interrupt::{ProcessTreeControl, ProcessTreeSignal},
     lock::capture,
     supervisor::{LaunchIntent, ProviderLaunch, ProviderProcess},
@@ -29,6 +29,7 @@ pub(super) fn identified_lock(
     provider: ProviderAuthProvider,
     executable: &Path,
     timeout: Duration,
+    home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<RunVersionLock, ProviderLaunchError> {
     let failed = |message: &str| ProviderLaunchError::Failed(message.into());
@@ -36,9 +37,9 @@ pub(super) fn identified_lock(
     let before = capture(name, executable, "unprobed", "provider-auth")
         .map_err(|_| failed("provider executable could not be locked"))?;
     let process =
-        launch(provider, &before, &["--version"], control).map_err(|error| failed(&error))?;
+        launch(provider, &before, &["--version"], home, control).map_err(|error| failed(&error))?;
     let success = exit_code_bounded(&process, timeout)? == Some(0);
-    let output = process.output().stdout.bytes;
+    let output = process.complete_output(timeout).stdout.bytes;
     if !success {
         return Err(failed("provider version probe failed"));
     }
@@ -65,13 +66,14 @@ pub(super) fn authentication(
     provider: ProviderAuthProvider,
     lock: &RunVersionLock,
     timeout: Duration,
+    home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<ProviderAuthLifecycle, ProviderLaunchError> {
     let arguments = match provider {
         ProviderAuthProvider::Claude => &["auth", "status", "--json"][..],
         ProviderAuthProvider::Codex => &["login", "status"][..],
     };
-    let Ok(process) = launch(provider, lock, arguments, control) else {
+    let Ok(process) = launch(provider, lock, arguments, home, control) else {
         return Ok(ProviderAuthLifecycle::Failed);
     };
     let code = match exit_code_bounded(&process, timeout) {
@@ -79,7 +81,7 @@ pub(super) fn authentication(
         Err(timed_out @ ProviderLaunchError::TimedOut(_)) => return Err(timed_out),
         Err(ProviderLaunchError::Failed(_)) => return Ok(ProviderAuthLifecycle::Failed),
     };
-    let output = process.output();
+    let output = process.complete_output(timeout);
     Ok(classify(
         provider,
         code,
@@ -140,9 +142,10 @@ pub(super) fn launch(
     provider: ProviderAuthProvider,
     lock: &RunVersionLock,
     arguments: &[&str],
+    home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<AuthProcess, String> {
-    let process = launch_interactive(provider, lock, arguments, control)?;
+    let process = launch_interactive(provider, lock, arguments, home, control)?;
     process
         .close_stdin()
         .map_err(|_| "provider authentication process could not start".to_owned())?;
@@ -153,6 +156,7 @@ pub(super) fn launch_interactive(
     provider: ProviderAuthProvider,
     lock: &RunVersionLock,
     arguments: &[&str],
+    home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<AuthProcess, String> {
     let permit = control.acquire_operation().map_err(|_| {
@@ -174,6 +178,7 @@ pub(super) fn launch_interactive(
             intent: LaunchIntent::Start,
             workspace_root: None,
             workspace_access: SandboxWorkspaceAccess::ReadOnly,
+            home: home.clone(),
         })
         .map_err(|_| "provider authentication process could not start".to_owned())?;
     Ok(AuthProcess::new(process, permit))

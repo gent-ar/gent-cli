@@ -83,6 +83,10 @@ mod server;
 #[path = "provider_egress_wire.rs"]
 mod wire;
 pub use composition::ProviderGatewayLease;
+#[cfg(all(test, windows))]
+pub(crate) use credential_reuse::credential_generation;
+#[cfg(windows)]
+pub(crate) use credential_reuse::forget_credentials;
 pub use probe_phase::CredentialProbePhase;
 pub use server::ProviderEgressBroker;
 #[cfg(all(test, windows))]

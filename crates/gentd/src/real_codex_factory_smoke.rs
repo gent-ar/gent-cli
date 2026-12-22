@@ -151,7 +151,7 @@ fn exercise(permission: PermissionMode, command_edit: bool) {
     )
     .unwrap();
     runner
-        .start(CodexRunStart {
+        .start(CodexRunStart { home: gent_drivers::ProviderHome::Default,
             run_id: run.clone(),
             lock,
             session: CodexSessionConfig {

@@ -34,6 +34,7 @@ impl AgentChatReadLedger for Ledger {
             summary: summary(self.provider),
             current_run_id: "run".into(),
             runs: vec![AgentChatRun {
+                account_id: None,
                 run_id: "run-1".into(),
                 parent_run_id: None,
                 selection: selection(self.provider),
@@ -294,6 +295,7 @@ fn wake() -> PromptWake {
 
 fn summary(provider: AgentChatProvider) -> AgentChatConversationSummary {
     AgentChatConversationSummary {
+        account_id: None,
         conversation_id: "conversation-1".into(),
         title: None,
         recap: None,

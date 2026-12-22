@@ -50,6 +50,7 @@ fn start(root: &Path) -> ClaudeRunStart {
     let executable = root.join("claude");
     std::fs::write(&executable, "test executable").unwrap();
     ClaudeRunStart {
+        home: gent_drivers::ProviderHome::Default,
         run_id: "run-1".into(),
         message_id: "message-1".into(),
         lock: capture("claude", &executable, "2.1.0", "entry").unwrap(),

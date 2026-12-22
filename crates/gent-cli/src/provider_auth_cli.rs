@@ -10,6 +10,10 @@ use gent_types::{
 use serde_json::Value;
 use std::{future::Future, path::PathBuf, time::Duration};
 
+#[path = "provider_auth_cli_notices.rs"]
+mod notices;
+use notices::{login_notice, logout_notice};
+
 const SETTLE_POLL: Duration = Duration::from_millis(500);
 const SETTLE_LIMIT: Duration = Duration::from_secs(600);
 
@@ -22,6 +26,12 @@ pub(crate) enum ProviderAuthCommand {
         provider: ProviderArgument,
         #[arg(long, help = "Wait until Gentd finishes checking the provider account")]
         wait: bool,
+        #[arg(
+            long,
+            value_name = "ID",
+            help = "Account id from `gent accounts list` [default: the default account]"
+        )]
+        account: Option<String>,
     },
     #[command(about = "Start the provider-owned browser login flow through Gentd")]
     Login {
@@ -29,11 +39,23 @@ pub(crate) enum ProviderAuthCommand {
         provider: ProviderArgument,
         #[arg(long, help = "Sign out first, then sign in again with another account")]
         again: bool,
+        #[arg(
+            long,
+            value_name = "ID",
+            help = "Account id from `gent accounts list` [default: the default account]"
+        )]
+        account: Option<String>,
     },
     #[command(about = "Sign out of the provider account through Gentd")]
     Logout {
         #[arg(help = "Provider to sign out of")]
         provider: ProviderArgument,
+        #[arg(
+            long,
+            value_name = "ID",
+            help = "Account id from `gent accounts list` [default: the default account]"
+        )]
+        account: Option<String>,
     },
 }
 
@@ -50,14 +72,30 @@ pub(crate) async fn execute(
     command: ProviderAuthCommand,
 ) -> Result<(), Box<dyn std::error::Error>> {
     match command {
-        ProviderAuthCommand::Status { provider, wait } => {
-            crate::command_execution::print(status(data_dir, no_autostart, provider, wait).await?)?;
+        ProviderAuthCommand::Status {
+            provider,
+            wait,
+            account,
+        } => {
+            crate::command_execution::print(
+                status(data_dir, no_autostart, account.as_deref(), provider, wait).await?,
+            )?;
         }
-        ProviderAuthCommand::Login { provider, again } => {
-            println!("{}", login(data_dir, no_autostart, provider, again).await?);
+        ProviderAuthCommand::Login {
+            provider,
+            again,
+            account,
+        } => {
+            println!(
+                "{}",
+                login(data_dir, no_autostart, account.as_deref(), provider, again).await?
+            );
         }
-        ProviderAuthCommand::Logout { provider } => {
-            println!("{}", logout(data_dir, no_autostart, provider).await?);
+        ProviderAuthCommand::Logout { provider, account } => {
+            println!(
+                "{}",
+                logout(data_dir, no_autostart, account.as_deref(), provider).await?
+            );
         }
     }
     Ok(())
@@ -66,6 +104,7 @@ pub(crate) async fn execute(
 pub(crate) async fn login_interactive(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
+    account: Option<&str>,
     provider: ProviderArgument,
 ) -> Result<String, String> {
     let provider = provider.into();
@@ -73,6 +112,7 @@ pub(crate) async fn login_interactive(
     let response = exchange(
         data_dir.clone(),
         no_autostart,
+        account,
         ProviderAuthFrame::LoginRequest {
             request_id,
             provider,
@@ -88,6 +128,7 @@ pub(crate) async fn login_interactive(
             let selected = exchange(
                 data_dir,
                 no_autostart,
+                account,
                 ProviderAuthFrame::SelectMethod {
                     request_id: uuid::Uuid::new_v4().to_string(),
                     selection: ProviderAuthMethodSelection {
@@ -106,24 +147,27 @@ pub(crate) async fn login_interactive(
 pub(crate) async fn login(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
+    account: Option<&str>,
     provider: ProviderArgument,
     again: bool,
 ) -> Result<String, String> {
     if again {
-        logout(data_dir.clone(), no_autostart, provider).await?;
+        logout(data_dir.clone(), no_autostart, account, provider).await?;
     }
-    login_interactive(data_dir, no_autostart, provider).await
+    login_interactive(data_dir, no_autostart, account, provider).await
 }
 
 pub(crate) async fn logout(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
+    account: Option<&str>,
     provider: ProviderArgument,
 ) -> Result<String, String> {
     let provider = provider.into();
     let frame = exchange(
         data_dir,
         no_autostart,
+        account,
         ProviderAuthFrame::LogoutRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
             provider,
@@ -136,6 +180,7 @@ pub(crate) async fn logout(
 pub(crate) async fn status(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
+    account: Option<&str>,
     provider: ProviderArgument,
     wait: bool,
 ) -> Result<ProviderAuthFrame, String> {
@@ -143,6 +188,7 @@ pub(crate) async fn status(
         exchange(
             data_dir.clone(),
             no_autostart,
+            account,
             ProviderAuthFrame::StatusRequest {
                 request_id: uuid::Uuid::new_v4().to_string(),
                 provider: provider.into(),
@@ -195,8 +241,13 @@ impl From<ProviderArgument> for ProviderAuthProvider {
 async fn exchange(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
+    account: Option<&str>,
     request: ProviderAuthFrame,
 ) -> Result<ProviderAuthFrame, String> {
+    if let Some(account_id) = account {
+        return crate::provider_accounts_cli::auth(data_dir, no_autostart, account_id, request)
+            .await;
+    }
     let (mut stream, capabilities) =
         crate::local_ipc::connect_and_negotiate(data_dir, no_autostart)
             .await
@@ -220,69 +271,6 @@ async fn exchange(
         .map_err(|error| error.to_string())?;
     serde_json::from_value(raw)
         .map_err(|_| "gentd returned an invalid provider authentication frame".into())
-}
-
-fn login_notice(
-    provider: ProviderAuthProvider,
-    frame: ProviderAuthFrame,
-) -> Result<String, String> {
-    let label = label(provider);
-    let (ProviderAuthFrame::Status { status, .. }
-    | ProviderAuthFrame::SelectionAccepted { status, .. }) = frame
-    else {
-        return Err("gentd returned an invalid provider authentication response".into());
-    };
-    match status.lifecycle {
-        ProviderAuthLifecycle::NotInstalled => Err(format!(
-            "{label} is not installed in the managed runtime. Start a {label} conversation first."
-        )),
-        ProviderAuthLifecycle::Authenticated => Ok(format!(
-            "{label} is authenticated. You can continue this conversation."
-        )),
-        ProviderAuthLifecycle::Verifying => Ok(format!(
-            "{label} sign-in is active in your browser. Gentd will verify it when you return."
-        )),
-        ProviderAuthLifecycle::Checking => Err(format!(
-            "Gentd is still checking {label}. Run `gent auth status {} --wait`, then try again.",
-            label.to_lowercase()
-        )),
-        ProviderAuthLifecycle::Cancelled => Err(format!("{label} sign-in was cancelled.")),
-        ProviderAuthLifecycle::Expired | ProviderAuthLifecycle::TimedOut => {
-            Err(format!("{label} sign-in expired. Run /login to try again."))
-        }
-        ProviderAuthLifecycle::ProviderChanged => Err(format!(
-            "{label} changed during sign-in. Run /login to try again."
-        )),
-        ProviderAuthLifecycle::Failed => Err(format!("{label} sign-in could not be started.")),
-        _ => Err(format!("{label} is not authenticated.")),
-    }
-}
-
-const fn label(provider: ProviderAuthProvider) -> &'static str {
-    match provider {
-        ProviderAuthProvider::Claude => "Claude",
-        ProviderAuthProvider::Codex => "Codex",
-    }
-}
-
-fn logout_notice(
-    provider: ProviderAuthProvider,
-    frame: &ProviderAuthFrame,
-) -> Result<String, String> {
-    let label = label(provider);
-    let ProviderAuthFrame::Status { status, .. } = frame else {
-        return Err("gentd returned an invalid provider authentication response".into());
-    };
-    match status.lifecycle {
-        ProviderAuthLifecycle::Unauthenticated => Ok(format!("Signed out of {label}.")),
-        ProviderAuthLifecycle::NotInstalled => Err(format!(
-            "{label} is not installed in the managed runtime. Start a {label} conversation first."
-        )),
-        ProviderAuthLifecycle::Authenticated => {
-            Err(format!("{label} is still signed in after sign-out."))
-        }
-        _ => Err(format!("{label} sign-out could not be confirmed.")),
-    }
 }
 
 #[cfg(test)]

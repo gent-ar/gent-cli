@@ -176,6 +176,7 @@ async fn transcript_rejects_an_event_without_shared_durable_ids() {
 
 fn test_summary(conversation_id: &str) -> AgentChatConversationSummary {
     AgentChatConversationSummary {
+        account_id: None,
         conversation_id: conversation_id.into(),
         title: None,
         recap: None,

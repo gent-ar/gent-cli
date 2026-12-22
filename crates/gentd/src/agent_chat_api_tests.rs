@@ -249,6 +249,7 @@ fn services() -> (
 
 fn create(workspace: &std::path::Path) -> AgentChatIntentFrame {
     AgentChatIntentFrame::CreateConversation {
+        account_id: None,
         request_id: AgentChatRequestId("create-request".into()),
         receipt_id: ReceiptId("create-receipt".into()),
         workspace_path: workspace.display().to_string(),

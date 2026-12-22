@@ -112,6 +112,7 @@ fn switch(
 ) -> AgentChatRunId {
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId(format!("receipt-{key}")),
             idempotency_key: key.into(),
             host_epoch: EPOCH,

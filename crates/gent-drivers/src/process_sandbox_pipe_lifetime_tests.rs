@@ -35,7 +35,15 @@ fn owned_os_exit_peek_does_not_join_a_live_descendant_pipe() {
     let stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
-    let process = SystemProcess::new(child, stdin, stdout, stderr, 4096).unwrap();
+    let process = SystemProcess::new(
+        child,
+        stdin,
+        stdout,
+        stderr,
+        4096,
+        &crate::ProviderHome::Default,
+    )
+    .unwrap();
     let started = std::time::Instant::now();
     let mut observed = None;
     while started.elapsed() < Duration::from_secs(2) {
@@ -88,7 +96,15 @@ fn exit_is_decided_while_a_grandchild_still_holds_the_inherited_stdout() {
     let stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
-    let process = SystemProcess::new(child, stdin, stdout, stderr, 64 * 1024).unwrap();
+    let process = SystemProcess::new(
+        child,
+        stdin,
+        stdout,
+        stderr,
+        64 * 1024,
+        &crate::ProviderHome::Default,
+    )
+    .unwrap();
     let started = std::time::Instant::now();
     let mut seen = Vec::new();
     let mut exit = None;
@@ -134,7 +150,15 @@ fn dropping_a_provider_kills_descendants_that_outlived_their_parent() {
     let stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
-    let process = SystemProcess::new(child, stdin, stdout, stderr, 4096).unwrap();
+    let process = SystemProcess::new(
+        child,
+        stdin,
+        stdout,
+        stderr,
+        4096,
+        &crate::ProviderHome::Default,
+    )
+    .unwrap();
     let tree = process.tree.lock().unwrap();
     let job = tree.as_ref().unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);

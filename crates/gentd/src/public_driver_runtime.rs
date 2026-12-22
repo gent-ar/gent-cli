@@ -31,6 +31,7 @@ pub(crate) struct PublicDriversRuntime<L, D, R> {
     attachment_root: Option<PathBuf>,
     codex_attachment_root: Option<PathBuf>,
     internal_mcp: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
+    accounts: Option<crate::provider_accounts::ProviderAccounts>,
 }
 impl<L, D, R> PublicDriversRuntime<L, D, R>
 where
@@ -230,6 +231,8 @@ impl<L: AgentChatReadLedger, D, R> PublicDriversRuntime<L, D, R> {
     }
 }
 
+#[path = "public_driver_runtime_accounts.rs"]
+mod accounts;
 #[path = "public_driver_runtime_composition.rs"]
 mod composition;
 mod context;

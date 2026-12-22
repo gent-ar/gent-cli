@@ -1,3 +1,4 @@
+use crate::provider_accounts::{ProviderAccounts, UserHomes, host::ProviderAccountHost};
 use std::path::Path;
 
 use crate::{
@@ -39,6 +40,36 @@ pub(super) fn mcp_settings(
     })
 }
 
+pub(super) fn provider_accounts(
+    state: &crate::runtime_facade::DaemonCompositionState,
+    data_dir: &std::path::Path,
+) -> ProviderAccounts {
+    ProviderAccounts::new(state.ledger().clone(), data_dir, UserHomes::detect())
+}
+
+pub(super) fn provider_auth(
+    accounts: ProviderAccounts,
+    executables: crate::provider_executables::ProviderExecutables,
+    authority: &crate::standalone_authority_composition::StandaloneAuthorityRuntime,
+) -> (
+    std::sync::Arc<dyn crate::provider_auth_api::ProviderAuthPort>,
+    ProviderAccountHost,
+) {
+    let auth = crate::provider_auth_api::StandaloneProviderAuthPort::new(executables)
+        .with_lifecycle_control(authority.lifecycle_control());
+    let ingress = authority.prompt_ingress();
+    let host = ProviderAccountHost::new(accounts, auth.clone(), move || {
+        let request = crate::provider_warm_pool::WarmPoolRequest {
+            now: std::time::Instant::now(),
+            target: None,
+        };
+        if let Err(error) = ingress.tend_warm_pool(None, &request) {
+            eprintln!("idle provider processes were not stopped: {error}");
+        }
+    });
+    (std::sync::Arc::new(auth), host)
+}
+
 pub(super) async fn serve_until_stopped(
     authority: StandaloneAuthorityRuntime,
     runtime: RuntimeFacade,
@@ -60,6 +91,9 @@ pub(super) async fn serve_until_stopped(
             .clone()
             .run_linked_wakes(recovered.lifecycle_control()),
     );
+    if let Some(accounts) = crate::api::RuntimeApi::provider_accounts_port(&runtime) {
+        tokio::task::spawn_blocking(move || accounts.finish_removals());
+    }
     let serve = daemon_bootstrap::serve_ordinary(runtime, args, data_dir);
     tokio::pin!(serve);
     let control = recovered.lifecycle_control();

@@ -79,6 +79,7 @@ fn follow_up_input_is_a_new_user_frame_without_a_resume_session() {
 
 fn start() -> ClaudeRunStart {
     ClaudeRunStart {
+        home: crate::ProviderHome::Default,
         run_id: "run".into(),
         message_id: "message".into(),
         lock: RunVersionLock {

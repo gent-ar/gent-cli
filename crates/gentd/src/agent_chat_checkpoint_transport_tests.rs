@@ -64,6 +64,7 @@ async fn an_admitted_prompt_checkpoints_the_workspace_and_restore_waits_for_the_
     .unwrap();
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("conversation-1".into()),
             workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {

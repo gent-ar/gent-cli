@@ -85,6 +85,7 @@ fn create(
 ) -> (AgentChatConversationId, AgentChatRunId) {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create-projection".into()),
             receipt_id: ReceiptId("receipt-create-projection".into()),
             workspace_path: workspace.display().to_string(),

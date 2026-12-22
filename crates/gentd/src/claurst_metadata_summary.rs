@@ -7,6 +7,7 @@ impl ConversationSummaryRunner for ClaurstMetadataSummaryRunner {
     fn run_summary(
         &self,
         provider: &str,
+        _account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
     ) -> Result<String, PortError> {
@@ -59,6 +60,7 @@ mod tests {
         let response = ClaurstMetadataSummaryRunner
             .run_summary(
                 "claurst",
+                None,
                 "qwen",
                 "Return JSON with one short `title` string and an empty `recap` string.\n\nuser: Fix silent prompts\nassistant: Done",
             )
@@ -74,6 +76,7 @@ mod tests {
         let response = ClaurstMetadataSummaryRunner
             .run_summary(
                 "claurst",
+                None,
                 "qwen",
                 "Return JSON with an empty `title` string and a concise `recap` string.\n\nuser: one\nassistant: two\nuser: three\nassistant: four",
             )

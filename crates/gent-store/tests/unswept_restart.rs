@@ -137,6 +137,7 @@ fn a_provider_turn_left_running_on_an_earlier_run_neither_runs_nor_blocks_the_ne
     );
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(2),

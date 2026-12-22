@@ -25,6 +25,7 @@ fn builds_both_local_provider_hosts_and_a_demand_driven_router() {
     let runtime = compose_standalone_authority(
         &state,
         &StandaloneAuthorityConfig {
+            accounts: None,
             data_dir: directory.path().into(),
             executables: crate::provider_executables::ProviderExecutables::standalone(
                 Some(claude),
@@ -58,6 +59,7 @@ fn starts_without_node_or_provider_executables_until_a_public_provider_is_select
     let runtime = compose_standalone_authority(
         &state,
         &StandaloneAuthorityConfig {
+            accounts: None,
             data_dir: directory.path().into(),
             executables: crate::provider_executables::ProviderExecutables::standalone(
                 None,
@@ -100,6 +102,7 @@ fn defers_explicit_provider_path_validation_until_its_provider_is_selected() {
     let runtime = compose_standalone_authority(
         &state,
         &StandaloneAuthorityConfig {
+            accounts: None,
             data_dir: directory.path().into(),
             executables: crate::provider_executables::ProviderExecutables::standalone(
                 Some(claude),
@@ -136,6 +139,7 @@ fn a_provider_that_is_not_installed_is_never_started_and_waking_it_is_not_a_fail
     )
     .unwrap();
     let config = StandaloneAuthorityConfig {
+        accounts: None,
         data_dir: directory.path().into(),
         executables: crate::provider_executables::ProviderExecutables::standalone(
             None,

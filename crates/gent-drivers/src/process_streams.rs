@@ -2,7 +2,9 @@ use std::io::Read;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
+const DRAIN_POLL: Duration = Duration::from_millis(2);
 const STDOUT_QUEUE_CHUNKS: usize = 16;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -54,6 +56,20 @@ impl ProcessStreams {
         recover_lock(&self.output).clone()
     }
 
+    pub(crate) fn complete_output(&self, window: Duration) -> ProcessOutput {
+        let deadline = Instant::now() + window;
+        loop {
+            let complete = recover_lock(&self.readers)
+                .iter()
+                .all(JoinHandle::is_finished);
+            while self.next_stdout_chunk().is_some() {}
+            if complete || Instant::now() >= deadline {
+                return self.output();
+            }
+            thread::sleep(DRAIN_POLL);
+        }
+    }
+
     #[must_use]
     pub(crate) fn next_stdout_chunk(&self) -> Option<Vec<u8>> {
         recover_lock(&self.stdout).try_recv().ok()
@@ -64,6 +80,13 @@ impl ProcessStreams {
         for reader in recover_lock(&self.readers).drain(..) {
             let _ = reader.join();
         }
+    }
+}
+
+impl crate::process::SystemProcess {
+    #[must_use]
+    pub fn complete_output(&self, window: Duration) -> ProcessOutput {
+        self.streams.complete_output(window)
     }
 }
 
@@ -123,4 +146,40 @@ fn append(output: &mut ProcessOutput, chunk: &[u8], limit: usize, stream: Stream
 
 fn recover_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Late(bool);
+
+    impl Read for Late {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if std::mem::replace(&mut self.0, true) {
+                return Ok(0);
+            }
+            thread::sleep(Duration::from_millis(100));
+            buffer[..4].copy_from_slice(b"late");
+            Ok(4)
+        }
+    }
+
+    #[test]
+    fn complete_output_includes_what_the_readers_had_not_read_yet() {
+        let streams = ProcessStreams::new(Late(false), Late(false), 64);
+        assert!(streams.output().stdout.bytes.is_empty());
+        let output = streams.complete_output(Duration::from_secs(10));
+        assert_eq!(output.stdout.bytes, b"late");
+        assert_eq!(output.stderr.bytes, b"late");
+    }
+
+    #[test]
+    fn complete_output_does_not_wait_past_its_window() {
+        let streams = ProcessStreams::new(Late(false), Late(false), 64);
+        assert_eq!(
+            streams.complete_output(Duration::ZERO),
+            ProcessOutput::default()
+        );
+    }
 }

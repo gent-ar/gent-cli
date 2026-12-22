@@ -17,6 +17,7 @@ pub(crate) struct AgentChatSideQuestionRunnerSources {
     pub(crate) data_dir: PathBuf,
     pub(crate) executables: ProviderExecutables,
     pub(crate) claurst_models: Option<Arc<dyn ClaurstSideQuestionModels>>,
+    pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
 }
 
 impl AgentChatSideQuestionRunnerSources {
@@ -45,7 +46,10 @@ impl AgentChatSideQuestionRunnerSources {
             .executables
             .locks(AgentChatProvider::Claude)
             .map_err(|error| PortError::Unavailable(error.to_string()))?;
-        Ok(Box::new(ClaudeSummaryRunner::new(Arc::new(resolver))))
+        Ok(Box::new(ClaudeSummaryRunner::new(
+            Arc::new(resolver),
+            self.accounts.clone(),
+        )))
     }
 
     fn codex_runner(
@@ -61,6 +65,7 @@ impl AgentChatSideQuestionRunnerSources {
             crate::node_runtime_lock::standalone_provider_launcher(STREAM_CAPTURE_BYTES),
             Arc::new(resolver),
             workspace_root,
+            self.accounts.clone(),
         )))
     }
 }

@@ -224,6 +224,7 @@ pub(super) fn seed_conversation(
 ) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(gent_protocol::AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("conversation-1".into()),
             workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {

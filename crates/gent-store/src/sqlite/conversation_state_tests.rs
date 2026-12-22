@@ -344,7 +344,7 @@ fn a_ledger_written_before_conversation_states_gains_them_on_open() {
              DROP TRIGGER agent_chat_conversation_state_permission_requested;
              DROP TRIGGER agent_chat_conversation_state_prompt_admitted;
              DROP TABLE agent_chat_conversation_states;
-             DROP TABLE provider_rate_limits;",
+             DROP TABLE provider_account_rate_limits;",
         )
         .unwrap();
     drop(connection);

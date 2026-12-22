@@ -100,6 +100,7 @@ pub(crate) struct RuntimeFacade {
     agent_chat_permission_port:
         Option<std::sync::Arc<dyn crate::agent_chat_permission_api::AgentChatPermissionPort>>,
     model_catalog: Option<Arc<dyn ModelCatalogPort>>,
+    provider_accounts: Option<Arc<crate::provider_accounts::host::ProviderAccountHost>>,
     goals: GoalService<SqliteLedger>,
     prompt_templates: gent_runtime::PromptTemplateService<SqliteLedger>,
     reviewed_plans: ReviewedPlanService<SqliteLedger>,
@@ -241,6 +242,7 @@ impl RuntimeFacade {
             conversation_links: agent_chat_enabled.then(|| ledger.clone()),
             agent_chat_permission_port,
             model_catalog: None,
+            provider_accounts: None,
             turn_follow_source,
             conversation_activity,
             ordinary_prompt_ingress,

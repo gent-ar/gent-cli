@@ -86,6 +86,7 @@ fn create(ledger: SqliteLedger) -> (gent_types::AgentChatConversationId, AgentCh
     let result =
         AgentChatConversationService::new(ledger, AgentChatConversationAuthority::Approved)
             .create(&AgentChatConversationRequest {
+                account_id: None,
                 request_id: AgentChatRequestId("create".into()),
                 receipt_id: ReceiptId("create-receipt".into()),
                 host_epoch: HostEpoch(1),
@@ -133,6 +134,7 @@ fn switch(
 ) -> AgentChatRunId {
     let result = service
         .switch(&AgentChatSelectionSwitchRequest {
+            account_id: None,
             request_id: AgentChatRequestId(id.into()),
             receipt_id: ReceiptId(format!("{id}-receipt")),
             host_epoch: HostEpoch(1),

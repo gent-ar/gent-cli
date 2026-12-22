@@ -26,6 +26,7 @@ fn claude_actual_preflight_requires_a_live_exact_injected_launch_and_accepts_ear
         .prepare(
             "run".into(),
             ClaudePromptStart {
+                home: gent_drivers::ProviderHome::Default,
                 conversation_id: "conversation".into(),
                 message_id: "message".into(),
                 workspace_root: root.path().into(),

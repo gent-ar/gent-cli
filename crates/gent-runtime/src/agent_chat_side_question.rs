@@ -175,6 +175,7 @@ impl<L: Clone + AgentChatReadLedger + AgentChatSideQuestionLedger> AgentChatSide
         let runner = resolve_runner(provider, detail.summary.execution_path())?;
         Ok(runner.run_summary(
             provider_name(provider),
+            detail.summary.account_id.as_deref(),
             &detail.summary.selection.model,
             &prompt,
         )?)

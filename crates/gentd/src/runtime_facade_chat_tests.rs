@@ -56,6 +56,7 @@ fn durable_chat_authority_advertises_and_serves_only_normalized_read_models() {
     .unwrap();
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("request-1".into()),
             receipt_id: ReceiptId("receipt-1".into()),
             workspace_path: directory.path().display().to_string(),
@@ -111,6 +112,7 @@ fn selection_switch_mid_turn_is_accepted_and_applies_from_the_next_turn() {
     .unwrap();
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create-mid-turn".into()),
             receipt_id: ReceiptId("receipt-create-mid-turn".into()),
             workspace_path: directory.path().display().to_string(),
@@ -186,6 +188,7 @@ fn selection_switch_mid_turn_is_accepted_and_applies_from_the_next_turn() {
     };
     let switched = runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch-mid-turn".into()),
             receipt_id: ReceiptId("receipt-switch-mid-turn".into()),
             conversation_id: conversation_id.clone(),
@@ -242,6 +245,7 @@ fn historical_import_is_durable_idempotent_and_precedes_live_prompts() {
     .unwrap();
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create-history".into()),
             receipt_id: ReceiptId("receipt-history".into()),
             workspace_path: directory.path().display().to_string(),
@@ -347,6 +351,7 @@ fn create_conversation(
 ) {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("receipt-create-{key}")),
             workspace_path: workspace.display().to_string(),
@@ -519,6 +524,7 @@ fn switching_from_a_superseded_parent_is_a_typed_rejection() {
     let (conversation_id, root) = create_conversation(&runtime, "switch", directory.path());
     let switch = |request: &str, parent: &gent_types::AgentChatRunId| {
         runtime.agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId(request.into()),
             receipt_id: ReceiptId(format!("receipt-{request}")),
             conversation_id: conversation_id.clone(),
@@ -556,6 +562,7 @@ fn conversation_reads_never_inspect_the_workspace_git_repository() {
     let runtime = chat_runtime(directory.path());
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create-broken-git".into()),
             receipt_id: ReceiptId("receipt-create-broken-git".into()),
             workspace_path: workspace.path().display().to_string(),
@@ -714,6 +721,7 @@ fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
     };
     let switched = runtime
         .agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
+            account_id: None,
             request_id: AgentChatRequestId("switch".into()),
             receipt_id: ReceiptId("receipt-switch".into()),
             conversation_id: conversation_id.clone(),

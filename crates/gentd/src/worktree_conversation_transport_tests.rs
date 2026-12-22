@@ -50,6 +50,7 @@ async fn exchange(client: &mut DuplexStream, request: &impl Serialize) -> Value 
 
 fn create(workspace_path: &str, branch: &str) -> AgentChatIntentFrame {
     AgentChatIntentFrame::CreateWorktreeConversation {
+        account_id: None,
         request_id: AgentChatRequestId("create".into()),
         receipt_id: ReceiptId(format!("create:{branch}")),
         workspace_path: workspace_path.into(),

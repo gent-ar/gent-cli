@@ -21,6 +21,7 @@ fn running(
 fn switch_to(ledger: &SqliteLedger, next: &gent_types::AgentChatSelection) {
     let switched = ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch-receipt".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

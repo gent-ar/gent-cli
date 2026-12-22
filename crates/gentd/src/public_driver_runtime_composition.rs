@@ -175,6 +175,7 @@ where
             attachment_root: None,
             codex_attachment_root: None,
             internal_mcp: None,
+            accounts: None,
         })
     }
 }

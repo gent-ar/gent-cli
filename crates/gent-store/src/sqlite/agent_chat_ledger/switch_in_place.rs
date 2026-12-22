@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 
 use super::super::SqliteLedger;
 use super::super::agent_chat_queue_activity::append_activity;
+use super::super::agent_chat_runs::changes_account;
 use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
 use super::{effort, mode};
 
@@ -18,6 +19,13 @@ fn applies(
     switch: &AgentChatSelectionSwitch,
 ) -> Result<bool, LedgerError> {
     if switch.context_policy != ContextPolicy::Preserve {
+        return Ok(false);
+    }
+    if changes_account(
+        transaction,
+        &switch.parent_run_id.0,
+        switch.account_id.as_deref(),
+    )? {
         return Ok(false);
     }
     let current = run_selection(transaction, &switch.parent_run_id.0)?;

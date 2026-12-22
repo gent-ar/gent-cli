@@ -12,6 +12,7 @@ impl ProviderGatewayLease {
         lock: RunVersionLock,
         probe_root: &Path,
         resources: &crate::windows_provider_resources::ManagedProviderResources,
+        home: &gent_drivers::ProviderHome,
     ) -> Result<Arc<Self>, EgressError> {
         let fence = RunFence::capture(ledger, coordinator, binding, lock)?;
         if fence.lock.provider != "codex" || !fence.current() {
@@ -21,6 +22,7 @@ impl ProviderGatewayLease {
             &fence.lock,
             Path::new(&fence.workspace.canonical_path),
             resources,
+            home,
         )?;
         if !fence.current() {
             return Err(EgressError::Configuration);

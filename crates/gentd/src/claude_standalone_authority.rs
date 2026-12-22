@@ -34,6 +34,7 @@ pub(crate) struct StandaloneClaudeConfig {
     pub(crate) executables: crate::provider_executables::ProviderExecutables,
     pub(crate) mcp_config: Option<PathBuf>,
     pub(crate) mcp_injection: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
+    pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
 }
 
 type StandaloneClaudeRunner<L> = ClaudePromptRunner<L, <L as ProcessLauncher>::Process>;
@@ -184,7 +185,7 @@ where
         .locks(gent_types::AgentChatProvider::Claude)?;
     let summary_hook = Arc::new(ClaudeSummarySchedulerHook::new(
         ledger.clone(),
-        ClaudeSummaryRunner::new(Arc::new(resolver.clone())),
+        ClaudeSummaryRunner::new(Arc::new(resolver.clone()), config.accounts.clone()),
     ));
     let runner = ClaudePromptRunner::new(
         launcher,
@@ -202,6 +203,7 @@ where
         resolver,
     )?
     .with_internal_mcp(config.mcp_injection.clone())
+    .with_accounts(config.accounts.clone())
     .with_launch_observer(snapshots)
     .with_attachment_roots(
         config.data_dir.join("attachments"),

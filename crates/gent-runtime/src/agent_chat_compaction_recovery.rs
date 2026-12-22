@@ -142,6 +142,7 @@ fn switch_request(
         request.source_event_id
     );
     AgentChatSelectionSwitchRequest {
+        account_id: None,
         request_id: AgentChatRequestId(identity("request", &seed)),
         receipt_id: ReceiptId(identity("receipt", &seed)),
         host_epoch: request.host_epoch,

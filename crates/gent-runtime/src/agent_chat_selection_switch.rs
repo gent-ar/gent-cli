@@ -29,6 +29,7 @@ pub struct AgentChatSelectionSwitchRequest {
     pub parent_run_id: AgentChatRunId,
     pub selection: AgentChatSelection,
     pub context_policy: ContextPolicy,
+    pub account_id: Option<String>,
 }
 
 /// A denied observer request or one durable selected child run.
@@ -102,6 +103,7 @@ fn ledger_switch(request: &AgentChatSelectionSwitchRequest) -> AgentChatSelectio
         run_id: AgentChatRunId(identity("run", &request.request_id)),
         selection: request.selection.clone(),
         context_policy: request.context_policy,
+        account_id: request.account_id.clone(),
     }
 }
 
@@ -149,6 +151,7 @@ mod tests {
     #[test]
     fn generated_child_identity_ignores_mutable_selection_details() {
         let request = AgentChatSelectionSwitchRequest {
+            account_id: None,
             request_id: AgentChatRequestId("request-1".into()),
             receipt_id: ReceiptId("receipt-1".into()),
             host_epoch: gent_types::HostEpoch(1),
@@ -182,6 +185,7 @@ mod tests {
             }]),
         );
         let request = AgentChatSelectionSwitchRequest {
+            account_id: None,
             request_id: AgentChatRequestId("request-1".into()),
             receipt_id: ReceiptId("receipt-1".into()),
             host_epoch: gent_types::HostEpoch(1),

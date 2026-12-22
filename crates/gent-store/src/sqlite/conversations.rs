@@ -79,6 +79,7 @@ pub(super) fn create_turn(ledger: &SqliteLedger, turn: &TurnRecord) -> Result<()
             "turn must belong to its run conversation".into(),
         ));
     }
+    super::agent_chat_runs::require_account(&connection, &turn.run_id)?;
     connection
         .execute(
             &format!("INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES (?1, ?2, ?3, ?4, ?5, {})", super::liveness::EPOCH),

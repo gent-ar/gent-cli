@@ -21,12 +21,18 @@ where
     pub fn generate(
         &self,
         request: &ConversationSummaryRequest,
+        account_id: Option<&str>,
         artifact_id: String,
         supersedes_artifact_id: Option<String>,
     ) -> Result<ConversationArtifact, crate::RuntimeError> {
         let result = self
             .runner
-            .run_summary(&request.provider, &request.model_version, &request.prompt)
+            .run_summary(
+                &request.provider,
+                account_id,
+                &request.model_version,
+                &request.prompt,
+            )
             .map_err(crate::RuntimeError::Port)
             .and_then(|response| {
                 complete(
@@ -102,7 +108,13 @@ mod tests {
     struct Runner;
 
     impl gent_ports::ConversationSummaryRunner for Runner {
-        fn run_summary(&self, _: &str, _: &str, _: &str) -> Result<String, PortError> {
+        fn run_summary(
+            &self,
+            _: &str,
+            _: Option<&str>,
+            _: &str,
+            _: &str,
+        ) -> Result<String, PortError> {
             Ok("invalid".into())
         }
     }
@@ -123,6 +135,7 @@ mod tests {
                         input_digest: "a".repeat(64),
                         prompt: "prompt".into(),
                     },
+                    None,
                     "artifact".into(),
                     None,
                 )

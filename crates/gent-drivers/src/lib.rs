@@ -32,6 +32,7 @@ pub mod process;
 mod process_exit;
 mod process_streams;
 pub mod provider_activity;
+pub mod provider_home;
 pub mod provider_input;
 mod provider_process;
 pub mod public_protocol;
@@ -58,6 +59,7 @@ pub use output_pump::{
     MAX_OUTPUT_CHUNK_BYTES, MAX_PROVIDER_FRAME_BYTES, OutputPumpError, ProviderOutputPump,
 };
 pub use process::{CapturedStream, ProcessOutput, SystemLauncher, SystemProcess};
+pub use provider_home::ProviderHome;
 pub use read_only_host_launch::{NodeReadOnlyHostLauncher, ReadOnlyHostLauncher};
 pub use run_runner::DriverRunRunner;
 pub use sandboxed_launch::{

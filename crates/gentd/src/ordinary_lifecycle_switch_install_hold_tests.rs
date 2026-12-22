@@ -142,6 +142,7 @@ fn a_prompt_released_for_claude_waits_for_the_codex_install_after_a_switch_then_
     crate::readiness_test_support::release(&ledger, &saved);
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch-carried".into()),
             idempotency_key: "switch-carried".into(),
             host_epoch: HostEpoch(1),

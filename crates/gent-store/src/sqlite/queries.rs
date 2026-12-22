@@ -16,21 +16,26 @@ pub(super) fn receipt_matches_command(
     connection: &Connection,
     command: &Command,
 ) -> Result<bool, LedgerError> {
-    let wanted_fingerprint = command_fingerprint(command)?;
-    connection
-        .query_row(
-            "SELECT receipt_id, host_epoch, kind, payload_digest FROM receipts WHERE idempotency_key = ?1",
-            [&command.idempotency_key],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?)),
-        )
-        .optional()
-        .map_err(storage_error)
-        .map(|stored| stored.is_some_and(|(receipt_id, epoch, kind, fingerprint)| {
-            receipt_id == command.receipt_id.0
-                && epoch == command.host_epoch.0
-                && (kind.is_empty() || kind == command.kind)
-                && (fingerprint.is_empty() || fingerprint == wanted_fingerprint)
-        }))
+    Ok(receipt_repeats_command(connection, command)?
+        && find_receipt(connection, &command.idempotency_key)?
+            .is_some_and(|receipt| receipt.host_epoch == command.host_epoch))
+}
+
+pub(super) fn receipt_repeats_command(
+    connection: &Connection,
+    command: &Command,
+) -> Result<bool, LedgerError> {
+    let repeats = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM receipts WHERE idempotency_key = ?1 AND receipt_id = ?2 AND kind IN ('', ?3) AND payload_digest IN ('', ?4))",
+            [
+                &command.idempotency_key,
+                &command.receipt_id.0,
+                &command.kind,
+                &command_fingerprint(command)?,
+            ],
+            |row| row.get(0),
+        );
+    repeats.map_err(storage_error)
 }
 
 pub(super) fn command_fingerprint(command: &Command) -> Result<String, LedgerError> {

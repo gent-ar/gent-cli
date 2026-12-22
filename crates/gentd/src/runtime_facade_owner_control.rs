@@ -123,7 +123,13 @@ impl RuntimeFacade {
     }
 
     pub(super) fn owner_status(&self) -> Result<gent_types::HostStatus, String> {
-        crate::api::stamped_status(self.coordinator.status())
+        self.coordinator
+            .status()
+            .map(|status| gent_types::HostStatus {
+                executable_digest_sha256: crate::api::executable_digest().map(str::to_owned),
+                ..status
+            })
+            .map_err(display)
     }
 }
 

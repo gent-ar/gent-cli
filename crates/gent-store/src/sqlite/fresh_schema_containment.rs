@@ -149,7 +149,8 @@ pub(super) fn ensure_status_indexes(
             include_str!("fresh_schema_conversation_worktrees.sql"),
             include_str!("fresh_schema_conversation_wakes.sql"),
             include_str!("fresh_schema_task_facts.sql"),
-            include_str!("fresh_schema_restored_turns.sql")
+            include_str!("fresh_schema_restored_turns.sql"),
+            include_str!("fresh_schema_provider_accounts.sql")
         ))
         .map_err(storage_error)?;
     add_conversation_states(&transaction)?;

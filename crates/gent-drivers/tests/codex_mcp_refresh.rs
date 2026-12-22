@@ -73,6 +73,7 @@ fn prompt(root: PathBuf) -> CodexPromptStart {
 
 fn prompt_with_servers(root: PathBuf, mcp_servers: Option<serde_json::Value>) -> CodexPromptStart {
     CodexPromptStart {
+        home: gent_drivers::ProviderHome::Default,
         working_directory: Some("/work".into()),
         workspace_root: root,
         workspace_access: SandboxWorkspaceAccess::ReadWrite,

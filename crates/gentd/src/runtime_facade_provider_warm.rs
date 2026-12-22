@@ -30,13 +30,21 @@ impl RuntimeFacade {
         if crate::provider_warm_pool::under_memory_pressure() {
             return Ok(ProviderWarmOutcome::Unavailable);
         }
-        let provider = self
+        let reads = self
             .agent_chat_reads
             .as_ref()
-            .ok_or("agent-chat reads are unavailable")?
+            .ok_or("agent-chat reads are unavailable")?;
+        let provider = reads
             .run_selection(&warm.conversation_id.0, &warm.run_id.0)?
             .provider;
-        if !launch_admitted(self.provider_auth.as_deref(), provider) {
+        let account = reads.run_account(&warm.conversation_id.0, &warm.run_id.0)?;
+        let admitted = match (&self.provider_accounts, account) {
+            (Some(host), Some(account)) => {
+                launch_admitted(Some(&host.auth(provider, Some(&account))?), provider)
+            }
+            _ => launch_admitted(self.provider_auth.as_deref(), provider),
+        };
+        if !admitted {
             return Ok(ProviderWarmOutcome::Unavailable);
         }
         let active_turn = self

@@ -156,6 +156,7 @@ impl SandboxProviderLauncher {
             launch.lock.clone(),
             &self.state_root,
             &resources,
+            &launch.home,
         )
         .map_err(|_| SupervisorError::Launch("provider gateway preparation rejected".into()))?;
         let launcher = lease

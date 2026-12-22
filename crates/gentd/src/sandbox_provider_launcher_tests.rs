@@ -135,6 +135,7 @@ fn a_selection_switch_keeps_the_launch_authority_of_the_superseded_run() {
     gent_ports::AgentChatSelectionLedger::switch_agent_chat_selection(
         &launcher.ledger,
         &gent_types::AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),
@@ -180,6 +181,7 @@ fn routed_factory_never_turns_a_broad_policy_into_a_host_launch() {
             .unwrap();
     assert!(launcher.validate_permission_binding(&broad).is_err());
     let launch = ProviderLaunch {
+        home: gent_drivers::ProviderHome::Default,
         permission_binding: Some(broad),
         run_id: Some("run".into()),
         provider: "claude".into(),

@@ -20,6 +20,7 @@ fn fixture_resolve(
     super::resolve_with_owner(
         lock,
         parent,
+        &ProviderHome::Default,
         environment,
         run,
         &probe_owner::Owner::default(),
@@ -99,11 +100,27 @@ fn actual_resolver_unknown_retains_one_owner_and_rejects_repeated_capture() {
         Err(probe_process::ProbeFailure::unknown())
     };
     assert!(
-        super::resolve_with_owner(&lock(), parent.path(), BTreeMap::new(), run, &owner).is_err()
+        super::resolve_with_owner(
+            &lock(),
+            parent.path(),
+            &ProviderHome::Default,
+            BTreeMap::new(),
+            run,
+            &owner
+        )
+        .is_err()
     );
     assert_eq!(calls.get(), 1);
     assert!(
-        super::resolve_with_owner(&lock(), parent.path(), BTreeMap::new(), run, &owner).is_err()
+        super::resolve_with_owner(
+            &lock(),
+            parent.path(),
+            &ProviderHome::Default,
+            BTreeMap::new(),
+            run,
+            &owner
+        )
+        .is_err()
     );
     assert_eq!(calls.get(), 1);
     let roots = std::fs::read_dir(parent.path())
@@ -127,6 +144,7 @@ fn authenticated_known_read_or_size_failure_cleans_instead_of_latching() {
             super::resolve_with_owner(
                 &lock(),
                 parent.path(),
+                &ProviderHome::Default,
                 BTreeMap::new(),
                 |_, _, _, _, _| {
                     calls.set(calls.get() + 1);
@@ -164,9 +182,15 @@ fn unexpected_artifact_cleanup_failure_is_bounded_by_same_owner_slot() {
         })
     };
     for _ in 0..2 {
-        let failure =
-            super::resolve_with_owner(&lock(), parent.path(), BTreeMap::new(), run, &owner)
-                .unwrap_err();
+        let failure = super::resolve_with_owner(
+            &lock(),
+            parent.path(),
+            &ProviderHome::Default,
+            BTreeMap::new(),
+            run,
+            &owner,
+        )
+        .unwrap_err();
         assert!(matches!(
             failure,
             EgressError::CredentialProbe {
@@ -178,4 +202,19 @@ fn unexpected_artifact_cleanup_failure_is_bounded_by_same_owner_slot() {
     }
     assert_eq!(calls.get(), 1);
     assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn an_account_accepts_only_a_credential_reported_from_its_own_directory() {
+    let own = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let account = ProviderHome::Account(own.path().into());
+    assert!(belongs_to(&account, own.path()));
+    assert!(!belongs_to(&account, other.path()));
+    assert!(!belongs_to(&account, &other.path().join("missing")));
+    assert!(belongs_to(&ProviderHome::Default, other.path()));
+    assert_eq!(
+        configured_directory(&account),
+        Some(own.path().to_string_lossy().into_owned())
+    );
 }

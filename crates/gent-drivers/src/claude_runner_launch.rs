@@ -69,6 +69,7 @@ where
             intent,
             workspace_root: Some(start.workspace_root),
             workspace_access: start.workspace_access,
+            home: start.home,
         };
         let process = sandbox::launch_checked(&self.launcher, &launch)?;
         if let Some(input) = input

@@ -19,6 +19,7 @@ pub(super) struct LaunchSetup {
     disallowed_mcp_tools: Vec<String>,
     turn_options: CodexTurnOptions,
     permission: gent_types::PolicyRecord,
+    home: gent_drivers::ProviderHome,
 }
 
 pub(super) type LaunchKey = (CodexPromptStart, gent_types::PolicyRecord);
@@ -63,6 +64,12 @@ impl LaunchSetup {
             selected_mcp_source_names
                 .extend(crate::standalone_mcp_config::INTERNAL_SERVER_NAMES.map(str::to_owned));
         }
+        let home = runtime.home_for_run(
+            gent_types::AgentChatProvider::Codex,
+            conversation_id,
+            &run_id,
+            &workspace_root,
+        )?;
         let permission = runtime.conversation_policy(conversation_id, &workspace.workspace_id)?;
         runtime.runner().validate_permission_binding(
             gent_types::SandboxPermissionBinding::new(
@@ -106,6 +113,7 @@ impl LaunchSetup {
                 .unwrap_or_default(),
             turn_options,
             permission,
+            home,
         })
     }
 
@@ -199,6 +207,7 @@ impl LaunchSetup {
             CodexPromptStart {
                 working_directory: Some(self.working_directory),
                 workspace_root: self.workspace_root,
+                home: self.home,
                 workspace_access: gent_types::SandboxWorkspaceAccess::from_mode(self.mode),
                 prompt: String::new(),
                 fresh_context: None,

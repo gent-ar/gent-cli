@@ -123,6 +123,7 @@ pub(crate) async fn open(
                 login_runtime.block_on(crate::provider_auth_cli::login_interactive(
                     login_data_dir.clone(),
                     no_autostart,
+                    None,
                     provider,
                 ))
             }))

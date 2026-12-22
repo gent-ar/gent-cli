@@ -192,6 +192,7 @@ fn approved_agent_chat_profile_persists_create_and_prompt_without_a_provider() {
     .unwrap();
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create-1".into()),
             receipt_id: ReceiptId("receipt-create".into()),
             workspace_path: directory.path().display().to_string(),

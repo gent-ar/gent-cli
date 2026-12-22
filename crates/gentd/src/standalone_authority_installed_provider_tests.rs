@@ -94,6 +94,7 @@ fn boot(
     let runtime = compose_standalone_authority(
         &state,
         &StandaloneAuthorityConfig {
+            accounts: None,
             data_dir: data_dir.clone(),
             executables: ProviderExecutables::standalone(
                 None,

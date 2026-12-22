@@ -25,7 +25,8 @@ use crate::{
     agent_chat_conversation_config_api, agent_chat_intent_error::AgentChatIntentError,
     agent_chat_permission_api::AgentChatPermissionPort, agent_chat_sessions_api, api::RuntimeApi,
     attachment_api, conversation_transport::state, decision_mapping, forge_api, goal_api,
-    local_model_jobs::DownloadStart, orchestration_api, reviewed_plan_api, workspace_git_api,
+    local_model_jobs::DownloadStart, orchestration_api,
+    provider_accounts::host::ProviderAccountHost, reviewed_plan_api, workspace_git_api,
 };
 
 impl RuntimeApi for RuntimeFacade {
@@ -37,6 +38,9 @@ impl RuntimeApi for RuntimeFacade {
     }
     fn model_catalog_port(&self) -> Option<Arc<dyn ModelCatalogPort>> {
         self.model_catalog.clone()
+    }
+    fn provider_accounts_port(&self) -> Option<Arc<ProviderAccountHost>> {
+        self.provider_accounts.clone()
     }
     fn provider_auth(&self, frame: ProviderAuthFrame) -> Result<ProviderAuthFrame, String> {
         self.exchange_provider_auth(frame)
@@ -157,8 +161,7 @@ impl RuntimeApi for RuntimeFacade {
     fn agent_chat_checkpoint(
         &self,
         frame: AgentChatCheckpointFrame,
-    ) -> Result<AgentChatCheckpointFrame, crate::agent_chat_intent_error::AgentChatIntentError>
-    {
+    ) -> Result<AgentChatCheckpointFrame, AgentChatIntentError> {
         self.agent_chat_checkpoints
             .exchange(self.host_epoch()?, frame)
     }
@@ -230,10 +233,7 @@ impl RuntimeApi for RuntimeFacade {
         &self,
         request: RuntimeUpdateCheckRequest,
     ) -> Result<RuntimeUpdateCheckReport, String> {
-        Ok(self.runtime_update_checks.as_ref().map_or_else(
-            || crate::runtime_update_config::packaged::metadata_unavailable(request.channel),
-            |checks| checks.check(request, crate::startup::unix_seconds()),
-        ))
+        Ok(self.checked_runtime_update(request))
     }
     fn runtime_maintenance(
         &self,

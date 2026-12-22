@@ -27,6 +27,7 @@ fn claude_failed_forged_and_unselected_launches_do_not_get_internal_permissions(
             .prepare(
                 "run".into(),
                 ClaudePromptStart {
+                    home: gent_drivers::ProviderHome::Default,
                     conversation_id: "conversation".into(),
                     message_id: "message".into(),
                     workspace_root: root.path().into(),
@@ -90,6 +91,7 @@ fn codex_failed_forged_and_unselected_launches_do_not_get_internal_permissions()
                 "run".into(),
                 "conversation".into(),
                 CodexPromptStart {
+                    home: gent_drivers::ProviderHome::Default,
                     working_directory: None,
                     workspace_root: root.path().into(),
                     workspace_access: SandboxWorkspaceAccess::ReadWrite,

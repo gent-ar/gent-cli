@@ -19,6 +19,8 @@ pub struct ProviderRateLimit {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderUsage {
     pub provider: AgentChatProvider,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     pub updated_at_unix_ms: u64,
     pub limits: Vec<ProviderRateLimit>,
 }

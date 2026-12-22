@@ -758,6 +758,7 @@ async fn a_background_end_reported_during_a_later_run_is_filed_under_the_launchi
     harness
         .ledger
         .switch_agent_chat_selection(&gent_types::AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

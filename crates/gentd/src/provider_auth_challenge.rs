@@ -43,6 +43,7 @@ impl StandaloneProviderAuthPort {
                 session.provider,
                 &session.lock,
                 login_arguments(session.provider),
+                &session.home,
                 self.control()?,
             ) {
                 Ok(process) => {

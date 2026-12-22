@@ -238,6 +238,7 @@ fn a_model_switch_and_a_fork_after_a_restore_never_carry_hidden_prompts() {
     let run = chat.restore("turnEnd-one");
     chat.ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: EPOCH,

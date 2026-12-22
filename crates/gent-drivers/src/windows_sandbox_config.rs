@@ -183,6 +183,7 @@ mod tests {
             profile,
         };
         let launch = ProviderLaunch {
+            home: crate::ProviderHome::Default,
             permission_binding: None,
             run_id: Some("run-1".into()),
             lock: lock.clone(),

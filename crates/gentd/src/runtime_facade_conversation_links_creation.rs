@@ -44,6 +44,12 @@ impl RuntimeFacade {
             input.model.clone(),
         )?;
         self.require_child_within(&summary, &parent, input, selection.provider)?;
+        let account_id = input.account_id.clone().or_else(|| {
+            summary
+                .account_id
+                .clone()
+                .filter(|_| summary.selection.provider == selection.provider)
+        });
         let start = input
             .prompt
             .is_some()
@@ -56,8 +62,13 @@ impl RuntimeFacade {
                 .filter(|_| input.workspace_path.is_none())
                 .map(|worktree| worktree.branch),
         };
-        let created =
-            self.agent_chat_intent(creation(input, &workspace_path, branch, selection))?;
+        let created = self.agent_chat_intent(creation(
+            input,
+            &workspace_path,
+            branch,
+            selection,
+            account_id,
+        ))?;
         let Some(AgentChatIntentFrame::Created {
             receipt,
             conversation_id,
@@ -185,6 +196,7 @@ fn creation(
     workspace_path: &str,
     branch: Option<String>,
     selection: AgentChatSelection,
+    account_id: Option<String>,
 ) -> AgentChatIntentFrame {
     let request_id = AgentChatRequestId(format!("linked-create-{}", input.request_id.0));
     let receipt_id = input.receipt_id.clone();
@@ -196,12 +208,14 @@ fn creation(
             workspace_path,
             branch,
             selection,
+            account_id,
         },
         None => AgentChatIntentFrame::CreateConversation {
             request_id,
             receipt_id,
             workspace_path,
             selection: Some(selection),
+            account_id,
         },
     }
 }

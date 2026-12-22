@@ -89,6 +89,7 @@ fn summary(
         },
         live_turn: super::projection_liveness::live_turn(&connection, conversation_id)?,
         worktree: worktree(&connection, conversation_id)?,
+        account_id: super::agent_chat_runs::account(&connection, &current_run_id)?,
         state: super::conversation_state::read(&connection, conversation_id)?,
     })
 }
@@ -126,7 +127,7 @@ fn detail(
 ) -> Result<AgentChatConversationDetail, LedgerError> {
     let summary = summary(ledger, conversation_id)?;
     let connection = ledger.lock()?;
-    let mut statement = connection.prepare("SELECT r.run_id, r.parent_run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid ASC").map_err(storage_error)?;
+    let mut statement = connection.prepare("SELECT r.run_id, r.parent_run_id, s.provider, s.model, s.effort, s.mode, a.account_id FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id LEFT JOIN agent_chat_run_accounts a ON a.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid ASC").map_err(storage_error)?;
     let runs = statement
         .query_map([conversation_id], |row| {
             Ok(AgentChatRun {
@@ -134,6 +135,7 @@ fn detail(
                 parent_run_id: row.get(1)?,
                 selection: selection_at(row, 2)?,
                 state: AgentChatRunState::Idle,
+                account_id: row.get(6)?,
             })
         })
         .map_err(storage_error)?

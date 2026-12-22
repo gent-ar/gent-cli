@@ -1045,6 +1045,7 @@ async fn pending_permission_of_a_running_turn_is_readable_after_a_mid_turn_switc
         .unwrap();
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: HostEpoch(1),

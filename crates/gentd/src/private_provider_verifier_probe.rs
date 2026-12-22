@@ -55,6 +55,7 @@ impl PrivateVersionProbe for LockedNodeVersionProbe {
         let process = self
             .launcher
             .launch(&ProviderLaunch {
+                home: gent_drivers::ProviderHome::Default,
                 permission_binding: None,
                 run_id: None,
                 lock: lock.clone(),

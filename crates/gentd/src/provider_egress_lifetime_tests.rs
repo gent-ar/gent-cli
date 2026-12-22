@@ -130,6 +130,7 @@ fn a_selection_switch_keeps_the_superseded_runs_egress_fence_current() {
     gent_ports::AgentChatSelectionLedger::switch_agent_chat_selection(
         &fence.ledger,
         &gent_types::AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: gent_types::ReceiptId("switch".into()),
             idempotency_key: "switch".into(),
             host_epoch: gent_types::HostEpoch(1),

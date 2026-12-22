@@ -17,8 +17,8 @@ impl AdmittedProcess {
             _permit: permit,
         }
     }
-    pub(crate) fn output(&self) -> ProcessOutput {
-        self.process.output()
+    pub(crate) fn complete_output(&self, window: std::time::Duration) -> ProcessOutput {
+        self.process.complete_output(window)
     }
 }
 

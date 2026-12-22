@@ -60,6 +60,7 @@ async fn create(client: &mut DuplexStream, folder: &str, key: &str) -> (String, 
     let created = exchange(
         client,
         &AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId(key.into()),
             receipt_id: ReceiptId(format!("create:{key}")),
             workspace_path: folder.into(),

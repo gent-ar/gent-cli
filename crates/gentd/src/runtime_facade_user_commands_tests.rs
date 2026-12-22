@@ -36,6 +36,7 @@ fn runtime(directory: &std::path::Path) -> RuntimeFacade {
 fn conversation(runtime: &RuntimeFacade, workspace: &std::path::Path) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("receipt-create".into()),
             workspace_path: workspace.to_string_lossy().into_owned(),

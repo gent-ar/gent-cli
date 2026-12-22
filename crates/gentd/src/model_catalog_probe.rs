@@ -5,7 +5,7 @@ use std::{
 };
 
 use gent_drivers::{
-    PublicProvider, SystemProcess,
+    ProviderHome, PublicProvider, SystemProcess,
     interrupt::ProcessTreeSignal,
     lock::capture,
     ndjson::NdjsonFramer,
@@ -32,6 +32,7 @@ pub(crate) struct ProviderProbe {
     pub(crate) arguments: Vec<String>,
     pub(crate) timeout: Duration,
     pub(crate) workspace_root: Option<PathBuf>,
+    pub(crate) home: ProviderHome,
 }
 
 impl ProviderProbe {
@@ -75,6 +76,7 @@ impl ProviderProbe {
                 intent: LaunchIntent::Start,
                 workspace_root: self.workspace_root.clone(),
                 workspace_access: SandboxWorkspaceAccess::ReadOnly,
+                home: self.home.clone(),
             })
             .map_err(|error| format!("{name} could not start: {error}"))
     }

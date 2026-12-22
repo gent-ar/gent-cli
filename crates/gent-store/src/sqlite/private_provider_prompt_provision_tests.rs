@@ -105,6 +105,7 @@ fn provision_admission_blocks_a_selection_switch_until_its_terminal_settlement()
     assert!(
         ledger
             .switch_agent_chat_selection(&gent_types::AgentChatSelectionSwitch {
+                account_id: None,
                 receipt_id: ReceiptId("switch-receipt".into()),
                 idempotency_key: "switch-key".into(),
                 host_epoch: HostEpoch(1),

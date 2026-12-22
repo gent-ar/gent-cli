@@ -71,6 +71,7 @@ async fn an_idle_gent_local_side_question_is_answered_by_the_conversations_local
         directory.path(),
         vec![],
         Some(AgentChatSideQuestionRunnerSources {
+            accounts: None,
             data_dir: directory.path().to_path_buf(),
             executables: crate::provider_executables::ProviderExecutables::explicit(None, None),
             claurst_models: Some(Arc::new(Arc::clone(&model))),
@@ -205,6 +206,7 @@ async fn a_claude_side_question_delivers_a_long_answer_whose_stream_replays_a_lo
 
 fn claude_sources(directory: &std::path::Path, stream: &str) -> AgentChatSideQuestionRunnerSources {
     AgentChatSideQuestionRunnerSources {
+        accounts: None,
         data_dir: directory.to_path_buf(),
         executables: crate::provider_executables::ProviderExecutables::explicit(
             Some(fake_claude(directory, stream)),
@@ -262,6 +264,7 @@ async fn a_codex_side_question_delivers_an_answer_longer_than_a_title_bound() {
         directory.path(),
         vec![],
         Some(AgentChatSideQuestionRunnerSources {
+            accounts: None,
             data_dir: directory.path().to_path_buf(),
             executables: crate::provider_executables::ProviderExecutables::explicit(
                 None,
@@ -274,7 +277,7 @@ async fn a_codex_side_question_delivers_an_answer_longer_than_a_title_bound() {
     let conversation = root_with_selection(
         &runtime,
         "codex-answer",
-        &directory.path().to_string_lossy(),
+        directory.path(),
         gent_types::AgentChatSelection {
             provider: gent_types::AgentChatProvider::Codex,
             model: "gpt-5.4-mini".into(),

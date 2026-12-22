@@ -32,13 +32,14 @@ fn create(ledger: &SqliteLedger, key: &str, workspace: &Path, worktree: Option<&
         canonical_path: workspace.to_string_lossy().into_owned(),
     };
     match worktree {
-        Some(path) => ledger.create_agent_chat_conversation_in_worktree(
+        Some(path) => ledger.create_agent_chat_conversation_placed(
             &create,
             &record,
-            &AgentChatConversationWorktree {
+            Some(&AgentChatConversationWorktree {
                 path: path.to_string_lossy().into_owned(),
                 branch: format!("branch-{key}"),
-            },
+            }),
+            None,
         ),
         None => ledger.create_agent_chat_conversation_in_workspace(&create, &record),
     }

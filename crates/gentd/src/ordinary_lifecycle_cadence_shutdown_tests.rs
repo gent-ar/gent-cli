@@ -37,6 +37,7 @@ impl AgentChatReadLedger for Ledger {
         _: &str,
     ) -> Result<AgentChatConversationSummary, LedgerError> {
         Ok(AgentChatConversationSummary {
+            account_id: None,
             conversation_id: "conversation-1".into(),
             title: None,
             recap: None,
@@ -61,6 +62,7 @@ impl AgentChatReadLedger for Ledger {
             summary: self.read_agent_chat_summary("")?,
             current_run_id: "run".into(),
             runs: vec![AgentChatRun {
+                account_id: None,
                 run_id: "run-1".into(),
                 parent_run_id: None,
                 selection: selection(),

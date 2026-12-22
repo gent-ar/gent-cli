@@ -29,6 +29,8 @@ mod interrupt_idle_tests;
 mod linked_mcp_tests;
 #[path = "runtime_facade_projection_window_tests.rs"]
 mod projection_window_tests;
+#[path = "runtime_facade_provider_accounts_tests.rs"]
+mod provider_accounts_tests;
 #[path = "runtime_facade_conversation_links_refusal_tests.rs"]
 mod refusal_tests;
 #[path = "runtime_facade_restore_admission_tests.rs"]
@@ -150,6 +152,7 @@ pub(super) fn root_with_selection(
 ) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
+            account_id: None,
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("create-receipt-{key}")),
             workspace_path: workspace.as_ref().display().to_string(),

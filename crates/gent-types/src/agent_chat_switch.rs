@@ -16,6 +16,7 @@ pub struct AgentChatSelectionSwitch {
     pub run_id: AgentChatRunId,
     pub selection: AgentChatSelection,
     pub context_policy: ContextPolicy,
+    pub account_id: Option<String>,
 }
 
 /// A retry-stable child run and the immutable history boundary it inherited.

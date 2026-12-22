@@ -84,6 +84,7 @@ impl StandaloneProviderAuthPort {
                 } else {
                     let login = CodexDeviceLogin::start(
                         &session.lock,
+                        &session.home,
                         challenge.expires_at_unix_seconds,
                         self.control()?,
                     )?;

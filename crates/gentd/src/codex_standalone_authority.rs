@@ -36,6 +36,7 @@ pub(crate) struct StandaloneCodexConfig {
     pub(crate) mcp_servers: Option<serde_json::Value>,
     pub(crate) mcp_config: Option<PathBuf>,
     pub(crate) mcp_injection: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
+    pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
 }
 
 type StandaloneCodexRunner<L> = CodexPromptRunner<L, <L as ProcessLauncher>::Process>;
@@ -165,6 +166,7 @@ where
             launcher.clone(),
             Arc::new(resolver.clone()),
             std::env::temp_dir(),
+            config.accounts.clone(),
         ),
     ));
     let runner = CodexPromptRunner::new(
@@ -184,6 +186,7 @@ where
         resolver,
     )?
     .with_internal_mcp(config.mcp_injection.clone())
+    .with_accounts(config.accounts.clone())
     .with_launch_observer(snapshots)
     .with_attachment_roots(
         config.data_dir.join("attachments"),

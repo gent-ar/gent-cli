@@ -11,6 +11,7 @@ use gent_types::{
 
 fn request(id: &str) -> AgentChatConversationRequest {
     AgentChatConversationRequest {
+        account_id: None,
         request_id: AgentChatRequestId(id.into()),
         receipt_id: ReceiptId(format!("receipt-{id}")),
         host_epoch: HostEpoch(1),

@@ -140,7 +140,7 @@ fn run(mode: PermissionMode) {
         .unwrap()
         .with_conversation_config(None, false, Some(4), vec![]);
     std::fs::write(workspace.join("marker.txt"), &marker).unwrap();
-    runner.start(ClaudeRunStart {
+    runner.start(ClaudeRunStart { home: gent_drivers::ProviderHome::Default,
         run_id: run.clone(), message_id: "message".into(), lock,
         prompt: "Read marker.txt using Read, then create proof.txt with identical content using Write. Do not run a shell. Reply with the marker only.".into(),
         content: vec![], turn_options: options, fresh_context: None,

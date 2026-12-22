@@ -204,6 +204,7 @@ impl Chat {
         let child = AgentChatRunId("run-2".into());
         self.ledger
             .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+                account_id: None,
                 receipt_id: ReceiptId("switch".into()),
                 idempotency_key: "switch".into(),
                 host_epoch: EPOCH,

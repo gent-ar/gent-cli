@@ -66,6 +66,7 @@ impl ModelCatalogSource for CodexModelSource {
             arguments: gent_drivers::launch_spec::codex_app_server_arguments(),
             timeout: self.timeout,
             workspace_root: None,
+            home: gent_drivers::ProviderHome::Default,
         }
         .exchange(&opening, |value, process| listing.accept(value, process))?;
         Ok(ProviderListing {

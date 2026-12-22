@@ -55,6 +55,7 @@ async fn switch_without_parent_resolves_the_durable_current_run_before_creating_
         .await
         .unwrap();
         let AgentChatIntentFrame::SwitchSelection {
+            account_id: _,
             request_id,
             receipt_id,
             conversation_id,
@@ -184,6 +185,7 @@ fn detail() -> AgentChatConversationDetail {
     };
     AgentChatConversationDetail {
         summary: AgentChatConversationSummary {
+            account_id: None,
             conversation_id: "conversation-1".into(),
             title: None,
             recap: None,
@@ -203,6 +205,7 @@ fn detail() -> AgentChatConversationDetail {
         },
         current_run_id: "run-current".into(),
         runs: vec![AgentChatRun {
+            account_id: None,
             run_id: "run-current".into(),
             parent_run_id: None,
             selection,

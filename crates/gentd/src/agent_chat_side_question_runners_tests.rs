@@ -17,6 +17,7 @@ fn executable(directory: &std::path::Path, name: &str) -> std::path::PathBuf {
 fn resolves_claude_from_an_explicit_executable() {
     let directory = tempfile::tempdir().unwrap();
     let sources = AgentChatSideQuestionRunnerSources {
+        accounts: None,
         data_dir: directory.path().to_path_buf(),
         executables: ProviderExecutables::explicit(
             Some(executable(directory.path(), "claude")),
@@ -35,6 +36,7 @@ fn resolves_claude_from_an_explicit_executable() {
 fn resolves_codex_from_an_explicit_executable_with_no_workspace_path() {
     let directory = tempfile::tempdir().unwrap();
     let sources = AgentChatSideQuestionRunnerSources {
+        accounts: None,
         data_dir: directory.path().to_path_buf(),
         executables: ProviderExecutables::explicit(
             None,
@@ -53,6 +55,7 @@ fn resolves_codex_from_an_explicit_executable_with_no_workspace_path() {
 fn fails_gracefully_when_claude_is_not_installed() {
     let directory = tempfile::tempdir().unwrap();
     let sources = AgentChatSideQuestionRunnerSources {
+        accounts: None,
         data_dir: directory.path().to_path_buf(),
         executables: ProviderExecutables::explicit(None, None),
         claurst_models: None,
@@ -68,6 +71,7 @@ fn fails_gracefully_when_claude_is_not_installed() {
 fn fails_gracefully_when_claurst_is_not_attached() {
     let directory = tempfile::tempdir().unwrap();
     let sources = AgentChatSideQuestionRunnerSources {
+        accounts: None,
         data_dir: directory.path().to_path_buf(),
         executables: ProviderExecutables::explicit(None, None),
         claurst_models: None,

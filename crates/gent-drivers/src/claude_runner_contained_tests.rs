@@ -184,6 +184,7 @@ fn started(
     .unwrap();
     runner.prepare_permission_binding(binding).unwrap();
     let result = runner.start(ClaudeRunStart {
+        home: crate::ProviderHome::Default,
         run_id: "run".into(),
         message_id: "message".into(),
         lock,

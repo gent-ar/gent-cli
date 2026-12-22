@@ -127,6 +127,7 @@ fn accepted_prompt_returns_the_ledger_assigned_turn() {
 #[test]
 fn switch_is_receipt_bound_to_an_expected_parent_run() {
     let frame = AgentChatIntentFrame::SwitchSelection {
+        account_id: None,
         request_id: AgentChatRequestId("request-1".into()),
         receipt_id: ReceiptId("receipt-1".into()),
         conversation_id: gent_types::AgentChatConversationId("conversation-1".into()),

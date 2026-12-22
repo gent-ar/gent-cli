@@ -25,6 +25,7 @@ pub struct CodexPromptStart {
     pub attachments: Vec<serde_json::Value>,
     pub mcp_servers: Option<serde_json::Value>,
     pub interrupted_reply: Option<String>,
+    pub home: crate::ProviderHome,
 }
 
 #[derive(Debug)]

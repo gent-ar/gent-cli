@@ -53,7 +53,8 @@ when no executable exists. A sign-out that cannot start, finish within the
 probe budget, or be re-read is rejected with `providerAuthRejected`; a request
 without the capability is rejected with `unsupportedCapability`.
 
-Signing in again with another account is `logoutRequest` followed by an
+Several accounts can stay signed in side by side (`docs/provider-accounts.md`).
+Replacing the login of one account is `logoutRequest` followed by an
 ordinary `loginRequest` (or `handoffLoginRequest`); no separate frame exists.
 The terminal exposes it as `gent auth logout <claude|codex>` and
 `gent auth login <claude|codex> --again`.

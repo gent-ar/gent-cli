@@ -54,6 +54,7 @@ fn summaries(ledger: &SqliteLedger, after: u64) -> Vec<(u64, serde_json::Value)>
 fn switch(ledger: &SqliteLedger, key: &str) -> AgentChatSelectionSwitched {
     ledger
         .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: None,
             receipt_id: ReceiptId(key.into()),
             idempotency_key: key.into(),
             host_epoch: HostEpoch(1),

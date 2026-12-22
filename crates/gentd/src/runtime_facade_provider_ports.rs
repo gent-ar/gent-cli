@@ -3,6 +3,24 @@ use gent_protocol::{PromptProviderProvisionFrame, ProviderAuthFrame, ProviderRea
 use super::RuntimeFacade;
 
 impl RuntimeFacade {
+    pub(crate) fn with_provider_accounts(
+        mut self,
+        accounts: crate::provider_accounts::host::ProviderAccountHost,
+    ) -> Self {
+        self.provider_accounts = Some(std::sync::Arc::new(accounts));
+        self
+    }
+
+    pub(super) fn checked_runtime_update(
+        &self,
+        request: gent_types::RuntimeUpdateCheckRequest,
+    ) -> gent_types::RuntimeUpdateCheckReport {
+        self.runtime_update_checks.as_ref().map_or_else(
+            || crate::runtime_update_config::packaged::metadata_unavailable(request.channel),
+            |checks| checks.check(request, crate::startup::unix_seconds()),
+        )
+    }
+
     pub(super) fn managed_dependency_plan(
         &self,
         request: gent_protocol::DependencyPlanRequest,

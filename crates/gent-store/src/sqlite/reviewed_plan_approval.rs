@@ -4,13 +4,12 @@ use gent_types::{
     ConversationActivityScope, PlanArtifact, Receipt, StartImplementationRequest,
     StartImplementationResult,
 };
-use rusqlite::{Transaction, params};
+use rusqlite::Transaction;
 use serde_json::json;
 
 use super::super::agent_chat_ledger::save_prompt_in;
 use super::super::agent_chat_queue_activity::append;
 use super::super::queries::storage_error;
-use super::super::reviewed_plan_values::{effort, mode, provider};
 
 pub(super) fn implementation_prompt(
     tx: &Transaction<'_>,
@@ -57,8 +56,17 @@ pub(super) fn insert_child(
     request: &StartImplementationRequest,
     child: &AgentChatRunId,
 ) -> Result<(), LedgerError> {
-    tx.execute("INSERT INTO runs (run_id, conversation_id, parent_run_id, provider) VALUES (?1, ?2, ?3, ?4)", params![child.0, request.conversation_id.0, request.parent_run_id.0, provider(request.selection.provider)]).map_err(storage_error)?;
-    tx.execute("INSERT INTO agent_chat_run_selections (run_id, provider, model, effort, mode) VALUES (?1, ?2, ?3, ?4, ?5)", params![child.0, provider(request.selection.provider), request.selection.model, effort(request.selection.effort), mode(request.selection.mode)]).map_err(storage_error).map(|_| ())
+    super::super::agent_chat_runs::insert(
+        tx,
+        &super::super::agent_chat_runs::NewRun {
+            run_id: &child.0,
+            conversation_id: &request.conversation_id.0,
+            parent_run_id: Some(&request.parent_run_id.0),
+            selection: (&request.selection).into(),
+            account_id: None,
+            account_source: &request.conversation_id.0,
+        },
+    )
 }
 pub(super) fn command(request: &StartImplementationRequest) -> Command {
     Command {
