@@ -10,6 +10,7 @@ use gent_types::{AgentChatPromptDisposition, HostEpoch};
 use crate::agent_chat_api::{PromptCommitWake, PromptWake};
 use crate::ordinary_lifecycle_cadence::OrdinaryPromptIngress;
 use crate::ordinary_lifecycle_control::OrdinaryLifecycleControl;
+use crate::workspace_git_gate::occupancy;
 
 pub(crate) const GOAL_PURSUIT_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -17,6 +18,7 @@ pub(crate) const GOAL_PURSUIT_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) struct GoalPursuitHost {
     service: Arc<GoalPursuitService<SqliteLedger>>,
     plans: Arc<ReviewedPlanService<SqliteLedger>>,
+    ledger: SqliteLedger,
     ingress: OrdinaryPromptIngress<SqliteLedger>,
     host_epoch: HostEpoch,
 }
@@ -45,7 +47,8 @@ impl GoalPursuitHost {
                 ledger.clone(),
                 ReviewedPlanAuthority::Approved,
             )),
-            service: Arc::new(GoalPursuitService::new(ledger)),
+            service: Arc::new(GoalPursuitService::new(ledger.clone())),
+            ledger,
             ingress,
             host_epoch,
         }
@@ -84,6 +87,7 @@ impl GoalPursuitHost {
                 self.host_epoch,
                 crate::startup::unix_seconds(),
                 &mut admission,
+                |conversation_id| occupancy::try_admit_conversation(&self.ledger, conversation_id),
             )
             .map_err(|error| error.to_string())?;
         tick.failures
@@ -95,3 +99,7 @@ impl GoalPursuitHost {
 #[cfg(all(test, unix))]
 #[path = "goal_pursuit_test_support.rs"]
 pub(crate) mod test_support;
+
+#[cfg(test)]
+#[path = "goal_pursuit_occupancy_tests.rs"]
+mod occupancy_tests;

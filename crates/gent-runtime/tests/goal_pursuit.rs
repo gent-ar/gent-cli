@@ -203,13 +203,13 @@ fn provider_failure_and_refused_admission_block_without_spinning() {
     refused.set("Ship", None, 100);
     let tick = refused
         .pursuit
-        .tick(refused.epoch, 101, &mut Refusing)
+        .tick(refused.epoch, 101, &mut Refusing, |_| Ok(Some(())))
         .unwrap();
     assert_eq!(tick.settled[0].reason, GoalStatusReason::AdmissionHeld);
     assert!(
         refused
             .pursuit
-            .tick(refused.epoch, 102, &mut Refusing)
+            .tick(refused.epoch, 102, &mut Refusing, |_| Ok(Some(())))
             .unwrap()
             .settled
             .is_empty()
@@ -267,7 +267,7 @@ fn goal_c4_a_restart_pauses_a_cut_short_turn_but_rewakes_an_unstarted_continuati
     unwoken.set("Ship", None, 100);
     unwoken
         .pursuit
-        .tick(unwoken.epoch, 101, &mut Unreleased)
+        .tick(unwoken.epoch, 101, &mut Unreleased, |_| Ok(Some(())))
         .unwrap();
     unwoken.restart();
     assert_eq!(unwoken.tick(200).admitted.len(), 1);

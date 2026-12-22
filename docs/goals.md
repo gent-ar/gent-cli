@@ -32,7 +32,8 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks every 500 ms.
 - GOAL-C9: Twenty continuation turns in a row without the user block the goal
   (`blocked`, reason `noProgressLimit`). Only the user proves the goal is still worth pursuing:
   a completed user prompt turn, a set or a resume resets the count (`turnsWithoutProgress`), and
-  an agent report ends pursuit on its own. Tool calls and tokens do not reset it: a weak model
+  an agent report ends pursuit on its own. An automatic usage-limit resume the user turned on for
+  that chat resumes the goal, so it resets the count too. Tool calls and tokens do not reset it: a weak model
   can search forever without moving the goal, and local models report no tokens, so neither
   signal can stop such a loop. One continuation is a whole agentic turn, so twenty is hours of
   real Claude or Codex work; the user resumes to grant twenty more. Clients label it "No progress

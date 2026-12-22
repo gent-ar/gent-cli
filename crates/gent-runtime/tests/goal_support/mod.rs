@@ -131,6 +131,7 @@ impl Harness {
                 self.epoch,
                 now,
                 &mut Releasing(self.ledger.clone(), self.epoch),
+                |_| Ok(Some(())),
             )
             .unwrap()
     }

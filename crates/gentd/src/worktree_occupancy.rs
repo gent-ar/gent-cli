@@ -47,6 +47,11 @@ fn claims() -> MutexGuard<'static, Claims> {
 pub(crate) struct Admission(String);
 
 #[must_use]
+pub(crate) struct ConversationAdmission {
+    _admission: Option<Admission>,
+}
+
+#[must_use]
 pub(crate) struct Exclusion(Exclusive);
 
 pub(crate) fn admit(execution_path: &str) -> Admission {
@@ -60,6 +65,27 @@ pub(crate) fn admit(execution_path: &str) -> Admission {
     }
     claims.admitting.push(execution_path.to_owned());
     Admission(execution_path.to_owned())
+}
+
+pub(crate) fn try_admit_conversation(
+    ledger: &SqliteLedger,
+    conversation_id: &str,
+) -> Result<Option<ConversationAdmission>, LedgerError> {
+    let Some(execution_path) = ledger.conversation_workspace_path(conversation_id)? else {
+        return Ok(Some(ConversationAdmission { _admission: None }));
+    };
+    let mut claims = claims();
+    if claims
+        .exclusive
+        .iter()
+        .any(|exclusive| exclusive.blocks(&execution_path))
+    {
+        return Ok(None);
+    }
+    claims.admitting.push(execution_path.clone());
+    Ok(Some(ConversationAdmission {
+        _admission: Some(Admission(execution_path)),
+    }))
 }
 
 pub(crate) fn excludes(execution_path: &str) -> bool {

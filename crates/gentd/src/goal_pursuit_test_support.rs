@@ -113,6 +113,7 @@ impl GoalDriver {
                     router,
                     epoch,
                 },
+                |_| Ok(Some(())),
             )
             .unwrap()
     }

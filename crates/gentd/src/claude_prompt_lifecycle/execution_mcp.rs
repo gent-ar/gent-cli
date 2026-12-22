@@ -119,6 +119,27 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_childs_run_names_the_child_in_both_internal_servers_never_its_parent() {
+        let directory = data_dir();
+        let configured = directory.path().join("standalone-mcp.json");
+        for (conversation, run) in [
+            ("conversation-parent", "run-parent"),
+            ("conversation-child", "run-child"),
+        ] {
+            let written = conversation_config(Some(&configured), &[], conversation, run, &[])
+                .unwrap()
+                .unwrap();
+            let scoped = servers(&written);
+            for (name, tool) in [("gent-chat", "chat"), ("gent-goal", "goal")] {
+                assert_eq!(
+                    scoped[name]["args"],
+                    serde_json::json!(["mcp", tool, "--conversation-id", conversation])
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_selected_source_keeps_the_conversation_and_refuses_an_unknown_server() {
         let directory = data_dir();
         let configured = directory.path().join("standalone-mcp.json");

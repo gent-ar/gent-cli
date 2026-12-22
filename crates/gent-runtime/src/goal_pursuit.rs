@@ -51,14 +51,18 @@ impl<L> GoalPursuitService<L> {
 }
 
 impl<L: GoalLedger + AgentChatPromptLedger> GoalPursuitService<L> {
-    pub fn tick(
+    pub fn tick<H>(
         &self,
         host_epoch: HostEpoch,
         now: u64,
         admission: &mut dyn GoalContinuationAdmission,
+        hold_workspace: impl Fn(&str) -> Result<Option<H>, LedgerError>,
     ) -> Result<GoalPursuitTick, RuntimeError> {
         let mut tick = GoalPursuitTick::default();
         for goal in self.ledger.active_goals()? {
+            let Some(_workspace) = hold_workspace(&goal.binding.conversation_id.0)? else {
+                continue;
+            };
             let pursuit = Pursuit {
                 goal,
                 host_epoch,
