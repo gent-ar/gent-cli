@@ -5,25 +5,17 @@ pub(super) fn linked_conversation_created(
     request: &Frame,
     replies: &[Frame],
 ) -> Result<(), &'static str> {
-    let Frame::CreateLinkedConversation {
-        request_id,
-        receipt_id,
-        parent_conversation_id,
-        label,
-        wait_seconds,
-        ..
-    } = request
-    else {
+    let Frame::CreateLinkedConversation(create) = request else {
         return Err(MISMATCHED_REQUEST);
     };
     matches!(
         replies,
         [Frame::LinkedConversationCreated { request_id: reply_id, receipt, parent_conversation_id: reply_parent, conversation_id, run_id, label: reply_label, awaited }]
-            if reply_id == request_id && receipt.receipt_id == *receipt_id
-                && reply_parent == parent_conversation_id && reply_label == label
+            if *reply_id == create.request_id && receipt.receipt_id == create.receipt_id
+                && *reply_parent == create.parent_conversation_id && *reply_label == create.label
                 && !conversation_id.0.is_empty() && !run_id.0.is_empty()
-                && conversation_id != parent_conversation_id
-                && awaited.is_some() == wait_seconds.is_some()
+                && conversation_id != reply_parent
+                && awaited.is_some() == create.wait_seconds.is_some()
     )
     .then_some(())
     .ok_or("creating a linked conversation requires one matching durable result")

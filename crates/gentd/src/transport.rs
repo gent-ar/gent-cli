@@ -188,43 +188,38 @@ where
 }
 
 async fn establish_session<S, R>(
-    mut stream: &mut S,
+    stream: &mut S,
     runtime: &R,
 ) -> Result<Option<ExtensionSupport>, Box<dyn std::error::Error + Send + Sync>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     R: RuntimeApi,
 {
-    let first = match read_frame(&mut stream).await {
+    let first = match read_frame(stream).await {
         Ok(frame) => frame,
         Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let WireFrame::Hello(hello) = first else {
-        write_error(
-            &mut stream,
-            "handshakeRequired",
-            "hello must be the first frame",
-        )
-        .await?;
+        write_error(stream, "handshakeRequired", "hello must be the first frame").await?;
         return Ok(None);
     };
     let capabilities = match runtime.capabilities() {
         Ok(capabilities) => capabilities,
         Err(message) => {
-            write_error(&mut stream, "capabilityUnavailable", &message).await?;
+            write_error(stream, "capabilityUnavailable", &message).await?;
             return Ok(None);
         }
     };
     let extensions = match negotiate(&hello, PROTOCOL_MIN, PROTOCOL_MAX, &capabilities) {
         Ok(answer) => {
             let flags = ExtensionSupport(answer.capabilities.clone());
-            write_frame(&mut stream, &WireFrame::Negotiated(answer)).await?;
+            write_frame(stream, &WireFrame::Negotiated(answer)).await?;
             flags
         }
         Err(error) => {
             let message = error.to_string();
-            write_error(&mut stream, "upgradeRequired", &message).await?;
+            write_error(stream, "upgradeRequired", &message).await?;
             return Ok(None);
         }
     };

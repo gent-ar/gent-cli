@@ -13,7 +13,7 @@ use tokio::{
     sync::{mpsc, watch},
 };
 
-use crate::{transport::write_error, workspace_git_gate};
+use crate::{transport::write_error, workspace_git_api::graph_cache, workspace_git_gate};
 
 #[path = "workspace_git_watch.rs"]
 mod directory_watch;
@@ -30,24 +30,28 @@ where
     let (mut reader, mut writer) = tokio::io::split(stream);
     let (events, mut changes) = mpsc::unbounded_channel();
     let mut watch = DirectoryWatch::new(events);
-    let mut delivered: Option<Option<WorkspaceGitStatus>> = None;
+    let mut delivered: Option<Delivered> = None;
+    let registration = graph_cache::Registration::new(&directory);
     loop {
-        let (repository, mut mutations, status) = read(PathBuf::from(&directory)).await?;
+        let (repository, mut mutations, status, refs_version, generation) =
+            read(PathBuf::from(&directory)).await?;
+        registration.observe(repository.as_ref(), refs_version.as_deref(), generation);
         if watch.track(watched(repository.as_ref(), Path::new(&directory))) {
             continue;
         }
         match status {
-            Ok(status) if delivered.as_ref() != Some(&status) => {
+            Ok(status) if delivered.as_ref() != Some(&(status.clone(), refs_version.clone())) => {
                 write_json_frame(
                     &mut writer,
                     &WorkspaceGitFrame::GitStatusChanged {
                         request_id: request_id.clone(),
                         directory: directory.clone(),
                         status: status.clone(),
+                        refs_version: refs_version.clone(),
                     },
                 )
                 .await?;
-                delivered = Some(status);
+                delivered = Some((status, refs_version));
             }
             Ok(_) => {}
             Err(failure) => {
@@ -88,10 +92,14 @@ where
     }
 }
 
+type Delivered = (Option<WorkspaceGitStatus>, Option<String>);
+
 type Snapshot = (
     Option<Repository>,
     Option<watch::Receiver<u64>>,
     Result<Option<WorkspaceGitStatus>, WorkspaceGitFailure>,
+    Option<String>,
+    u64,
 );
 
 async fn read(directory: PathBuf) -> Result<Snapshot, Error> {
@@ -99,14 +107,23 @@ async fn read(directory: PathBuf) -> Result<Snapshot, Error> {
         tokio::task::spawn_blocking(move || match Repository::open(&directory) {
             Ok(Some(repository)) => {
                 let mutations = workspace_git_gate::gate(repository.root()).changes();
+                let generation = *mutations.borrow();
                 let status = workspace_git_gate::status(&repository).map(Some);
-                (Some(repository), Some(mutations), status)
+                let refs_version = gent_git::refs_version(&repository).ok();
+                gent_git::prepare_graph(&repository);
+                (
+                    Some(repository),
+                    Some(mutations),
+                    status,
+                    refs_version,
+                    generation,
+                )
             }
-            Ok(None) => (None, None, Ok(None)),
+            Ok(None) => (None, None, Ok(None), None, 0),
             Err(failure) if failure.code == WorkspaceGitErrorCode::InvalidPath => {
-                (None, None, Ok(None))
+                (None, None, Ok(None), None, 0)
             }
-            Err(failure) => (None, None, Err(failure)),
+            Err(failure) => (None, None, Err(failure), None, 0),
         })
         .await?,
     )

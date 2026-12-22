@@ -62,6 +62,7 @@ impl ConversationActivityFact {
             | Self::SideQuestionSettled { scope, .. }
             | Self::UserCommand { scope, .. }
             | Self::UserCommandOutput { scope, .. } => scope,
+            Self::CheckpointRestored(restored) => &restored.scope,
         }
     }
 }

@@ -3,7 +3,8 @@ pub use crate::agent_chat::{
     AgentChatConversationFrame, AgentChatTranscriptFrame,
 };
 pub use crate::agent_chat_checkpoint::{
-    AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame,
+    AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame, CheckpointRejectionFrame,
+    CheckpointRestoreBlocked,
 };
 pub use crate::agent_chat_conversation_config::{
     AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_SANDBOX_CAPABILITY,
@@ -15,8 +16,8 @@ pub use crate::agent_chat_intent::{
     HistoricalTranscriptEntry,
 };
 pub use crate::agent_chat_permission::{
-    AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY, AGENT_CHAT_PERMISSIONS_CAPABILITY,
-    AgentChatPermissionFrame,
+    AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY, AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY,
+    AGENT_CHAT_PERMISSIONS_CAPABILITY, AgentChatPermissionFrame,
 };
 pub use crate::agent_chat_projection::{
     AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
@@ -48,6 +49,9 @@ pub use crate::conversation_activity::{
 };
 pub use crate::conversation_content::{CONVERSATION_CONTENT_CAPABILITY, ConversationContentFrame};
 pub use crate::conversation_index::{CONVERSATION_INDEX_CAPABILITY, ConversationIndexFrame};
+pub use crate::conversation_state::{
+    AGENT_CHAT_CONVERSATION_STATE_CAPABILITY, ConversationStateFrame, PROVIDER_USAGE_CAPABILITY,
+};
 pub use crate::conversation_status::{CONVERSATION_STATUS_CAPABILITY, ConversationStatusFrame};
 pub use crate::conversation_timeline::{
     CONVERSATION_TIMELINE_CAPABILITY, ConversationTimelineFrame,

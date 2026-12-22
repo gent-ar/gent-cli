@@ -27,11 +27,11 @@ change relists without a refresh (`model_catalog_refresh_tests.rs`). A refresh l
 running provider binary reports. It also fetches the published provider authority (below), which
 changes which provider binary Gent runs, never the listed ids.
 
-## Why Codex stops at the pinned version's models
+## How the provider version limits the list
 
 Codex filters its catalog by client version. Each Codex build embeds a model list whose entries
-carry `minimal_client_version`, and its remote `/models` fetch sends `client_version`. Observed
-2026-11-26 on Windows:
+carry `minimal_client_version`, and its remote `/models` fetch sends `client_version`. The remote
+list can add models the build does not embed. Observed on Windows, 2026-11-26 unless dated:
 
 - `codex-cli 0.153.4`, the pin before 0.170.0, embeds `gpt-5.2`, `gpt-5.4`,
   `gpt-5.4-mini`, `gpt-5.5`, `gpt-5.6-{sol,terra,luna}` and `gpt-6-astra`.
@@ -41,9 +41,32 @@ carry `minimal_client_version`, and its remote `/models` fetch sends `client_ver
 - `codex-cli 0.172.0`, pinned since 2026-11-29, embeds those eleven ids plus `gpt-5.5`,
   `gpt-daybreak-blue-latest` and `gpt-daybreak-red-latest` (read from the binary; its
   `model/list` was not observed on a signed-in account).
+- 2026-12-22: the same `codex-cli 0.170.0` now lists `gpt-6.3-astra` (default), which it does not
+  embed, and no longer lists `gpt-5.6-sol` or `gpt-5.6-terra`
+  (`crates/gentd/fixtures/model_catalog/public-codex-0.170.0.json`).
+- 2026-12-22: Claude Code 2.1.354 lists `opus` as Opus 5.6 and `sonnet` as Sonnet 5.6, plus older
+  versions by full id (`public-claude-2.1.354.json`). The pinned 2.1.332 binary contains neither
+  `claude-opus-5-6` nor `claude-sonnet-5-6`; what it lists on a signed-in account was not observed.
 
-Newer models therefore appear in Gent only when Gent runs a newer Codex. A remote Gent model
-list would offer ids the pinned client does not list and may refuse, so Gent does not have one.
+A refresh therefore picks up what the provider serves to the pinned client, and anything the
+provider withholds from that client needs a newer pin. A remote Gent model list would offer ids
+the pinned client does not list and may refuse, so Gent does not have one.
+
+## Provider details
+
+A client that negotiates `model-catalog-details-v1` also receives, per model and only when set:
+
+- `overflow: true`: Claude lists the model among its older versions.
+- `inputModalities`: the names Codex reports, such as `text` and `image`, unchanged.
+- `unrecognizedEfforts`: effort names the provider reports that `AgentChatEffort` has no value for,
+  such as Codex's `persistent`. They are data to show, not a choice: a selection carrying one is
+  refused. `efforts` keeps only the levels a client can select.
+
+Without the capability these fields are omitted, because the Rust client of an earlier release
+refuses a catalog with fields it does not know.
+
+An effort is moved to the nearest one a model lists only while the provider's listing is ready.
+While it is loading or has failed, the chosen effort is sent as it is.
 
 ## Updating models without an app or Gent release
 

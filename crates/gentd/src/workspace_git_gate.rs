@@ -46,7 +46,7 @@ impl RepositoryGate {
         self.generation.subscribe()
     }
 
-    fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         *self.generation.borrow()
     }
 }
@@ -85,3 +85,6 @@ pub(crate) fn status_of(
 #[cfg(test)]
 #[path = "workspace_git_gate_tests.rs"]
 mod tests;
+
+#[path = "worktree_occupancy.rs"]
+pub(crate) mod occupancy;

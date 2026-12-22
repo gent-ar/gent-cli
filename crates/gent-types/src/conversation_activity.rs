@@ -14,8 +14,8 @@ pub use scope::{ConversationActivityPage, ConversationActivityScope};
 #[path = "conversation_activity_turn.rs"]
 mod turn;
 pub use turn::{
-    ActivityWorkKind, ContextClearCommand, ModelDownloadPhase, TurnTerminalCause,
-    WorkspaceFileChange,
+    ActivityWorkKind, ContextClearCommand, ConversationCheckpointRestored, ModelDownloadPhase,
+    TurnTerminalCause, WorkspaceFileChange,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -259,6 +259,8 @@ pub enum ConversationActivityFact {
         phase: DurableTurnPhase,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         excerpt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<Box<crate::PermissionDecisionRequest>>,
     },
     SideQuestionSettled {
         #[serde(flatten)]
@@ -290,6 +292,7 @@ pub enum ConversationActivityFact {
         command_id: String,
         text: String,
     },
+    CheckpointRestored(Box<ConversationCheckpointRestored>),
 }
 
 #[cfg(test)]

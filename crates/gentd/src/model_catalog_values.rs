@@ -22,15 +22,26 @@ pub(crate) fn effort(value: &str) -> Option<AgentChatEffort> {
     }
 }
 
+pub(crate) fn reported_efforts<'a>(
+    levels: impl Iterator<Item = &'a str>,
+) -> (Vec<AgentChatEffort>, Vec<String>) {
+    let mut known = Vec::new();
+    let mut unrecognized = Vec::new();
+    for level in levels {
+        match effort(level) {
+            Some(level) => known.push(level),
+            None => unrecognized.push(level.to_owned()),
+        }
+    }
+    (known, unrecognized)
+}
+
 pub(crate) fn provider_default_model() -> CatalogModel {
     CatalogModel {
         id: PROVIDER_DEFAULT_MODEL.into(),
         label: "Default".into(),
-        description: None,
         is_default: true,
-        efforts: Vec::new(),
-        default_effort: None,
-        local: None,
+        ..CatalogModel::default()
     }
 }
 

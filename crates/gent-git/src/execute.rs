@@ -6,8 +6,8 @@ use gent_types::{
 };
 
 use crate::{
-    branch_ops, diff, history, index_ops, remote, repository::Repository, stash, status::status,
-    worktrees,
+    branch_ops, diff, graph, history, index_ops, remote, repository::Repository, stash,
+    status::status, worktrees,
 };
 
 pub fn execute(
@@ -102,6 +102,21 @@ fn read(
                 history::history(repository, revision.as_deref(), *skip, *limit)?;
             WorkspaceGitResult::History { commits, has_more }
         }
+        Operation::Graph {
+            limit,
+            cursor,
+            refs,
+            search,
+        } => graph::graph(
+            repository,
+            &graph::GraphRead {
+                limit: *limit,
+                cursor: cursor.as_deref(),
+                refs,
+                search: search.as_deref(),
+            },
+            None,
+        )?,
         Operation::CommitMessage { revision } => WorkspaceGitResult::CommitMessage {
             message: history::commit_message(repository, revision.as_deref())?,
         },
@@ -161,6 +176,7 @@ fn mutate(repository: &Repository, operation: &Operation) -> Result<(), Workspac
         | Operation::SubRepositories
         | Operation::History { .. }
         | Operation::CommitMessage { .. }
+        | Operation::Graph { .. }
         | Operation::Fetch
         | Operation::Push
         | Operation::Branches

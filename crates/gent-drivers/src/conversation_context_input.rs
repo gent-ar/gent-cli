@@ -335,6 +335,7 @@ mod tests {
             transcript_digest_sha256: String::new(),
             content_digest_sha256: format!("{:x}", Sha256::digest(b"")),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         };
         context.transcript_digest_sha256 =
@@ -407,6 +408,7 @@ mod tests {
             transcript_digest_sha256: String::new(),
             content_digest_sha256: format!("{:x}", digest.finalize()),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         };
         context.transcript_digest_sha256 =
@@ -688,6 +690,7 @@ mod tests {
             transcript_digest_sha256: String::new(),
             content_digest_sha256: format!("{:x}", digest.finalize()),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         };
         context.transcript_digest_sha256 =
@@ -737,6 +740,7 @@ mod tests {
             entries,
             content_digest_sha256: format!("{:x}", digest.finalize()),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         }
     }

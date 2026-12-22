@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub(crate) const PERMISSION_EXPIRED: &str = "agentChatPermissionExpired";
+pub(crate) const PERMISSION_NOT_LINKED: &str = "agentChatPermissionNotLinked";
 pub(crate) const PERMISSION_INPUT_INVALID: &str = "agentChatPermissionInputInvalid";
 
 pub(crate) async fn dispatch<S, R>(
@@ -97,6 +98,14 @@ where
         }
         Err(PermissionExchangeError::CommandPattern(error)) => {
             write_error(stream, error.code(), &error.to_string()).await?;
+        }
+        Err(PermissionExchangeError::NotLinked) => {
+            write_error(
+                stream,
+                PERMISSION_NOT_LINKED,
+                "the conversation that asked is not a child of the named conversation",
+            )
+            .await?;
         }
         Err(PermissionExchangeError::Failed(message)) => {
             write_error(stream, "agentChatPermissionRejected", &message).await?;

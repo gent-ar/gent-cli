@@ -67,6 +67,14 @@ pub(super) fn is_archived(
     connection: &rusqlite::Connection,
     conversation_id: &str,
 ) -> Result<bool, LedgerError> {
+    Ok(is_removed(connection, conversation_id)?
+        || super::conversation_state::is_archived(connection, conversation_id)?)
+}
+
+pub(super) fn is_removed(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+) -> Result<bool, LedgerError> {
     connection
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM archived_conversations WHERE conversation_id = ?1)",

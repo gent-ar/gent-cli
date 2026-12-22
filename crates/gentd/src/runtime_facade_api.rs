@@ -4,12 +4,13 @@ use gent_protocol::{
     AgentChatCheckpointFrame, AgentChatConversationConfigFrame, AgentChatConversationFrame,
     AgentChatIntentFrame, AgentChatProjectionDelta, AgentChatProjectionFrame,
     AgentChatSessionFrame, AgentChatSideQuestionFrame, AgentChatTranscriptFrame, AttachmentFrame,
-    AutomationFrame, DecisionRecoveryEvidence, DecisionSubmission, DependencyActionRequest,
-    DependencyActionResult, DependencyPlan, DependencyPlanRequest, ForgeConnectorFrame, GoalFrame,
-    LocalModelDownloadFailure, LocalModelFrame, OrchestrationFrame, PermissionPolicyFrame,
-    ProjectionCursor, PromptProviderProvisionFrame, PromptTemplateFrame, ProviderAuthFrame,
-    ProviderReadinessFrame, PublicRunInterruptRequest, PublicRunResponse, PublicRunResumeRequest,
-    PublicRunStartRequest, ReviewedPlanFrame, WorkspaceDocumentsFrame, WorkspaceGitFrame,
+    AutomationFrame, ConversationStateFrame, DecisionRecoveryEvidence, DecisionSubmission,
+    DependencyActionRequest, DependencyActionResult, DependencyPlan, DependencyPlanRequest,
+    ForgeConnectorFrame, GoalFrame, LocalModelDownloadFailure, LocalModelFrame, OrchestrationFrame,
+    PermissionPolicyFrame, ProjectionCursor, PromptProviderProvisionFrame, PromptTemplateFrame,
+    ProviderAuthFrame, ProviderReadinessFrame, PublicRunInterruptRequest, PublicRunResponse,
+    PublicRunResumeRequest, PublicRunStartRequest, ReviewedPlanFrame, WorkspaceDocumentsFrame,
+    WorkspaceGitFrame,
 };
 use gent_runtime::{ConversationActivityRead, TurnFollowRead, TurnFollowRequest};
 use gent_types::{
@@ -23,8 +24,8 @@ use super::{ModelCatalogPort, RuntimeFacade, chat_reads, owner_control::display}
 use crate::{
     agent_chat_conversation_config_api, agent_chat_intent_error::AgentChatIntentError,
     agent_chat_permission_api::AgentChatPermissionPort, agent_chat_sessions_api, api::RuntimeApi,
-    attachment_api, decision_mapping, forge_api, goal_api, local_model_jobs::DownloadStart,
-    orchestration_api, reviewed_plan_api, workspace_git_api,
+    attachment_api, conversation_transport::state, decision_mapping, forge_api, goal_api,
+    local_model_jobs::DownloadStart, orchestration_api, reviewed_plan_api, workspace_git_api,
 };
 
 impl RuntimeApi for RuntimeFacade {
@@ -167,6 +168,9 @@ impl RuntimeApi for RuntimeFacade {
     ) -> Result<AgentChatSideQuestionFrame, AgentChatIntentError> {
         self.exchange_side_question(frame)
     }
+    fn conversation_state(&self, frame: ConversationStateFrame) -> state::StateReply {
+        state::exchange(&self.transcript_import_ledger, self.host_epoch()?, frame)
+    }
     fn goal(&self, frame: GoalFrame) -> Result<GoalFrame, String> {
         goal_api::exchange(&self.goals, self.host_epoch()?, frame)
     }
@@ -183,7 +187,7 @@ impl RuntimeApi for RuntimeFacade {
         &self,
         frame: WorkspaceGitFrame,
     ) -> Result<WorkspaceGitFrame, AgentChatIntentError> {
-        workspace_git_api::exchange(&self.coordinator, frame)
+        workspace_git_api::exchange(&self.coordinator, &self.transcript_import_ledger, frame)
     }
     fn orchestration(&self, frame: OrchestrationFrame) -> Result<OrchestrationFrame, String> {
         orchestration_api::exchange(&self.orchestration, frame)

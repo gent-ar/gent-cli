@@ -44,7 +44,9 @@ impl RuntimeFacade {
         };
         let running = self.running_turn_run(&conversation_id.0)?;
         let target = running.clone().unwrap_or_else(|| run_id.clone());
-        if let Some(turn_id) = expected_turn_id.as_deref()
+        let halted = running.is_none() && self.halt_idle_conversation(&conversation_id.0)?;
+        let awaited_turn = expected_turn_id.as_deref().filter(|_| !halted);
+        if let Some(turn_id) = awaited_turn
             && let Some(ended) = self.ended_turn(&conversation_id, &[&run_id, &target], turn_id)?
         {
             return Err(ended.into());
@@ -77,7 +79,7 @@ impl RuntimeFacade {
                 &conversation_id,
             )?
             .ok_or("agent-chat authority is disabled")?;
-        let interrupted = if let Some(turn_id) = expected_turn_id.as_deref() {
+        let interrupted = if let Some(turn_id) = awaited_turn {
             ingress.interrupt_turn(
                 selection.provider,
                 &target.0,
@@ -93,16 +95,21 @@ impl RuntimeFacade {
             ingress.interrupt_run(selection.provider, &target.0)
         };
         if let Err(error) = interrupted {
-            if let Some(turn_id) = expected_turn_id.as_deref()
+            if let Some(turn_id) = awaited_turn
                 && let Some(ended) =
                     self.ended_turn(&conversation_id, &[&run_id, &target], turn_id)?
             {
                 return Err(ended.into());
             }
             if running.is_none() {
-                return Err(self.settle_idle_run(&target)?);
+                self.settle_idle_run(&target)?;
             }
-            return Err(error.into());
+            if !halted {
+                return Err(match running {
+                    Some(_) => error.into(),
+                    None => AgentChatRejection::NothingToInterrupt.into(),
+                });
+            }
         }
         Ok(Some(AgentChatIntentFrame::Interrupted {
             request_id,
@@ -148,11 +155,10 @@ impl RuntimeFacade {
         Ok(None)
     }
 
-    fn settle_idle_run(&self, run_id: &AgentChatRunId) -> Result<AgentChatIntentError, String> {
+    fn settle_idle_run(&self, run_id: &AgentChatRunId) -> Result<(), String> {
         self.transcript_import_ledger
             .end_run_background_tools(&run_id.0, ToolPhase::Interrupted)
-            .map_err(|error| error.to_string())?;
-        Ok(AgentChatRejection::NothingToInterrupt.into())
+            .map_err(|error| error.to_string())
     }
 
     fn stop_goal(&self, conversation_id: &AgentChatConversationId, host_epoch: HostEpoch) {

@@ -1,8 +1,13 @@
-use gent_ports::{AgentChatPromptDispatchLedger, Ledger, RunLifecycleFactLedger};
+use gent_ports::{
+    AgentChatPromptDispatchLedger, ConversationStateLedger, Ledger, RunLifecycleFactLedger,
+    TranscriptLedger, UsageLimitResumeLedger,
+};
 use gent_protocol::AgentChatIntentFrame;
 use gent_types::{
-    AgentChatConversationId, AgentChatRequestId, AgentChatRunId, DurableTurnPhase, HostEpoch,
-    NormalizedProviderEvent, ReceiptId, RunLifecycleFact,
+    AgentChatConversationId, AgentChatConversationStateChange, AgentChatFailureCode,
+    AgentChatRequestId, AgentChatRunId, DurableTurnPhase, HostEpoch, NormalizedProviderEvent,
+    NormalizedTranscriptAppend, NormalizedTranscriptKind, ProviderFailureClassification, ReceiptId,
+    RunLifecycleFact,
 };
 
 use super::{RuntimeFacade, facade, root, running};
@@ -73,7 +78,7 @@ async fn interrupt_wire(
 async fn interrupting_a_turn_that_already_ended_says_so_and_reports_background_work() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "top", ".");
+    let conversation = root(&runtime, "top", directory.path());
     let prompt = running(&runtime, &conversation, "top");
     let (run_id, turn_id) = status_turn(&runtime, &conversation);
     runtime
@@ -123,4 +128,54 @@ async fn interrupting_a_turn_that_already_ended_says_so_and_reports_background_w
         stopped.as_slice(),
         [AgentChatIntentFrame::Interrupted { .. }]
     ));
+}
+
+#[tokio::test]
+async fn stopping_a_usage_limited_turn_that_already_ended_cancels_its_resume() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let conversation = root(&runtime, "top", directory.path());
+    let prompt = running(&runtime, &conversation, "top");
+    let (run_id, turn_id) = status_turn(&runtime, &conversation);
+    let ledger = runtime.conversation_links().unwrap();
+    ledger
+        .change_conversation_state(
+            &ReceiptId("opt-in".into()),
+            HostEpoch(1),
+            &conversation,
+            &AgentChatConversationStateChange::ResumeAtReset { enabled: true },
+            1,
+        )
+        .unwrap();
+    ledger
+        .append_normalized_transcript(
+            &conversation,
+            &NormalizedTranscriptAppend {
+                event_id: AgentChatFailureCode::provider_failure_event_id(
+                    ProviderFailureClassification::RateLimited,
+                    Some(100),
+                    "limited",
+                ),
+                turn_id: turn_id.clone(),
+                run_id: run_id.clone(),
+                kind: NormalizedTranscriptKind::Notice,
+                text: "limited".into(),
+                is_partial: false,
+            },
+        )
+        .unwrap();
+    ledger
+        .settle_agent_chat_prompt_terminal(
+            &prompt,
+            "daemon",
+            HostEpoch(1),
+            DurableTurnPhase::Failed,
+        )
+        .unwrap();
+    ledger.schedule_usage_limit_resumes(1).unwrap();
+    assert!(ledger.next_conversation_deadline().unwrap().is_some());
+
+    interrupt_wire(&runtime, &conversation, &run_id, &turn_id).await;
+
+    assert_eq!(ledger.next_conversation_deadline().unwrap(), None);
 }

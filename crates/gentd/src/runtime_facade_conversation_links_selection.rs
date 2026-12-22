@@ -1,57 +1,12 @@
-use gent_protocol::AgentChatIntentFrame;
 use gent_protocol::model_catalog::{
     ModelCatalog, ModelCatalogFrame, ModelListing, ProviderAvailability, ProviderModelCatalog,
 };
-use gent_types::{
-    AgentChatConversationId, AgentChatConversationWorktree, AgentChatProvider, AgentChatRejection,
-    AgentChatRequestId, AgentChatSelection, ReceiptId,
-};
+use gent_types::{AgentChatProvider, AgentChatRejection, AgentChatSelection};
 
 use crate::{
     agent_chat_intent_error::AgentChatIntentError,
     runtime_facade::{RuntimeFacade, model_catalog::service::PROVIDER_DEFAULT_MODEL},
 };
-
-pub(super) struct CreateLinkedInput {
-    pub(super) request_id: AgentChatRequestId,
-    pub(super) receipt_id: ReceiptId,
-    pub(super) parent_conversation_id: AgentChatConversationId,
-    pub(super) workspace_path: Option<String>,
-    pub(super) provider: Option<AgentChatProvider>,
-    pub(super) model: Option<String>,
-    pub(super) label: String,
-    pub(super) prompt: Option<String>,
-    pub(super) origin_tool_use_id: Option<String>,
-    pub(super) wait_seconds: Option<u32>,
-}
-
-impl CreateLinkedInput {
-    pub(super) fn creation(
-        &self,
-        workspace_path: &str,
-        worktree: Option<AgentChatConversationWorktree>,
-        selection: AgentChatSelection,
-    ) -> AgentChatIntentFrame {
-        let request_id = AgentChatRequestId(format!("linked-create-{}", self.request_id.0));
-        let receipt_id = self.receipt_id.clone();
-        let workspace_path = workspace_path.to_owned();
-        match worktree {
-            Some(worktree) => AgentChatIntentFrame::CreateWorktreeConversation {
-                request_id,
-                receipt_id,
-                workspace_path,
-                branch: worktree.branch,
-                selection,
-            },
-            None => AgentChatIntentFrame::CreateConversation {
-                request_id,
-                receipt_id,
-                workspace_path,
-                selection: Some(selection),
-            },
-        }
-    }
-}
 
 impl RuntimeFacade {
     pub(super) fn linked_selection(
@@ -163,5 +118,5 @@ fn name(provider: AgentChatProvider) -> String {
 }
 
 #[cfg(test)]
-#[path = "runtime_facade_conversation_links_create_tests.rs"]
+#[path = "runtime_facade_conversation_links_selection_tests.rs"]
 mod tests;

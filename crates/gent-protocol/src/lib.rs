@@ -28,6 +28,7 @@ mod conversation_activity;
 mod conversation_content;
 mod conversation_index;
 pub mod conversation_links;
+mod conversation_state;
 mod conversation_status;
 mod conversation_timeline;
 mod decision;

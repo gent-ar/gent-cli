@@ -110,13 +110,19 @@ mod tests {
     }
 
     #[test]
-    fn claude_launches_report_their_session_state() {
+    fn claude_launches_report_their_session_state_and_have_the_task_tools() {
         let mut command = Command::new("claude");
         provider_environment(&mut command, "claude");
-        assert!(command.get_envs().any(|entry| entry
-            == (
-                OsStr::new("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"),
-                Some(OsStr::new("1"))
-            )));
+        for variable in [
+            "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS",
+            "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+        ] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|entry| entry == (OsStr::new(variable), Some(OsStr::new("1")))),
+                "{variable}"
+            );
+        }
     }
 }

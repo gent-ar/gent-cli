@@ -51,6 +51,7 @@ impl PromptCommitWake for Wake {
 
 #[test]
 fn generic_prompt_persistence_holds_send_without_notifying_lifecycle() {
+    let directory = tempfile::tempdir().unwrap();
     let (_, conversations, prompts, switches, forks) = services();
     let created = exchange(
         &conversations,
@@ -61,7 +62,7 @@ fn generic_prompt_persistence_holds_send_without_notifying_lifecycle() {
             host_epoch: gent_types::HostEpoch(1),
             workspace_baseline: None,
         },
-        create(),
+        create(directory.path()),
     )
     .unwrap();
     let (conversation_id, root_run_id) = match &created[0] {
@@ -103,6 +104,7 @@ fn generic_prompt_persistence_holds_send_without_notifying_lifecycle() {
 
 #[test]
 fn unavailable_generic_wake_cannot_make_a_held_prompt_claimable() {
+    let directory = tempfile::tempdir().unwrap();
     let (ledger, conversations, prompts, switches, forks) = services();
     let created = exchange(
         &conversations,
@@ -113,7 +115,7 @@ fn unavailable_generic_wake_cannot_make_a_held_prompt_claimable() {
             host_epoch: gent_types::HostEpoch(1),
             workspace_baseline: None,
         },
-        create(),
+        create(directory.path()),
     )
     .unwrap();
     let conversation_id = match &created[0] {
@@ -166,6 +168,7 @@ fn unavailable_generic_wake_cannot_make_a_held_prompt_claimable() {
 
 #[test]
 fn readiness_authority_receives_queued_prompts_without_changing_queued_delivery() {
+    let directory = tempfile::tempdir().unwrap();
     let (_, conversations, prompts, switches, forks) = services();
     let created = exchange(
         &conversations,
@@ -176,7 +179,7 @@ fn readiness_authority_receives_queued_prompts_without_changing_queued_delivery(
             host_epoch: gent_types::HostEpoch(1),
             workspace_baseline: None,
         },
-        create(),
+        create(directory.path()),
     )
     .unwrap();
     let conversation_id = match &created[0] {
@@ -244,11 +247,11 @@ fn services() -> (
     )
 }
 
-fn create() -> AgentChatIntentFrame {
+fn create(workspace: &std::path::Path) -> AgentChatIntentFrame {
     AgentChatIntentFrame::CreateConversation {
         request_id: AgentChatRequestId("create-request".into()),
         receipt_id: ReceiptId("create-receipt".into()),
-        workspace_path: ".".into(),
+        workspace_path: workspace.display().to_string(),
         selection: Some(AgentChatSelection {
             provider: AgentChatProvider::Codex,
             model: "gpt-5.6".into(),

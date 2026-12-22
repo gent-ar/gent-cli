@@ -342,3 +342,47 @@ fn only_a_provider_without_native_plans_uses_its_final_answer_as_the_plan() {
         "1. Plan from the final answer"
     );
 }
+
+#[test]
+fn a_plan_from_a_rewound_turn_is_neither_shown_nor_decided_until_the_rewind_is_undone() {
+    let (ledger, plan, request) = seeded();
+    plan_event(&ledger, &plan);
+    let hide = |statement: &str| {
+        ledger
+            .lock()
+            .unwrap()
+            .execute(statement, [&plan.source_turn_id])
+            .unwrap();
+    };
+    hide(
+        "INSERT INTO agent_chat_hidden_turns (turn_id, conversation_id) VALUES (?1, 'conversation-1')",
+    );
+    assert_eq!(ledger.plan_turns_awaiting_review().unwrap().len(), 0);
+    hide("DELETE FROM agent_chat_hidden_turns WHERE turn_id = ?1");
+    ledger.save_trusted_plan(&plan).unwrap();
+    hide(
+        "INSERT INTO agent_chat_hidden_turns (turn_id, conversation_id) VALUES (?1, 'conversation-1')",
+    );
+    assert_eq!(
+        ledger.current_conversation_plan("conversation-1").unwrap(),
+        None
+    );
+    assert_eq!(
+        ledger
+            .reviewed_plan("conversation-1", &plan.plan_id)
+            .unwrap(),
+        None
+    );
+    assert!(ledger.approve_reviewed_plan(&request).is_err());
+    assert!(
+        ledger
+            .reject_reviewed_plan(&plan.plan_id, plan.revision, &plan.content_digest_sha256)
+            .is_err()
+    );
+    hide("DELETE FROM agent_chat_hidden_turns WHERE turn_id = ?1");
+    assert_eq!(
+        ledger.current_conversation_plan("conversation-1").unwrap(),
+        Some(plan.clone())
+    );
+    ledger.approve_reviewed_plan(&request).unwrap();
+}

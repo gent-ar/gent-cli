@@ -5,6 +5,7 @@ use gent_protocol::sandbox_unavailable::{
 use gent_protocol::workspace_unavailable::{
     WORKSPACE_UNAVAILABLE, WORKTREE_UNAVAILABLE, WorkspaceRejectionFrame, WorkspaceUnavailable,
 };
+use gent_protocol::{CheckpointRejectionFrame, CheckpointRestoreBlocked};
 use gent_runtime::RuntimeError;
 use gent_types::AgentChatRejection;
 
@@ -23,6 +24,7 @@ pub(crate) enum RejectionDetails {
     Interrupt(Box<gent_protocol::agent_chat_interrupt::InterruptTurnEnded>),
     Workspace(WorkspaceUnavailable),
     Sandbox(SandboxUnavailable),
+    Checkpoint(CheckpointRestoreBlocked),
 }
 
 impl AgentChatIntentError {
@@ -94,6 +96,15 @@ impl AgentChatIntentError {
                     code: self.code.into(),
                     message: self.message.clone(),
                     sandbox: sandbox.clone(),
+                };
+                gent_protocol::write_json_frame(stream, &frame).await?;
+                Ok(())
+            }
+            Some(RejectionDetails::Checkpoint(checkpoint)) => {
+                let frame = CheckpointRejectionFrame::Error {
+                    code: self.code.into(),
+                    message: self.message.clone(),
+                    checkpoint: checkpoint.clone(),
                 };
                 gent_protocol::write_json_frame(stream, &frame).await?;
                 Ok(())

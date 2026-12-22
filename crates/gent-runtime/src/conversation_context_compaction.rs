@@ -76,6 +76,10 @@ where
                 text: covered.summary,
             }),
             omitted,
+            self.open_task_list(
+                &run.conversation_id,
+                (!view.imports).then_some(run.run_id.0.as_str()),
+            )?,
         )
         .map(Some)
     }

@@ -1,8 +1,9 @@
 use gent_ports::{AgentChatCheckpointLedger, LedgerError};
 use gent_types::{
-    AgentChatCheckpointBoundary, AgentChatCheckpointRestore, AgentChatCheckpointRestored,
-    AgentChatCheckpointSaved, AgentChatFileCheckpoint, AgentChatRunId,
-    AgentChatTurnCheckpointCapture, Command, Receipt, ReceiptId, ReceiptStatus,
+    AgentChatCheckpointBoundary, AgentChatCheckpointFiles, AgentChatCheckpointPreparation,
+    AgentChatCheckpointRestore, AgentChatCheckpointRestored, AgentChatCheckpointSaved,
+    AgentChatFileCheckpoint, AgentChatRunId, AgentChatTurnCheckpointCapture, Command, Receipt,
+    ReceiptId, ReceiptStatus,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::json;
@@ -14,14 +15,9 @@ use super::super::queries::{insert_receipt, storage_error};
 mod reads;
 #[path = "checkpoint_restore.rs"]
 mod restore;
+#[path = "checkpoint_turns.rs"]
+mod turns;
 use reads::{find, list};
-use restore::{open_turn_exists, restore_persist};
-
-impl SqliteLedger {
-    pub fn conversation_has_open_turn(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        open_turn_exists(&*self.lock()?, conversation_id)
-    }
-}
 
 impl AgentChatCheckpointLedger for SqliteLedger {
     fn save_turn_checkpoint(
@@ -54,13 +50,22 @@ impl AgentChatCheckpointLedger for SqliteLedger {
             .map_err(storage_error)
     }
 
-    fn restore_file_checkpoint(
+    fn prepare_checkpoint_restore(
+        &self,
+        restore: &AgentChatCheckpointRestore,
+        idempotency_key: &str,
+    ) -> Result<AgentChatCheckpointPreparation, LedgerError> {
+        restore::prepare(self, restore, idempotency_key)
+    }
+
+    fn settle_checkpoint_restore(
         &self,
         restore: &AgentChatCheckpointRestore,
         idempotency_key: &str,
         run_id: &AgentChatRunId,
+        files: &AgentChatCheckpointFiles,
     ) -> Result<AgentChatCheckpointRestored, LedgerError> {
-        restore_persist(self, restore, idempotency_key, run_id)
+        restore::settle(self, restore, idempotency_key, run_id, files)
     }
 }
 
@@ -76,7 +81,7 @@ fn save(
         .map_err(storage_error)?;
     if let Some(checkpoint) = find(&transaction, &capture.checkpoint_id)? {
         if checkpoint.conversation_id != capture.conversation_id
-            || checkpoint.turn_id.as_deref() != Some(capture.turn_id.as_str())
+            || checkpoint.turn_id != capture.turn_id
             || checkpoint.boundary != capture.boundary
         {
             return Err(LedgerError::Invariant(
@@ -113,7 +118,7 @@ fn save(
     )?;
     transaction
         .execute(
-            "INSERT INTO agent_chat_file_checkpoints (checkpoint_id, idempotency_key, conversation_id, run_id, message_ordinal, created_at_unix_ms, turn_id, boundary, commit_oid, changed_files_json, changed_files_truncated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO agent_chat_file_checkpoints (checkpoint_id, idempotency_key, conversation_id, run_id, message_ordinal, created_at_unix_ms, turn_id, boundary, commit_oid, changed_files_json, changed_files_truncated, before_restore, hidden_turns_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 capture.checkpoint_id,
                 idempotency_key,
@@ -122,15 +127,19 @@ fn save(
                 message_ordinal(&transaction, capture)?,
                 capture.created_at_unix_ms,
                 capture.turn_id,
-                capture.boundary.as_str(),
+                match capture.boundary {
+                    AgentChatCheckpointBoundary::TurnStart => "turnStart",
+                    _ => "turnEnd",
+                },
                 capture.commit,
                 serde_json::to_string(&capture.changed_files).map_err(storage_error)?,
                 capture.changed_files_truncated,
+                capture.boundary == AgentChatCheckpointBoundary::BeforeRestore,
+                super::super::hidden_turns::current(&transaction, &capture.conversation_id.0)?,
             ],
         )
         .map_err(storage_error)?;
-    let evicted_checkpoint_ids =
-        evict_oldest(&transaction, &capture.conversation_id.0, max_retained)?;
+    let evicted_checkpoint_ids = evict_oldest(&transaction, capture, max_retained)?;
     let checkpoint = find(&transaction, &capture.checkpoint_id)?
         .ok_or_else(|| LedgerError::Storage("saved agent chat checkpoint is missing".into()))?;
     transaction.commit().map_err(storage_error)?;
@@ -146,9 +155,9 @@ fn validate(capture: &AgentChatTurnCheckpointCapture) -> Result<(), LedgerError>
         capture.checkpoint_id.as_str(),
         &capture.conversation_id.0,
         &capture.run_id.0,
-        &capture.turn_id,
     ]
-    .iter()
+    .into_iter()
+    .chain(capture.turn_id.as_deref())
     .all(|value| !value.trim().is_empty());
     valid.then_some(()).ok_or_else(|| {
         LedgerError::Invariant("agent chat checkpoint identities must be nonempty".into())
@@ -159,30 +168,29 @@ fn message_ordinal(
     transaction: &Transaction<'_>,
     capture: &AgentChatTurnCheckpointCapture,
 ) -> Result<u64, LedgerError> {
-    let prompt = transaction
+    let messages = "FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id JOIN turns t ON t.turn_id = m.turn_id WHERE o.conversation_id = ?1";
+    let following = match capture.boundary {
+        AgentChatCheckpointBoundary::TurnStart => {
+            format!("SELECT MIN(o.ordinal) {messages} AND m.turn_id = ?2")
+        }
+        AgentChatCheckpointBoundary::TurnEnd => format!(
+            "SELECT MIN(o.ordinal) {messages} AND o.ordinal > (SELECT MIN(o.ordinal) {messages} AND m.turn_id = ?2) AND {}",
+            super::super::liveness::turn_open("t")
+        ),
+        AgentChatCheckpointBoundary::BeforeRestore => "SELECT ?2".into(),
+    };
+    transaction
         .query_row(
-            "SELECT o.ordinal FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id WHERE m.turn_id = ?1 AND m.conversation_id = ?2",
-            params![capture.turn_id, capture.conversation_id.0],
-            |row| row.get::<_, u64>(0),
+            &format!("SELECT COALESCE(({following}) - 1, (SELECT MAX(o.ordinal) {messages}), 0)"),
+            params![capture.conversation_id.0, capture.turn_id],
+            |row| row.get(0),
         )
-        .optional()
-        .map_err(storage_error)?;
-    match (prompt, capture.boundary) {
-        (Some(ordinal), AgentChatCheckpointBoundary::TurnStart) => Ok(ordinal.saturating_sub(1)),
-        (Some(ordinal), AgentChatCheckpointBoundary::TurnEnd) => Ok(ordinal),
-        (None, _) => transaction
-            .query_row(
-                "SELECT COALESCE(MAX(ordinal), 0) FROM conversation_message_ordinals WHERE conversation_id = ?1",
-                [&capture.conversation_id.0],
-                |row| row.get(0),
-            )
-            .map_err(storage_error),
-    }
+        .map_err(storage_error)
 }
 
 fn evict_oldest(
     transaction: &Transaction<'_>,
-    conversation_id: &str,
+    capture: &AgentChatTurnCheckpointCapture,
     max_retained: usize,
 ) -> Result<Vec<String>, LedgerError> {
     let max_retained = i64::try_from(max_retained)
@@ -190,13 +198,18 @@ fn evict_oldest(
     let stale: Vec<(String, bool)> = {
         let mut statement = transaction
             .prepare(
-                "SELECT c.checkpoint_id, c.commit_oid IS NOT NULL FROM agent_chat_file_checkpoints c WHERE c.conversation_id = ?1 AND NOT EXISTS (SELECT 1 FROM agent_chat_checkpoint_restore_receipts r WHERE r.checkpoint_id = c.checkpoint_id) ORDER BY c.created_at_unix_ms DESC, c.rowid DESC LIMIT -1 OFFSET ?2",
+                "SELECT c.checkpoint_id, c.commit_oid IS NOT NULL FROM agent_chat_file_checkpoints c WHERE c.conversation_id = ?1 AND c.checkpoint_id IS NOT ?3 AND NOT c.before_restore AND NOT EXISTS (SELECT 1 FROM agent_chat_checkpoint_restore_receipts r WHERE r.checkpoint_id = c.checkpoint_id) ORDER BY c.created_at_unix_ms DESC, c.rowid DESC LIMIT -1 OFFSET ?2",
             )
             .map_err(storage_error)?;
         statement
-            .query_map(params![conversation_id, max_retained], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_map(
+                params![
+                    capture.conversation_id.0,
+                    max_retained,
+                    capture.restoring_checkpoint_id
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .map_err(storage_error)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage_error)?

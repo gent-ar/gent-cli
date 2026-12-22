@@ -330,3 +330,21 @@ fn llama_context_size_comes_from_the_selected_catalog_entry() {
             .any(|pair| pair == ["--ctx-size", "16384"])
     );
 }
+
+#[test]
+fn only_a_runtime_with_the_chat_server_selects_gents_guidance_style() {
+    let catalog = LocalModelCatalog::shipped().unwrap();
+    let style = |name: &str| {
+        let mut request = request();
+        request.mcp_servers = vec![serde_json::json!({"name": name, "command": "gent"})];
+        let model = catalog.model("qwen3-8b-q4-k-m").unwrap();
+        let plan = ClaurstLocalRuntimePlan::build(request, model, 18_080).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&plan.settings_json).unwrap();
+        settings["config"]["output_style"].clone()
+    };
+    assert_eq!(style("gent-chat"), super::guidance::STYLE);
+    assert_eq!(style("filesystem"), serde_json::Value::Null);
+    let contents = super::guidance::style_contents();
+    let prompt = contents.lines().skip(2).collect::<Vec<_>>().join("\n");
+    assert!(prompt.contains("gent_chat_run") && prompt.contains("gent_chat_history"));
+}

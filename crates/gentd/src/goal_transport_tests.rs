@@ -38,7 +38,7 @@ fn observer_neither_advertises_nor_accepts_goals() {
 fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = approved(directory.path());
-    let conversation_id = seed_conversation(&runtime);
+    let conversation_id = seed_conversation(&runtime, directory.path());
     let GoalFrame::Goal {
         goal: Some(goal), ..
     } = runtime.goal(set_frame(conversation_id.clone())).unwrap()
@@ -115,7 +115,7 @@ fn approved_chat_profile_sets_controls_and_reads_a_goal_through_the_facade() {
 fn goal_updates_reach_the_projection_snapshot_and_follow_stream() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = approved(directory.path());
-    let conversation_id = seed_conversation(&runtime);
+    let conversation_id = seed_conversation(&runtime, directory.path());
     let GoalFrame::Goal {
         goal: Some(goal), ..
     } = runtime.goal(set_frame(conversation_id.clone())).unwrap()
@@ -195,7 +195,7 @@ fn clear_and_read(
 async fn approved_chat_profile_dispatches_a_goal_over_the_typed_transport() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = approved(directory.path());
-    let conversation_id = seed_conversation(&runtime);
+    let conversation_id = seed_conversation(&runtime, directory.path());
     let (mut reader, mut writer) = tokio::io::duplex(8192);
     assert!(
         crate::goal_transport::dispatch(
@@ -227,11 +227,14 @@ pub(super) fn approved(path: &std::path::Path) -> crate::runtime_facade::Runtime
     .unwrap()
 }
 
-pub(super) fn seed_conversation(runtime: &impl RuntimeApi) -> AgentChatConversationId {
+pub(super) fn seed_conversation(
+    runtime: &impl RuntimeApi,
+    workspace: &std::path::Path,
+) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(gent_protocol::AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("conversation-1".into()),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Codex,
                 model: "gpt-5.6".into(),

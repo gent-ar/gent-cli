@@ -107,7 +107,7 @@ pub(super) fn page(
     let after = i64::try_from(after_cursor)
         .map_err(|_| LedgerError::Invariant("transcript cursor exceeds SQLite range".into()))?;
     let mut statement = connection
-        .prepare(&format!("SELECT e.cursor, e.event_id, e.turn_id, e.run_id, e.kind, e.text, e.is_partial, e.origin_json, e.recorded_at_unix_ms FROM agent_chat_transcript_events e WHERE e.conversation_id = ?1 AND e.cursor > ?2 AND NOT ({}) ORDER BY e.cursor ASC LIMIT ?3", super::transcript_settlement::SUPERSEDED_PARTIAL))
+        .prepare(&format!("SELECT e.cursor, e.event_id, e.turn_id, e.run_id, e.kind, e.text, e.is_partial, e.origin_json, e.recorded_at_unix_ms FROM agent_chat_transcript_events e WHERE e.conversation_id = ?1 AND e.cursor > ?2 AND NOT ({}) AND {} ORDER BY e.cursor ASC LIMIT ?3", super::transcript_settlement::SUPERSEDED_PARTIAL, super::hidden_turns::visible_turn!("e.turn_id")))
         .map_err(storage_error)?;
     let rows = statement
         .query_map(

@@ -274,6 +274,7 @@ async fn a_start_renders_history_within_the_local_model_budget() {
             entries: vec![entry],
             content_digest_sha256: format!("{:x}", digest.finalize()),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         }
     };
@@ -399,6 +400,7 @@ fn summarized(omitted: bool) -> FrozenConversationContext {
             imports_covered: false,
             text: "The user planted LARK-7.".into(),
         }),
+        task_list: None,
         earlier_history_omitted: omitted,
     }
 }

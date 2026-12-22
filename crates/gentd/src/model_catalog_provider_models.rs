@@ -96,6 +96,7 @@ fn model(curated: &Curated) -> CatalogModel {
             .filter(|default| efforts.contains(default)),
         efforts,
         local: None,
+        ..CatalogModel::default()
     }
 }
 

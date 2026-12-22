@@ -477,7 +477,9 @@ fn an_installed_codex_launches_its_native_binary_and_a_tampered_one_is_held_for_
             "-c",
             "check_for_update_on_startup=false",
             "-c",
-            "features.step_model_switching=true"
+            "features.step_model_switching=true",
+            "-c",
+            "tools.update_plan.enabled=true"
         ])
     );
     assert_eq!(launches[0]["params"]["managed"], serde_json::json!([]));

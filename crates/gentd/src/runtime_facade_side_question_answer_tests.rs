@@ -77,7 +77,7 @@ async fn an_idle_gent_local_side_question_is_answered_by_the_conversations_local
         }),
     )
     .await;
-    let conversation = root(&runtime, "answer", ".");
+    let conversation = root(&runtime, "answer", directory.path());
     let fact =
         settled_side_question(&runtime, &conversation, "What word did you reply with?").await;
     assert_eq!(
@@ -185,7 +185,12 @@ async fn a_claude_side_question_delivers_a_long_answer_whose_stream_replays_a_lo
         Some(claude_sources(directory.path(), &claude_stream(&answer))),
     )
     .await;
-    let conversation = root_with_selection(&runtime, "claude-answer", ".", claude_selection());
+    let conversation = root_with_selection(
+        &runtime,
+        "claude-answer",
+        directory.path(),
+        claude_selection(),
+    );
     let fact = settled_side_question(
         &runtime,
         &conversation,
@@ -222,7 +227,12 @@ async fn a_claude_side_question_that_claude_answers_with_an_error_settles_as_pro
         Some(claude_sources(directory.path(), &stream)),
     )
     .await;
-    let conversation = root_with_selection(&runtime, "claude-error", ".", claude_selection());
+    let conversation = root_with_selection(
+        &runtime,
+        "claude-error",
+        directory.path(),
+        claude_selection(),
+    );
     let fact = settled_side_question(&runtime, &conversation, "Why?").await;
     assert_eq!(
         json!({"status": fact["status"], "answer": fact["answer"], "failureCode": fact["failureCode"]}),

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use gent_ports::ConversationLinkLedger;
 use gent_protocol::{
     AgentChatIntentFrame,
+    conversation_links::LinkedConversationCreate,
     model_catalog::{
         CatalogModel, ModelCatalog, ModelCatalogFrame, ModelCatalogSelection, ModelListing,
         ProviderAvailability, ProviderModelCatalog,
@@ -33,6 +34,7 @@ fn model(id: &str, is_default: bool) -> CatalogModel {
         efforts: vec![AgentChatEffort::Low, AgentChatEffort::High],
         default_effort: Some(AgentChatEffort::Low),
         local: None,
+        ..CatalogModel::default()
     }
 }
 
@@ -178,7 +180,18 @@ impl ModelCatalogPort for Catalog {
         &self,
         selection: &AgentChatSelection,
     ) -> Result<AgentChatSelection, AgentChatIntentError> {
-        Ok(selection.clone())
+        let catalog = catalog(*self.0.lock().unwrap());
+        let offered = catalog
+            .providers
+            .iter()
+            .flat_map(|entry| &entry.models)
+            .find(|model| model.id == selection.model)
+            .map(|model| model.efforts.clone())
+            .unwrap_or_default();
+        Ok(AgentChatSelection {
+            effort: selection.effort.nearest_in(&offered),
+            ..selection.clone()
+        })
     }
 }
 
@@ -190,18 +203,18 @@ fn create(
     model: Option<&str>,
 ) -> Result<AgentChatConversationId, AgentChatIntentError> {
     match runtime
-        .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-            request_id: AgentChatRequestId(format!("linked-{key}")),
-            receipt_id: ReceiptId(format!("linked-receipt-{key}")),
-            parent_conversation_id: parent.clone(),
-            workspace_path: None,
-            provider,
-            model: model.map(str::to_owned),
-            label: key.into(),
-            prompt: None,
-            origin_tool_use_id: None,
-            wait_seconds: None,
-        })?
+        .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+            LinkedConversationCreate {
+                provider,
+                model: model.map(str::to_owned),
+                ..LinkedConversationCreate::new(
+                    AgentChatRequestId(format!("linked-{key}")),
+                    ReceiptId(format!("linked-receipt-{key}")),
+                    parent.clone(),
+                    key.into(),
+                )
+            },
+        ))?
         .into_iter()
         .next()
     {
@@ -219,7 +232,11 @@ async fn gentd_starts_each_linked_chat_on_the_selection_its_creator_chose() {
     let runtime = facade(directory.path())
         .await
         .with_model_catalog(port.clone());
-    let top = root_with_selection(&runtime, "top", ".", claude("opus"));
+    let unfitted = AgentChatSelection {
+        effort: AgentChatEffort::Max,
+        ..claude("preview")
+    };
+    let top = root_with_selection(&runtime, "top", directory.path(), unfitted.clone());
     let reads = runtime.agent_chat_reads.as_ref().unwrap();
     let selection_of = |conversation: &AgentChatConversationId| {
         reads.detail(&conversation.0).unwrap().summary.selection
@@ -238,12 +255,15 @@ async fn gentd_starts_each_linked_chat_on_the_selection_its_creator_chose() {
 
     assert_eq!(selection_of(&codex).provider, AgentChatProvider::Codex);
     assert_eq!(selection_of(&codex).model, "gpt-5.6");
+    assert_eq!(selection_of(&codex).effort, AgentChatEffort::High);
+    assert_eq!(selection_of(&codex).mode, AgentChatMode::Plan);
     assert_eq!(selection_of(&haiku), claude("haiku"));
-    assert_eq!(selection_of(&inherited), claude("opus"));
+    assert_eq!(selection_of(&inherited), unfitted);
     let announced = &facts(&runtime, &top)[0];
     assert_eq!(announced["type"], "conversationCreated");
     assert_eq!(announced["selection"]["provider"], "codex");
     assert_eq!(announced["selection"]["model"], "gpt-5.6");
+    assert_eq!(announced["selection"]["effort"], "high");
 
     *port.0.lock().unwrap() = ProviderAvailability::SignedOut;
     let refused = create(

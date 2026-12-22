@@ -73,6 +73,7 @@ fn model(id: &str, default_effort: Option<AgentChatEffort>) -> CatalogModel {
         efforts: default_effort.into_iter().collect(),
         default_effort,
         local: None,
+        ..CatalogModel::default()
     }
 }
 

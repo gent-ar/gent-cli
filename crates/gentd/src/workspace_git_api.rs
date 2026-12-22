@@ -7,7 +7,7 @@ use gent_types::{
     WorkspaceGitStatus,
 };
 
-use gent_ports::{Ledger, WorkspaceLedger};
+use gent_ports::{Ledger, OpenTurnLedger, WorkspaceLedger};
 use gent_runtime::Coordinator;
 
 use crate::{
@@ -22,6 +22,7 @@ pub(crate) fn rejected(error: impl std::fmt::Display) -> AgentChatIntentError {
 
 pub(crate) fn exchange<L>(
     coordinator: &Coordinator<L>,
+    open_turns: &dyn OpenTurnLedger,
     frame: WorkspaceGitFrame,
 ) -> Result<WorkspaceGitFrame, AgentChatIntentError>
 where
@@ -59,20 +60,22 @@ where
             ));
         }
     };
-    Ok(match answer(Path::new(&directory), &operation) {
-        Answer::Reply(result) => WorkspaceGitFrame::GitReply {
-            request_id,
-            directory,
-            result,
+    Ok(
+        match answer(open_turns, Path::new(&directory), &operation) {
+            Answer::Reply(result) => WorkspaceGitFrame::GitReply {
+                request_id,
+                directory,
+                result,
+            },
+            Answer::Failed(failure, status) => WorkspaceGitFrame::GitFailed {
+                request_id,
+                directory,
+                code: failure.code,
+                message: failure.message,
+                status,
+            },
         },
-        Answer::Failed(failure, status) => WorkspaceGitFrame::GitFailed {
-            request_id,
-            directory,
-            code: failure.code,
-            message: failure.message,
-            status,
-        },
-    })
+    )
 }
 
 enum Answer {
@@ -89,14 +92,18 @@ impl From<Result<WorkspaceGitResult, WorkspaceGitFailure>> for Answer {
     }
 }
 
-fn answer(directory: &Path, operation: &WorkspaceGitOperation) -> Answer {
+fn answer(
+    open_turns: &dyn OpenTurnLedger,
+    directory: &Path,
+    operation: &WorkspaceGitOperation,
+) -> Answer {
     if matches!(operation, WorkspaceGitOperation::Status) {
         return workspace_git_gate::status_of(directory)
             .map(|status| WorkspaceGitResult::Status { status })
             .into();
     }
     if !operation.is_mutation() {
-        return gent_git::execute(directory, operation).into();
+        return graph_cache::read(directory, operation).into();
     }
     let repository = match Repository::require(directory) {
         Ok(repository) => repository,
@@ -108,10 +115,58 @@ fn answer(directory: &Path, operation: &WorkspaceGitOperation) -> Answer {
     {
         return Answer::Failed(failure, gent_git::status(&repository).ok());
     }
-    gate.mutate(|| match gent_git::execute_local(directory, operation) {
-        Ok(result) => Answer::Reply(result),
-        Err(failure) => Answer::Failed(failure, gent_git::status(&repository).ok()),
+    gate.mutate(|| {
+        let _removal = match operation {
+            WorkspaceGitOperation::RemoveWorktree { path, .. } => {
+                let removal = workspace_git_gate::occupancy::remove(&resolved(path));
+                if let Err(failure) = require_unoccupied(open_turns, path) {
+                    return Answer::Failed(failure, gent_git::status(&repository).ok());
+                }
+                Some(removal)
+            }
+            _ => None,
+        };
+        match gent_git::execute_local(directory, operation) {
+            Ok(result) => Answer::Reply(result),
+            Err(failure) => Answer::Failed(failure, gent_git::status(&repository).ok()),
+        }
     })
+}
+
+fn resolved(path: &str) -> String {
+    std::fs::canonicalize(path).map_or_else(
+        |_| path.to_owned(),
+        |resolved| gent_git::native(&resolved).display().to_string(),
+    )
+}
+
+fn require_unoccupied(
+    open_turns: &dyn OpenTurnLedger,
+    worktree: &str,
+) -> Result<(), WorkspaceGitFailure> {
+    let open = open_turns
+        .open_turn_conversations_within(worktree)
+        .map_err(|error| {
+            WorkspaceGitFailure::new(
+                gent_types::WorkspaceGitErrorCode::GitFailed,
+                format!("could not read the conversations using {worktree}: {error}"),
+            )
+        })?;
+    let Some(first) = open.first() else {
+        return Ok(());
+    };
+    Err(WorkspaceGitFailure::new(
+        gent_types::WorkspaceGitErrorCode::WorktreeInUse,
+        format!(
+            "the worktree {worktree} is in use by conversation {} with an open turn in {}{}",
+            first.conversation_id.0,
+            first.execution_path,
+            match open.len() {
+                1 => String::new(),
+                count => format!(" and {} more", count - 1),
+            }
+        ),
+    ))
 }
 
 pub(crate) fn conversation_worktree(
@@ -159,6 +214,9 @@ where
     })
 }
 
+#[path = "workspace_git_graph_cache.rs"]
+pub(crate) mod graph_cache;
+
 #[cfg(test)]
 #[path = "workspace_git_api_tests.rs"]
 pub(crate) mod tests;
@@ -166,3 +224,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "worktree_conversation_transport_tests.rs"]
 mod worktree_conversation_tests;
+
+#[cfg(test)]
+#[path = "worktree_removal_tests.rs"]
+mod worktree_removal_tests;

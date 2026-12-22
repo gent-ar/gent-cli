@@ -1,9 +1,12 @@
 use gent_ports::{ConversationContentReader, TranscriptLedger};
 use gent_types::{
-    AgentChatConversationId, AgentChatRunContext, ContextPolicy, FrozenConversationContext,
+    AgentChatConversationId, AgentChatRunContext, ContextPolicy, ConversationContentEntry,
+    FrozenConversationContext,
 };
 
-use super::{ConversationContextArtifactService, ConversationContextRequest, invariant};
+use super::{
+    ConversationContextArtifactService, ConversationContextRequest, MAX_ENTRIES, invariant,
+};
 use crate::RuntimeError;
 
 impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifactService<L> {
@@ -26,8 +29,42 @@ impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifac
                 context_through_ordinal: ordinal.saturating_sub(1),
             },
             &|entry| entry.ordinal <= inherited_through || entry.run_id == run.run_id.0,
-            preserve,
+            (!preserve).then_some(run.run_id.0.as_str()),
         )
+    }
+
+    pub(super) fn preserved(
+        &self,
+        request: &ConversationContextRequest,
+        keep: &dyn Fn(&ConversationContentEntry) -> bool,
+        only_run: Option<&str>,
+    ) -> Result<FrozenConversationContext, RuntimeError> {
+        let (entries, exhausted) = if request.context_through_ordinal == 0 {
+            (Vec::new(), true)
+        } else {
+            let (mut entries, exhausted) = self.entries(request, MAX_ENTRIES)?;
+            entries.retain(|entry| keep(entry));
+            (entries, exhausted)
+        };
+        self.artifact(
+            request,
+            entries,
+            only_run.is_none(),
+            None,
+            !exhausted,
+            self.open_task_list(&request.conversation_id, only_run)?,
+        )
+    }
+
+    pub(super) fn open_task_list(
+        &self,
+        conversation_id: &AgentChatConversationId,
+        only_run: Option<&str>,
+    ) -> Result<Option<String>, RuntimeError> {
+        let facts = self.reader.conversation_task_facts(&conversation_id.0)?;
+        Ok(gent_core::open_task_list(facts.iter().filter(|fact| {
+            only_run.is_none_or(|run| fact.scope().run_id == run)
+        })))
     }
 
     pub(super) fn message_ordinal(

@@ -1,5 +1,5 @@
 use gent_ports::AgentChatPromptDispatchLedger;
-use gent_protocol::AgentChatIntentFrame;
+use gent_protocol::{AgentChatIntentFrame, conversation_links::is_conversation_link_frame};
 use gent_types::HostEpoch;
 
 use super::{RuntimeFacade, prompt_admission};
@@ -19,9 +19,11 @@ impl RuntimeFacade {
         &self,
         frame: AgentChatIntentFrame,
     ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
-        if let Some(conversation_id) = prompt_admission::admitted_conversation(&frame) {
-            self.require_prompt_admission(conversation_id)?;
-        }
+        let _admission = prompt_admission::admitted_conversation(&frame)
+            .map(|conversation_id| self.require_prompt_admission(conversation_id))
+            .transpose()?
+            .flatten()
+            .filter(|_| !is_conversation_link_frame(&frame));
         if let Some(reply) = self.provider_warm_intent(&frame)? {
             return Ok(vec![reply]);
         }
@@ -196,6 +198,10 @@ impl RuntimeFacade {
                     .agent_chat_prompts
                     .archive(&receipt_id, host_epoch, &conversation_id)?
                     .ok_or("agent-chat authority is disabled")?;
+                crate::agent_chat_checkpoint_api::capture::discard_all(
+                    &self.transcript_import_ledger,
+                    &conversation_id.0,
+                );
                 Ok(Some(AgentChatIntentFrame::ConversationArchived {
                     request_id,
                     receipt,

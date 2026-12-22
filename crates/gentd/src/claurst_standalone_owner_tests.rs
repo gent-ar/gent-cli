@@ -262,10 +262,18 @@ async fn ready_model_starts_llama_then_acp_and_delivers_the_first_durable_prompt
     assert_eq!(binding.opaque_session_id, "acp-1");
     let events = events.lock().unwrap().clone();
     assert_eq!(
-        &events[..4],
+        &events[..5],
         [
             "llama".into(),
             "ready".into(),
+            format!(
+                "settings:{}",
+                host_absolute_path("/gent/claurst")
+                    .join(".claurst")
+                    .join("output-styles")
+                    .join("gent.md")
+                    .display()
+            ),
             format!(
                 "settings:{}",
                 host_absolute_path("/gent/claurst")

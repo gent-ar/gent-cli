@@ -95,17 +95,6 @@ fn codex_current_item_states_and_plan_compaction_remain_content_safe() {
     assert_eq!(
         facts(
             PublicProvider::Codex,
-            &json!({"method":"turn/plan/updated","params":{"plan":[{"step":"review durable state","status":"inProgress"}]}}),
-        ),
-        vec![PublicWireFact::Event(
-            NormalizedProviderEvent::PlanProposed {
-                text: "1. [inProgress] review durable state".into(),
-            }
-        )],
-    );
-    assert_eq!(
-        facts(
-            PublicProvider::Codex,
             &json!({"method":"item/started","params":{"item":{"type":"contextCompaction","secret":"ignored"}}}),
         ),
         vec![PublicWireFact::Compaction(

@@ -3,13 +3,17 @@ use std::collections::BTreeSet;
 use gent_ports::LedgerError;
 use gent_types::{
     AgentChatProjectionEvent, ConversationTurnCursor, ConversationTurnCursorPage,
-    MAX_PROJECTION_WINDOW_BYTES, MAX_PROJECTION_WINDOW_CARRY, MAX_PROJECTION_WINDOW_EVENTS,
-    MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry, TurnRecord,
+    MAX_PROJECTION_WINDOW_CARRY, MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry, TurnRecord,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::agent_chat_projection_ledger::{COLUMNS, event};
+use super::hidden_turns::{HiddenTurns, visible_turn};
 use super::{SqliteLedger, queries::storage_error};
+use floor::window_floor;
+
+#[path = "projection_window_floor.rs"]
+mod floor;
 
 pub(super) fn carried_turns_queries() -> [String; 3] {
     [
@@ -35,8 +39,10 @@ pub(super) const LATEST_ACTIVITY: &str = "WHERE conversation_id = ?1 AND kind = 
 pub(super) const LATEST_SUMMARY: &str =
     "WHERE conversation_id = ?1 AND kind = 'summary' AND cursor < ?2 ORDER BY cursor DESC LIMIT 1";
 pub(super) const LATEST_CHILD_STATES: &str = "WHERE cursor IN (SELECT MAX(cursor) FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'linkedConversationState' AND cursor < ?2 GROUP BY json_extract(payload, '$.activity.childConversationId') ORDER BY MAX(cursor) DESC LIMIT ?3) ORDER BY cursor";
+const UNLIMITED: i64 = -1;
 const MAX_CARRIED_CHILD_STATES: u32 = 256;
-const LATEST_TYPES: [(&str, u32); 5] = [
+const LATEST_TYPES: [(&str, usize); 6] = [
+    ("checkpointRestored", 1),
     ("goalUpdated", 1),
     ("planUpdated", 1),
     ("conversationCreated", 256),
@@ -57,13 +63,14 @@ impl SqliteLedger {
             ));
         }
         let connection = self.lock()?;
+        let hidden = HiddenTurns::load(&connection, conversation_id)?;
         let mut statement = connection
             .prepare_cached(TURN_CURSOR_PAGE)
             .map_err(storage_error)?;
         let before =
             before_cursor.map_or(i64::MAX, |cursor| i64::try_from(cursor).unwrap_or(i64::MAX));
         let mut turns = statement
-            .query_map(params![conversation_id, before, limit], |row| {
+            .query_map(params![conversation_id, before, UNLIMITED], |row| {
                 Ok(ConversationTurnCursor {
                     turn_id: row.get(0)?,
                     run_id: row.get(1)?,
@@ -73,6 +80,11 @@ impl SqliteLedger {
                 })
             })
             .map_err(storage_error)?
+            .filter(|row| {
+                row.as_ref()
+                    .map_or(true, |turn| hidden.shows_turn(&turn.turn_id))
+            })
+            .take(usize::from(limit))
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage_error)?;
         drop(statement);
@@ -121,11 +133,15 @@ impl SqliteLedger {
                 return Err(oversized());
             }
         }
+        let hidden = HiddenTurns::load(&connection, conversation_id)?;
+        let mut latest = connection
+            .prepare_cached(&format!("{COLUMNS} {LATEST_ACTIVITY}"))
+            .map_err(storage_error)?;
         for (activity, limit) in LATEST_TYPES {
-            events.extend(read(
-                &connection,
-                &format!("{COLUMNS} {LATEST_ACTIVITY}"),
-                params![conversation_id, activity, from_cursor, limit],
+            events.extend(hidden.visible(
+                &mut latest,
+                params![conversation_id, activity, from_cursor, UNLIMITED],
+                limit,
             )?);
         }
         events.extend(read(
@@ -133,11 +149,17 @@ impl SqliteLedger {
             &format!("{COLUMNS} {LATEST_CHILD_STATES}"),
             params![conversation_id, from_cursor, MAX_CARRIED_CHILD_STATES],
         )?);
+        events.extend(super::task_facts::carried(
+            &connection,
+            conversation_id,
+            from_cursor,
+        )?);
         events.extend(read(
             &connection,
             &format!("{COLUMNS} {LATEST_SUMMARY}"),
             params![conversation_id, from_cursor],
         )?);
+        events.retain(|event| hidden.shows(event));
         events.sort_by_key(|event| event.cursor);
         events.dedup_by_key(|event| event.cursor);
         if events.len() > MAX_PROJECTION_WINDOW_CARRY {
@@ -188,6 +210,8 @@ fn carried_turns(
     for run in runs {
         turns.extend(super::run_live_status::open_work_turns(connection, &run)?);
     }
+    let hidden = HiddenTurns::load(connection, conversation_id)?;
+    turns.retain(|turn| hidden.shows_turn(turn));
     Ok(turns)
 }
 
@@ -199,11 +223,9 @@ fn carry_fits(
     let mut statement = connection
         .prepare_cached(TURN_FACT_COUNT)
         .map_err(storage_error)?;
-    let mut carried = LATEST_TYPES
-        .iter()
-        .map(|(_, limit)| usize::try_from(*limit).unwrap_or(usize::MAX))
-        .sum::<usize>()
+    let mut carried = LATEST_TYPES.iter().map(|(_, limit)| limit).sum::<usize>()
         + usize::try_from(MAX_CARRIED_CHILD_STATES).unwrap_or(usize::MAX)
+        + super::task_facts::carried_cursors(connection, conversation_id, from_cursor)?.len()
         + 1;
     for turn in carried_turns(connection, conversation_id, from_cursor)? {
         carried += statement
@@ -217,38 +239,6 @@ fn carry_fits(
         }
     }
     Ok(true)
-}
-
-fn window_floor(
-    connection: &Connection,
-    conversation_id: &str,
-    before: i64,
-) -> Result<u64, LedgerError> {
-    let mut statement = connection
-        .prepare_cached(WINDOW_BUDGET)
-        .map_err(storage_error)?;
-    let mut rows = statement
-        .query(params![
-            conversation_id,
-            before,
-            MAX_PROJECTION_WINDOW_EVENTS
-        ])
-        .map_err(storage_error)?;
-    let mut floor = u64::try_from(before).unwrap_or(u64::MAX);
-    let (mut events, mut bytes) = (0, 0);
-    while let Some(row) = rows.next().map_err(storage_error)? {
-        bytes += row.get::<_, u64>(1).map_err(storage_error)?;
-        if bytes > MAX_PROJECTION_WINDOW_BYTES {
-            return Ok(floor);
-        }
-        floor = row.get(0).map_err(storage_error)?;
-        events += 1;
-    }
-    Ok(if events < MAX_PROJECTION_WINDOW_EVENTS {
-        0
-    } else {
-        floor
-    })
 }
 
 fn read(
@@ -272,8 +262,9 @@ fn last_turn(
     connection
         .query_row(
             &format!(
-                "{} JOIN agent_chat_projection_turns b ON b.turn_id = t.turn_id WHERE b.conversation_id = ?1 AND b.first_projection_cursor < ?2 ORDER BY b.first_projection_cursor DESC LIMIT 1",
-                super::conversations::turn_select("t")
+                "{} JOIN agent_chat_projection_turns b ON b.turn_id = t.turn_id WHERE b.conversation_id = ?1 AND b.first_projection_cursor < ?2 AND {} ORDER BY b.first_projection_cursor DESC LIMIT 1",
+                super::conversations::turn_select("t"),
+                visible_turn!("b.turn_id")
             ),
             params![conversation_id, from_cursor],
             super::conversations::decode_turn,

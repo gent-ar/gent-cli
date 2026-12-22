@@ -67,7 +67,7 @@ impl ProcessLauncher for Launcher {
     }
 }
 
-fn run(replies: &[String]) -> (Vec<ClaudeRunnerEffect>, Vec<Vec<u8>>) {
+pub(super) fn run(replies: &[String]) -> (Vec<ClaudeRunnerEffect>, Vec<Vec<u8>>) {
     let root = tempfile::tempdir().unwrap();
     let executable = root.path().join("claude");
     std::fs::write(&executable, "fake claude").unwrap();

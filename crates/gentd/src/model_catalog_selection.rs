@@ -4,7 +4,7 @@ use gent_protocol::{
     LocalModelInstallState,
     model_catalog::{ModelListing, ProviderAvailability, ProviderModelCatalog},
 };
-use gent_types::{AgentChatEffort, AgentChatProvider, AgentChatRejection, AgentChatSelection};
+use gent_types::{AgentChatProvider, AgentChatRejection, AgentChatSelection};
 
 use super::ModelCatalogService;
 use crate::agent_chat_intent_error::AgentChatIntentError;
@@ -21,13 +21,9 @@ impl ModelCatalogService {
         let Some(listing) = self.first_listing(selection.provider) else {
             return Ok(selection.clone());
         };
-        if listing.listing != ModelListing::Ready {
-            return Ok(AgentChatSelection {
-                effort: AgentChatEffort::Medium,
-                ..selection.clone()
-            });
-        }
-        if listing.availability != ProviderAvailability::Ready {
+        if listing.listing != ModelListing::Ready
+            || listing.availability != ProviderAvailability::Ready
+        {
             return Ok(selection.clone());
         }
         let Some(model) = listing

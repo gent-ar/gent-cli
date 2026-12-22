@@ -18,6 +18,7 @@ fn model(id: &str, label: &str, is_default: bool) -> CatalogModel {
         efforts: Vec::new(),
         default_effort: None,
         local: None,
+        ..CatalogModel::default()
     }
 }
 

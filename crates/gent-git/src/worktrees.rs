@@ -109,17 +109,33 @@ pub fn add_worktree(
 ) -> Result<WorkspaceGitWorktree, WorkspaceGitFailure> {
     require_branch_name(repository, branch)?;
     let path = default_worktree_path(repository, branch);
-    git(["worktree", "prune"]).succeed(repository.root())?;
-    if let Some(existing) = worktrees(repository)?
-        .into_iter()
+    let registered = worktrees(repository)?;
+    if let Some(existing) = registered
+        .iter()
         .find(|worktree| Path::new(&worktree.path) == path)
     {
-        if existing.branch.as_deref() == Some(branch) && path.is_dir() {
-            return Ok(existing);
+        if !path.is_dir() {
+            unregister(repository, &path)?;
+        } else if existing.branch.as_deref() == Some(branch) {
+            return Ok(existing.clone());
+        } else {
+            return Err(WorkspaceGitFailure::new(
+                WorkspaceGitErrorCode::WorktreeExists,
+                format!("{} is already a worktree", path.display()),
+            ));
         }
+    }
+    if let Some(holder) = registered.iter().find(|worktree| {
+        worktree.branch.as_deref() == Some(branch) && Path::new(&worktree.path) != path
+    }) {
+        let state = if Path::new(&holder.path).is_dir() {
+            "is checked out in the worktree"
+        } else {
+            "is held by the worktree whose folder is missing at"
+        };
         return Err(WorkspaceGitFailure::new(
             WorkspaceGitErrorCode::WorktreeExists,
-            format!("{} is already a worktree", path.display()),
+            format!("{branch} {state} {}", holder.path),
         ));
     }
     if path.exists() {
@@ -175,14 +191,68 @@ pub fn remove_worktree(
             "the main worktree cannot be removed",
         ));
     }
-    let mut command = git(["worktree", "remove"]);
-    if force {
-        command = command.args(["--force"]);
+    if registered.is_locked {
+        return Err(WorkspaceGitFailure::new(
+            WorkspaceGitErrorCode::InvalidRequest,
+            format!("{path} is locked; unlock it before removing it"),
+        ));
     }
-    command
-        .args([target.as_os_str()])
-        .succeed(repository.root())?;
-    Ok(())
+    if !force && target.is_dir() {
+        require_removable(&target, path)?;
+    }
+    std::fs::remove_dir_all(&target)
+        .or_else(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => Ok(()),
+            _ => Err(error),
+        })
+        .map_err(|error| {
+            WorkspaceGitFailure::new(
+                WorkspaceGitErrorCode::GitFailed,
+                format!(
+                    "{path} is partly deleted and still registered because {error}; \
+                     close what is using it and remove it again with force to finish"
+                ),
+            )
+        })?;
+    unregister(repository, &target)
+}
+
+fn require_removable(target: &Path, path: &str) -> Result<(), WorkspaceGitFailure> {
+    if !git(["status", "--porcelain", "-z", "--untracked-files=normal"])
+        .succeed(target)?
+        .stdout
+        .is_empty()
+    {
+        return Err(WorkspaceGitFailure::new(
+            WorkspaceGitErrorCode::WorktreeDirty,
+            format!("{path} contains modified or untracked files"),
+        ));
+    }
+    let staged = git(["ls-files", "-z", "--stage"]).succeed(target)?;
+    let submodules = staged
+        .text()?
+        .split('\0')
+        .filter_map(|entry| entry.strip_prefix("160000 "))
+        .filter_map(|entry| entry.split_once('\t').map(|(_, name)| name))
+        .filter(|name| target.join(name).join(".git").exists())
+        .collect::<Vec<_>>();
+    if submodules.is_empty() {
+        return Ok(());
+    }
+    Err(WorkspaceGitFailure::new(
+        WorkspaceGitErrorCode::WorktreeDirty,
+        format!(
+            "{path} has initialized submodules ({}) whose repositories are deleted with it",
+            submodules.join(", ")
+        ),
+    ))
+}
+
+fn unregister(repository: &Repository, path: &Path) -> Result<(), WorkspaceGitFailure> {
+    git(["worktree", "remove", "--force"])
+        .args([path.as_os_str()])
+        .succeed(repository.root())
+        .map(drop)
 }
 
 #[cfg(test)]

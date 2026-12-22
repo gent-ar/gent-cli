@@ -42,6 +42,10 @@ where
             .claim_excluding_runs(coordinator_id, host_epoch, provider, excluded_run_ids)
     }
 
+    pub(crate) fn holds_launches(&self) -> bool {
+        self.dispatches.holds_launches()
+    }
+
     /// Marks the durable boundary before a provider process may be launched.
     ///
     /// # Errors

@@ -209,7 +209,8 @@ mod tests {
         AgentChatRunContextReader, AgentChatSelectionLedger, AgentChatWorkspaceLedger,
     };
     use gent_types::{
-        AgentChatCheckpointBoundary, AgentChatCheckpointRestore, AgentChatConversationCreate,
+        AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointFiles,
+        AgentChatCheckpointPreparation, AgentChatCheckpointRestore, AgentChatConversationCreate,
         AgentChatConversationId, AgentChatEffort, AgentChatFork, AgentChatMode,
         AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider, AgentChatRequestId,
         AgentChatRunContextOrigin, AgentChatRunId, AgentChatSelection, AgentChatSelectionSwitch,
@@ -257,8 +258,9 @@ mod tests {
                     host_epoch: HostEpoch(1),
                     conversation_id: conversation.clone(),
                     run_id: AgentChatRunId("root".into()),
-                    turn_id: prompt.message.turn_id.clone(),
+                    turn_id: Some(prompt.message.turn_id.clone()),
                     boundary: AgentChatCheckpointBoundary::TurnEnd,
+                    restoring_checkpoint_id: None,
                     commit: Some("a".repeat(40)),
                     changed_files: vec![],
                     changed_files_truncated: false,
@@ -278,7 +280,7 @@ mod tests {
         };
         let restored_run = AgentChatRunId("restored".into());
         assert!(matches!(
-            ledger.restore_file_checkpoint(&restore, "restore-idempotency", &restored_run),
+            ledger.prepare_checkpoint_restore(&restore, "restore-idempotency"),
             Err(gent_ports::LedgerError::Rejected(
                 gent_types::AgentChatRejection::CheckpointRestoreBlockedByActiveTurn
             ))
@@ -288,12 +290,24 @@ mod tests {
             .unwrap()
             .execute("UPDATE turns SET phase = 'completed'", [])
             .unwrap();
+        assert_eq!(
+            ledger
+                .prepare_checkpoint_restore(&restore, "restore-idempotency")
+                .unwrap(),
+            AgentChatCheckpointPreparation::Ready {
+                commit: Some("a".repeat(40))
+            }
+        );
         let restored = ledger
-            .restore_file_checkpoint(&restore, "restore-idempotency", &restored_run)
+            .settle_checkpoint_restore(
+                &restore,
+                "restore-idempotency",
+                &restored_run,
+                &AgentChatCheckpointFiles::untouched(AgentChatCheckpointFileRestore::NotRequested),
+            )
             .unwrap();
-        assert_eq!(restored.commit, Some("a".repeat(40)));
         let context = ledger
-            .read_agent_chat_run_context(&conversation, &restored.run_id)
+            .read_agent_chat_run_context(&conversation, &restored.run_id.unwrap())
             .unwrap();
         assert_eq!(context.origin, AgentChatRunContextOrigin::CheckpointRestore);
         assert_eq!(context.context_policy, ContextPolicy::Preserve);

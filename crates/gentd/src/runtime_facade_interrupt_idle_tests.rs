@@ -15,11 +15,15 @@ use crate::api::RuntimeApi;
 
 const BACKGROUND_COMMAND: &str = "background-command";
 
-fn claude_without_a_live_session(runtime: &RuntimeFacade, key: &str) -> AgentChatConversationId {
+fn claude_without_a_live_session(
+    runtime: &RuntimeFacade,
+    key: &str,
+    workspace: &std::path::Path,
+) -> AgentChatConversationId {
     root_with_selection(
         runtime,
         key,
-        ".",
+        workspace,
         AgentChatSelection {
             provider: AgentChatProvider::Claude,
             model: "haiku".into(),
@@ -159,7 +163,7 @@ async fn stop_wire(
 async fn stopping_a_conversation_with_nothing_running_ends_its_open_commands_and_says_so() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = claude_without_a_live_session(&runtime, "idle");
+    let conversation = claude_without_a_live_session(&runtime, "idle", directory.path());
     let prompt = running_on(&runtime, &conversation, "idle", AgentChatProvider::Claude);
     let (run_id, turn_id) = status_turn(&runtime, &conversation);
     open_background_command(&runtime, &conversation, &run_id, &turn_id);
@@ -202,7 +206,7 @@ async fn stopping_a_conversation_with_nothing_running_ends_its_open_commands_and
 async fn a_stop_that_cannot_reach_a_running_turn_is_not_reported_as_nothing_to_interrupt() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = claude_without_a_live_session(&runtime, "busy");
+    let conversation = claude_without_a_live_session(&runtime, "busy", directory.path());
     running_on(&runtime, &conversation, "busy", AgentChatProvider::Claude);
     let (run_id, turn_id) = status_turn(&runtime, &conversation);
     open_background_command(&runtime, &conversation, &run_id, &turn_id);

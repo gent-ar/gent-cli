@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::super::super::queries::storage_error;
 
-const COLUMNS: &str = "checkpoint_id, conversation_id, run_id, turn_id, boundary, message_ordinal, created_at_unix_ms, commit_oid IS NOT NULL, changed_files_json, changed_files_truncated";
+const COLUMNS: &str = "checkpoint_id, conversation_id, run_id, turn_id, boundary, message_ordinal, created_at_unix_ms, commit_oid IS NOT NULL, changed_files_json, changed_files_truncated, before_restore";
 
 pub(super) fn list(
     connection: &Connection,
@@ -40,6 +40,7 @@ pub(super) fn find(
 
 fn decode(row: &Row<'_>) -> rusqlite::Result<AgentChatFileCheckpoint> {
     let boundary = match row.get::<_, String>(4)?.as_str() {
+        _ if row.get(10)? => AgentChatCheckpointBoundary::BeforeRestore,
         "turnStart" => AgentChatCheckpointBoundary::TurnStart,
         _ => AgentChatCheckpointBoundary::TurnEnd,
     };

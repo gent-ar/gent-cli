@@ -27,12 +27,16 @@ fn runtime(directory: &std::path::Path) -> (RuntimeFacade, SqliteLedger) {
     (RuntimeFacade::from_state(state, None).unwrap(), ledger)
 }
 
-fn conversation(runtime: &RuntimeFacade, key: &str) -> AgentChatConversationId {
+fn conversation(
+    runtime: &RuntimeFacade,
+    key: &str,
+    workspace: &std::path::Path,
+) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("create-receipt-{key}")),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Codex,
                 model: "gpt-5.6".into(),
@@ -180,7 +184,7 @@ fn continuation(
 fn continuing_an_unavailable_session_switches_once_and_resends_the_prompt_exactly_once() {
     let directory = tempfile::tempdir().unwrap();
     let (runtime, ledger) = runtime(directory.path());
-    let conversation_id = conversation(&runtime, "lost");
+    let conversation_id = conversation(&runtime, "lost", directory.path());
     available_attachment(&ledger, "attachment-notes");
     let failed = failed_prompt(
         &ledger,
@@ -251,7 +255,7 @@ fn only_a_turn_whose_provider_session_is_unavailable_can_continue_from_saved_his
     let directory = tempfile::tempdir().unwrap();
     let (runtime, ledger) = runtime(directory.path());
     for (key, delivery_confirmed) in [("genuine", true), ("unprovable", false)] {
-        let conversation_id = conversation(&runtime, key);
+        let conversation_id = conversation(&runtime, key, directory.path());
         let failed = failed_prompt(
             &ledger,
             &conversation_id,

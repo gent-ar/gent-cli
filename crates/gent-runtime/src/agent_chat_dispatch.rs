@@ -1,5 +1,7 @@
 //! Pure authority-gated access to the durable agent-chat provider-dispatch outbox.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gent_ports::AgentChatPromptDispatchLedger;
 use gent_types::{AgentChatPromptSaved, AgentChatProvider, AgentChatRunId, HostEpoch};
 
@@ -23,18 +25,41 @@ pub enum AgentChatPromptDispatchResult {
     Claimed(Box<AgentChatPromptSaved>),
 }
 
+pub trait PromptLaunchObserver: std::fmt::Debug + Send + Sync {
+    fn launching(&self, message_id: &str);
+    fn held_runs(&self) -> Result<Vec<AgentChatRunId>, RuntimeError>;
+}
+
 /// Delegates durable dispatch ownership to a port without knowing providers or processes.
 #[derive(Clone, Debug)]
 pub struct AgentChatPromptDispatchService<L> {
     ledger: L,
     authority: AgentChatPromptDispatchAuthority,
+    observer: Option<std::sync::Arc<dyn PromptLaunchObserver>>,
+    holding: std::sync::Arc<AtomicBool>,
 }
 
 impl<L> AgentChatPromptDispatchService<L> {
     /// Builds an inert observer service unless daemon lifecycle authority is explicitly approved.
     #[must_use]
     pub fn new(ledger: L, authority: AgentChatPromptDispatchAuthority) -> Self {
-        Self { ledger, authority }
+        Self {
+            ledger,
+            authority,
+            observer: None,
+            holding: std::sync::Arc::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn observed_by(mut self, observer: std::sync::Arc<dyn PromptLaunchObserver>) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    #[must_use]
+    pub fn holds_launches(&self) -> bool {
+        self.holding.load(Ordering::Acquire)
     }
 }
 impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
@@ -49,12 +74,7 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         if self.authority != AgentChatPromptDispatchAuthority::Approved {
             return Ok(AgentChatPromptDispatchResult::DeniedObserver);
         }
-        Ok(self
-            .ledger
-            .claim_agent_chat_prompt_dispatch(coordinator_id, host_epoch, provider)?
-            .map_or(AgentChatPromptDispatchResult::Empty, |saved| {
-                AgentChatPromptDispatchResult::Claimed(Box::new(saved))
-            }))
+        self.claim_excluding_runs(coordinator_id, host_epoch, provider, &[])
     }
 
     pub fn claim_excluding_runs(
@@ -67,13 +87,19 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         if self.authority != AgentChatPromptDispatchAuthority::Approved {
             return Ok(AgentChatPromptDispatchResult::DeniedObserver);
         }
+        let mut excluded = match &self.observer {
+            Some(observer) => observer.held_runs()?,
+            None => Vec::new(),
+        };
+        self.holding.store(!excluded.is_empty(), Ordering::Release);
+        excluded.extend_from_slice(excluded_run_ids);
         Ok(self
             .ledger
             .claim_agent_chat_prompt_dispatch_excluding_runs(
                 coordinator_id,
                 host_epoch,
                 provider,
-                excluded_run_ids,
+                &excluded,
             )?
             .map_or(AgentChatPromptDispatchResult::Empty, |saved| {
                 AgentChatPromptDispatchResult::Claimed(Box::new(saved))
@@ -89,6 +115,9 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         host_epoch: HostEpoch,
     ) -> Result<(), RuntimeError> {
         if self.authority == AgentChatPromptDispatchAuthority::Approved {
+            if let Some(observer) = &self.observer {
+                observer.launching(message_id);
+            }
             self.ledger
                 .begin_agent_chat_prompt_launch(message_id, coordinator_id, host_epoch)?;
         }

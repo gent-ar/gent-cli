@@ -178,7 +178,12 @@ fn append_activity(
             outcome,
         }
     };
-    conversation_activity_ledger::append(transaction, &fact)
+    conversation_activity_ledger::append(transaction, &fact)?;
+    super::linked_conversation_state::report(
+        transaction,
+        &binding.conversation_id.0,
+        binding.host_epoch,
+    )
 }
 
 const CHILD_OUTLIVES_TURNS: &str = "EXISTS(SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = p.conversation_id AND f.run_id = p.run_id AND json_extract(f.payload, '$.type') = 'subagentStarted' AND json_extract(f.payload, '$.childId') = json_extract(p.request_json, '$.request.childId'))";

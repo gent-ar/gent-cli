@@ -1,9 +1,8 @@
 use gent_types::{
     AgentChatConversationId, AgentChatDecisionId, AgentChatDecisionResponse,
-    AgentChatPromptDelivery, AgentChatProvider, AgentChatRequestId, AgentChatRunId,
-    AgentChatSelection, AwaitedConversation, ContextPolicy, ConversationMessageDelivery,
-    ConversationWaitResult, LinkedConversations, NormalizedTranscriptEvent,
-    NormalizedTranscriptKind, Receipt,
+    AgentChatPromptDelivery, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
+    AwaitedConversation, ContextPolicy, ConversationMessageDelivery, ConversationWaitResult,
+    LinkedConversations, NormalizedTranscriptEvent, NormalizedTranscriptKind, Receipt,
 };
 use serde::{Deserialize, Serialize};
 
@@ -221,24 +220,7 @@ pub enum AgentChatIntentFrame {
         conversation_id: AgentChatConversationId,
         run_id: AgentChatRunId,
     },
-    CreateLinkedConversation {
-        request_id: AgentChatRequestId,
-        receipt_id: gent_types::ReceiptId,
-        parent_conversation_id: AgentChatConversationId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        workspace_path: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        provider: Option<AgentChatProvider>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        model: Option<String>,
-        label: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        prompt: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        origin_tool_use_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        wait_seconds: Option<u32>,
-    },
+    CreateLinkedConversation(crate::conversation_links::LinkedConversationCreate),
     LinkedConversationCreated {
         request_id: AgentChatRequestId,
         receipt: Receipt,
@@ -285,6 +267,8 @@ pub enum AgentChatIntentFrame {
         conversation_id: AgentChatConversationId,
         links: LinkedConversations,
     },
+    ReadConversationHistory(crate::conversation_links::ConversationHistoryRead),
+    ConversationHistory(crate::conversation_links::ConversationHistoryReply),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

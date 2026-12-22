@@ -126,7 +126,7 @@ async fn harness() -> Harness {
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create-receipt".into()),
-            workspace_path: ".".into(),
+            workspace_path: directory.path().display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claurst,
                 model: "qwen3-1-7b-q4-k-m".into(),

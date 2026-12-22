@@ -86,7 +86,7 @@ async fn settled_fact(runtime: &RuntimeFacade, conversation: &AgentChatConversat
 async fn a_claurst_side_question_during_a_turn_is_refused_before_it_is_accepted() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "busy", ".");
+    let conversation = root(&runtime, "busy", directory.path());
     running(&runtime, &conversation, "busy");
     let mut client = connect(&runtime).await;
     let catalog = exchange(
@@ -129,7 +129,7 @@ async fn a_claurst_side_question_during_a_turn_is_refused_before_it_is_accepted(
 async fn an_idle_claurst_side_question_settles_with_a_typed_failure_code() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "idle", ".");
+    let conversation = root(&runtime, "idle", directory.path());
     let mut client = connect(&runtime).await;
     let asked = exchange(&mut client, &ask(&conversation, "idle")).await;
     assert_eq!(asked["type"], "asked");
@@ -143,7 +143,7 @@ async fn an_idle_claurst_side_question_settles_with_a_typed_failure_code() {
 async fn a_side_question_that_loses_the_race_to_a_turn_settles_as_provider_busy() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "raced", ".");
+    let conversation = root(&runtime, "raced", directory.path());
     let ledger = runtime.conversation_links().unwrap();
     let asked = ledger
         .ask_agent_chat_side_question(
@@ -187,7 +187,7 @@ async fn only_a_gent_local_conversation_marks_btw_blocked_while_a_turn_runs() {
         let conversation = root_with_selection(
             &runtime,
             model,
-            ".",
+            directory.path(),
             gent_types::AgentChatSelection {
                 provider,
                 model: model.into(),

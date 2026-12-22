@@ -162,12 +162,21 @@ impl StandaloneAuthorityRuntime {
             )
             .run(self.control.clone()),
         );
+        let clock = tokio::spawn(
+            crate::conversation_transport::state::clock::ConversationClockHost::new(
+                self.ledger.clone(),
+                self.prompt_ingress.clone(),
+                self.host_epoch,
+            )
+            .run(self.control.clone()),
+        );
         let workspace_changes = tokio::spawn(
             crate::workspace_changes_recorder::WorkspaceChangesRecorder::new(self.ledger.clone())
                 .run(self.control.clone()),
         );
         let result = self.cadence.clone().run().await;
         pursuit.abort();
+        clock.abort();
         workspace_changes.abort();
         result
     }

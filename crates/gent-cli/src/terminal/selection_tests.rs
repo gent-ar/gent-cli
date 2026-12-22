@@ -18,6 +18,7 @@ fn model(id: &str, is_default: bool, efforts: Vec<AgentChatEffort>) -> CatalogMo
         default_effort: efforts.first().copied(),
         efforts,
         local: None,
+        ..CatalogModel::default()
     }
 }
 

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use gent_ports::{AgentChatReadLedger, PendingPermissionLedger};
+use gent_ports::{AgentChatReadLedger, ConversationLinkLedger, PendingPermissionLedger};
 use gent_protocol::AgentChatPermissionFrame;
 use gent_store::SqliteLedger;
 use gent_types::PermissionDecisionResponse;
@@ -17,6 +17,7 @@ pub(crate) mod receipt;
 pub(crate) enum PermissionExchangeError {
     InputInvalid(String),
     CommandPattern(gent_types::CommandPatternError),
+    NotLinked,
     Failed(String),
 }
 
@@ -70,6 +71,20 @@ impl AgentChatPermissionPort for StandaloneAgentChatPermissionPort {
         frame: AgentChatPermissionFrame,
     ) -> Result<AgentChatPermissionFrame, PermissionExchangeError> {
         match frame {
+            AgentChatPermissionFrame::RespondLinked {
+                request_id,
+                receipt_id,
+                parent_conversation_id,
+                response,
+            } => {
+                self.require_linked(&parent_conversation_id, &response)?;
+                self.exchange(AgentChatPermissionFrame::Respond {
+                    request_id,
+                    receipt_id,
+                    response,
+                })
+                .await
+            }
             AgentChatPermissionFrame::PendingRead {
                 request_id,
                 conversation_id,
@@ -141,6 +156,19 @@ fn validate_response_input(input: Option<&serde_json::Value>) -> Result<(), Stri
 }
 
 impl StandaloneAgentChatPermissionPort {
+    fn require_linked(
+        &self,
+        parent: &gent_types::AgentChatConversationId,
+        response: &PermissionDecisionResponse,
+    ) -> Result<(), PermissionExchangeError> {
+        self.ledger
+            .read_conversation_parent(&response.binding.conversation_id.0)
+            .map_err(|error| error.to_string())?
+            .filter(|link| link.parent_conversation_id == parent.0)
+            .map(|_| ())
+            .ok_or(PermissionExchangeError::NotLinked)
+    }
+
     fn validate_command_pattern(
         &self,
         response: &PermissionDecisionResponse,

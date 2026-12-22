@@ -30,6 +30,22 @@ pub(super) fn turn_phase(turn: &str) -> String {
     )
 }
 
+pub(super) fn conversation_has_open_turn(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<bool, LedgerError> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id = ?1 AND {})",
+                turn_open("t")
+            ),
+            [conversation_id],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)
+}
+
 pub(super) fn interrupted_by_restart(
     connection: &Connection,
     turn_id: &str,

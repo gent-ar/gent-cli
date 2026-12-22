@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+#[path = "workspace_git_graph.rs"]
+mod graph;
+pub use graph::*;
+#[path = "workspace_path.rs"]
+mod path;
+pub use path::*;
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspaceGitFileStatus {
@@ -88,6 +95,8 @@ pub enum WorkspaceGitErrorCode {
     BranchExists,
     WorktreeDirty,
     WorktreeExists,
+    WorktreeInUse,
+    LinkInPath,
     NothingToCommit,
     NoRemote,
     NoUpstream,
@@ -96,6 +105,7 @@ pub enum WorkspaceGitErrorCode {
     LocalChangesOverwritten,
     NoOperationInProgress,
     StashChanged,
+    GraphChanged,
     GitFailed,
 }
 
@@ -113,6 +123,8 @@ impl WorkspaceGitErrorCode {
             Self::BranchExists => "branchExists",
             Self::WorktreeDirty => "worktreeDirty",
             Self::WorktreeExists => "worktreeExists",
+            Self::WorktreeInUse => "worktreeInUse",
+            Self::LinkInPath => "linkInPath",
             Self::NothingToCommit => "nothingToCommit",
             Self::NoRemote => "noRemote",
             Self::NoUpstream => "noUpstream",
@@ -121,6 +133,7 @@ impl WorkspaceGitErrorCode {
             Self::LocalChangesOverwritten => "localChangesOverwritten",
             Self::NoOperationInProgress => "noOperationInProgress",
             Self::StashChanged => "stashChanged",
+            Self::GraphChanged => "graphChanged",
             Self::GitFailed => "gitFailed",
         }
     }
@@ -160,6 +173,8 @@ mod tests {
             Code::BranchExists,
             Code::WorktreeDirty,
             Code::WorktreeExists,
+            Code::WorktreeInUse,
+            Code::LinkInPath,
             Code::NothingToCommit,
             Code::NoRemote,
             Code::NoUpstream,
@@ -168,6 +183,7 @@ mod tests {
             Code::LocalChangesOverwritten,
             Code::NoOperationInProgress,
             Code::StashChanged,
+            Code::GraphChanged,
             Code::GitFailed,
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());

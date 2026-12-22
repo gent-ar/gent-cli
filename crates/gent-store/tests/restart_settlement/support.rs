@@ -12,9 +12,9 @@ use gent_types::{
     WorkPhase, WorkspaceRecord,
 };
 
-pub(super) const OLD: i64 = 1_700_000_000_000;
+pub const OLD: i64 = 1_700_000_000_000;
 
-pub(super) fn conversation(ledger: &SqliteLedger, name: &str, epoch: u64) {
+pub fn conversation(ledger: &SqliteLedger, name: &str, epoch: u64) {
     ledger
         .create_agent_chat_conversation_in_workspace(
             &AgentChatConversationCreate {
@@ -45,7 +45,7 @@ pub(super) fn conversation(ledger: &SqliteLedger, name: &str, epoch: u64) {
         .unwrap();
 }
 
-pub(super) fn lease(ledger: &SqliteLedger, name: &str, epoch: u64) {
+pub fn lease(ledger: &SqliteLedger, name: &str, epoch: u64) {
     ledger
         .claim_run_lease(&gent_ports::RunLease {
             run_id: format!("run-{name}"),
@@ -55,7 +55,7 @@ pub(super) fn lease(ledger: &SqliteLedger, name: &str, epoch: u64) {
         .unwrap();
 }
 
-pub(super) fn prompt_turn(ledger: &SqliteLedger, name: &str) -> String {
+pub fn prompt_turn(ledger: &SqliteLedger, name: &str) -> String {
     ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {
             request_id: AgentChatRequestId(format!("prompt-{name}")),
@@ -72,7 +72,7 @@ pub(super) fn prompt_turn(ledger: &SqliteLedger, name: &str) -> String {
         .turn_id
 }
 
-pub(super) fn scope(name: &str, turn: &str, epoch: u64) -> ConversationActivityScope {
+pub fn scope(name: &str, turn: &str, epoch: u64) -> ConversationActivityScope {
     ConversationActivityScope {
         conversation_id: format!("conversation-{name}"),
         run_id: format!("run-{name}"),
@@ -82,7 +82,7 @@ pub(super) fn scope(name: &str, turn: &str, epoch: u64) -> ConversationActivityS
     }
 }
 
-pub(super) fn tool(
+pub fn tool(
     name: &str,
     turn: &str,
     epoch: u64,
@@ -102,12 +102,7 @@ pub(super) fn tool(
     }
 }
 
-pub(super) fn child_tool(
-    name: &str,
-    turn: &str,
-    id: &str,
-    parent: &str,
-) -> ConversationActivityFact {
+pub fn child_tool(name: &str, turn: &str, id: &str, parent: &str) -> ConversationActivityFact {
     ConversationActivityFact::ToolActivity {
         scope: scope(name, turn, 1),
         activity: ToolActivity {
@@ -121,7 +116,7 @@ pub(super) fn child_tool(
     }
 }
 
-pub(super) fn child(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
+pub fn child(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
     ConversationActivityFact::SubagentStarted {
         scope: scope(name, turn, 1),
         child_id: id.into(),
@@ -129,7 +124,7 @@ pub(super) fn child(name: &str, turn: &str, id: &str) -> ConversationActivityFac
     }
 }
 
-pub(super) fn child_done(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
+pub fn child_done(name: &str, turn: &str, id: &str) -> ConversationActivityFact {
     ConversationActivityFact::WorkPhase {
         scope: scope(name, turn, 1),
         work_id: id.into(),
@@ -138,7 +133,7 @@ pub(super) fn child_done(name: &str, turn: &str, id: &str) -> ConversationActivi
     }
 }
 
-pub(super) fn record(
+pub fn record(
     ledger: &SqliteLedger,
     name: &str,
     turn: &str,
@@ -166,7 +161,7 @@ pub(super) fn record(
     }
 }
 
-pub(super) fn latest(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
+pub fn latest(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
     let mut phases: Vec<(String, String)> = Vec::new();
     for fact in ledger
         .read_conversation_activity_page(
@@ -197,7 +192,7 @@ pub(super) fn latest(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)>
     phases
 }
 
-pub(super) fn ended(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
+pub fn ended(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> {
     let mut ended: Vec<(String, String)> = liveness(ledger, name)
         .ended
         .into_iter()
@@ -237,7 +232,7 @@ pub(super) fn ended(ledger: &SqliteLedger, name: &str) -> Vec<(String, String)> 
     ended
 }
 
-pub(super) fn live(ledger: &SqliteLedger, name: &str) -> Vec<(LiveWorkKind, String)> {
+pub fn live(ledger: &SqliteLedger, name: &str) -> Vec<(LiveWorkKind, String)> {
     liveness(ledger, name)
         .live_work
         .into_iter()
@@ -245,7 +240,7 @@ pub(super) fn live(ledger: &SqliteLedger, name: &str) -> Vec<(LiveWorkKind, Stri
         .collect()
 }
 
-pub(super) fn liveness(ledger: &SqliteLedger, name: &str) -> gent_types::ProjectionLiveness {
+pub fn liveness(ledger: &SqliteLedger, name: &str) -> gent_types::ProjectionLiveness {
     ledger
         .projection_liveness(
             &format!("conversation-{name}"),
@@ -256,7 +251,7 @@ pub(super) fn liveness(ledger: &SqliteLedger, name: &str) -> gent_types::Project
         .unwrap()
 }
 
-pub(super) fn written(path: &std::path::Path) -> (i64, i64, i64) {
+pub fn written(path: &std::path::Path) -> (i64, i64, i64) {
     let connection = rusqlite::Connection::open(path).unwrap();
     let count = |table: &str| -> i64 {
         connection
@@ -272,7 +267,7 @@ pub(super) fn written(path: &std::path::Path) -> (i64, i64, i64) {
     )
 }
 
-pub(super) fn recency(ledger: &SqliteLedger, name: &str) -> u64 {
+pub fn recency(ledger: &SqliteLedger, name: &str) -> u64 {
     ledger
         .read_agent_chat_summary(&format!("conversation-{name}"))
         .unwrap()

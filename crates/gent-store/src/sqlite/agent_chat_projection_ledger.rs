@@ -5,7 +5,7 @@ use gent_types::{
 };
 use rusqlite::{Connection, Row, params};
 
-use super::{SqliteLedger, queries::storage_error};
+use super::{SqliteLedger, hidden_turns::HiddenTurns, queries::storage_error};
 use tail::latest;
 
 #[path = "projection_tail.rs"]
@@ -111,16 +111,14 @@ impl AgentChatProjectionLedger for SqliteLedger {
         let connection = self.lock()?;
         let mut statement = connection
             .prepare(&format!(
-                "{COLUMNS} WHERE conversation_id = ?1 AND cursor > ?2 ORDER BY cursor ASC LIMIT ?3"
+                "{COLUMNS} WHERE conversation_id = ?1 AND cursor > ?2 ORDER BY cursor ASC"
             ))
             .map_err(storage_error)?;
-        let rows = statement
-            .query_map(
-                params![conversation_id.0, after_cursor, i64::from(limit) + 1],
-                event,
-            )
-            .map_err(storage_error)?;
-        let mut events = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
+        let mut events = HiddenTurns::load(&connection, &conversation_id.0)?.visible(
+            &mut statement,
+            params![conversation_id.0, after_cursor],
+            usize::from(limit) + 1,
+        )?;
         let mut has_next = events.len() > usize::from(limit);
         events.truncate(usize::from(limit));
         has_next |= super::page_budget::truncate(&mut events, super::page_budget::projection_bytes);

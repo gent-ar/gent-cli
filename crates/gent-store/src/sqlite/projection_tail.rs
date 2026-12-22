@@ -5,7 +5,10 @@ use gent_types::{AgentChatConversationId, AgentChatProjectionEvent};
 use rusqlite::{CachedStatement, Connection, Row, params};
 
 use super::super::{
-    historical_tool_output, page_budget, queries::storage_error, transcript_attachments,
+    hidden_turns::{self, HiddenTurns},
+    historical_tool_output, page_budget,
+    queries::storage_error,
+    transcript_attachments,
 };
 use super::event;
 
@@ -42,6 +45,15 @@ impl Stream {
         }
         Ok(self.rows.len())
     }
+
+    fn resume_below(&mut self, cursor: u64) -> usize {
+        let held = self.rows.len();
+        self.rows.retain(|(row, _)| *row < cursor);
+        if self.rows.is_empty() {
+            self.before = self.before.min(cursor);
+        }
+        held - self.rows.len()
+    }
 }
 
 pub(super) fn latest(
@@ -67,6 +79,7 @@ pub(super) fn latest(
             exhausted: false,
         })
         .collect::<Vec<_>>();
+    let hidden = HiddenTurns::load(connection, &conversation_id.0)?;
     let mut settled = HashSet::new();
     let mut window = Vec::new();
     let (mut bytes, mut scanned) = (0_usize, 0_usize);
@@ -89,6 +102,14 @@ pub(super) fn latest(
         let Some(mut event) = stream.rows.pop_front().and_then(|(_, event)| event) else {
             continue;
         };
+        if !hidden.shows(&event) {
+            let below =
+                hidden_turns::visible_below(connection, &conversation_id.0, kind, event.cursor)?;
+            for stream in &mut streams {
+                scanned -= stream.resume_below(below);
+            }
+            continue;
+        }
         historical_tool_output::project(connection, std::slice::from_mut(&mut event))?;
         if event.kind != kind || (kind == "transcript" && superseded(&event, &mut settled)) {
             continue;
@@ -144,3 +165,7 @@ fn superseded(event: &AgentChatProjectionEvent, settled: &mut HashSet<(String, S
 #[cfg(test)]
 #[path = "projection_tail_cost_tests.rs"]
 mod cost_tests;
+
+#[cfg(test)]
+#[path = "projection_tail_restored_tests.rs"]
+mod restored_tests;

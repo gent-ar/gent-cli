@@ -2,6 +2,8 @@
 pub enum AgentChatRejection {
     #[error("the running turn must settle before a checkpoint can be restored")]
     CheckpointRestoreBlockedByActiveTurn,
+    #[error("a turn in another conversation is using the files this restore would change")]
+    CheckpointRestoreBlockedByWorkspaceTurn,
     #[error("the planning turn must settle before its plan can be approved")]
     PlanApprovalBlockedByActiveTurn,
     #[error("this plan revision is no longer awaiting review")]
@@ -44,6 +46,8 @@ pub enum AgentChatRejection {
     TitleInvalid,
     #[error("the command is empty, longer than 65536 bytes, or contains a NUL character")]
     UserCommandInvalid,
+    #[error("the snooze time has already passed")]
+    SnoozeTimePassed,
 }
 
 impl AgentChatRejection {
@@ -51,6 +55,9 @@ impl AgentChatRejection {
     pub const fn code(self) -> &'static str {
         match self {
             Self::CheckpointRestoreBlockedByActiveTurn => "checkpointRestoreBlockedByActiveTurn",
+            Self::CheckpointRestoreBlockedByWorkspaceTurn => {
+                "checkpointRestoreBlockedByWorkspaceTurn"
+            }
             Self::PlanApprovalBlockedByActiveTurn => "planApprovalBlockedByActiveTurn",
             Self::PlanNotReviewable => "planNotReviewable",
             Self::PlanApprovalParentNotCurrent => "planApprovalParentNotCurrent",
@@ -71,6 +78,7 @@ impl AgentChatRejection {
             Self::PromptTooLarge => "promptTooLarge",
             Self::TitleInvalid => "titleInvalid",
             Self::UserCommandInvalid => "userCommandInvalid",
+            Self::SnoozeTimePassed => "snoozeTimePassed",
         }
     }
 }

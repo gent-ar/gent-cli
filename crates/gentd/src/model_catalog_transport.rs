@@ -1,7 +1,7 @@
 use gent_protocol::{
     model_catalog::{
-        LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY, ModelCatalogFrame,
-        ModelCatalogSelection,
+        CatalogModel, LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY,
+        MODEL_CATALOG_DETAILS_CAPABILITY, ModelCatalogFrame, ModelCatalogSelection,
     },
     write_json_frame,
 };
@@ -189,20 +189,15 @@ async fn dispatch_port<S>(
 where
     S: AsyncWrite + Unpin,
 {
-    if !capabilities
-        .0
-        .iter()
-        .any(|capability| capability == MODEL_CATALOG_CAPABILITY)
-    {
+    let negotiated = |name: &str| capabilities.0.iter().any(|capability| capability == name);
+    if !negotiated(MODEL_CATALOG_CAPABILITY) {
         return Ok(false);
     }
     let Ok(frame) = serde_json::from_value::<ModelCatalogFrame>(raw.clone()) else {
         return Ok(false);
     };
-    let local_files = capabilities
-        .0
-        .iter()
-        .any(|capability| capability == LOCAL_MODEL_FILES_CAPABILITY);
+    let local_files = negotiated(LOCAL_MODEL_FILES_CAPABILITY);
+    let details = negotiated(MODEL_CATALOG_DETAILS_CAPABILITY);
     if !local_files
         && matches!(
             frame,
@@ -226,7 +221,7 @@ where
     };
     match tokio::task::spawn_blocking(move || port.exchange(frame)).await? {
         Ok(reply) if reply.validate().is_ok() => {
-            write_json_frame(stream, &visible_to(reply, local_files)).await?;
+            write_json_frame(stream, &visible_to(reply, local_files, details)).await?;
         }
         Ok(_) => {
             write_error(
@@ -241,12 +236,20 @@ where
     Ok(true)
 }
 
-fn visible_to(mut reply: ModelCatalogFrame, local_files: bool) -> ModelCatalogFrame {
-    if let (false, ModelCatalogFrame::ModelCatalog { catalog, .. }) = (local_files, &mut reply) {
+fn visible_to(mut reply: ModelCatalogFrame, local_files: bool, details: bool) -> ModelCatalogFrame {
+    if let ModelCatalogFrame::ModelCatalog { catalog, .. } = &mut reply {
         for provider in &mut catalog.providers {
-            provider
-                .models
-                .retain(|model| !model.local.as_ref().is_some_and(|local| local.removable));
+            if !local_files {
+                provider
+                    .models
+                    .retain(|model| !model.local.as_ref().is_some_and(|local| local.removable));
+            }
+            if !details {
+                provider
+                    .models
+                    .iter_mut()
+                    .for_each(CatalogModel::clear_details);
+            }
         }
     }
     reply

@@ -67,6 +67,14 @@ where
         self
     }
 
+    pub(crate) fn with_launch_observer(
+        mut self,
+        observer: Arc<dyn gent_runtime::PromptLaunchObserver>,
+    ) -> Self {
+        self.dispatches = self.dispatches.observed_by(observer);
+        self
+    }
+
     pub(crate) fn with_attachment_roots(
         mut self,
         attachment_root: PathBuf,

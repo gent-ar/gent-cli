@@ -14,7 +14,7 @@ use crate::api::RuntimeApi;
 fn snapshot_and_follow_stream_expose_each_notice_failure_code() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = approved(directory.path());
-    let conversation_id = seed_conversation(&runtime);
+    let conversation_id = seed_conversation(&runtime, directory.path());
     let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
     let saved = ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {

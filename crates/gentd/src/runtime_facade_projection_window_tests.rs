@@ -129,7 +129,7 @@ fn active_turn(
 async fn a_window_at_a_turn_boundary_carries_the_turns_still_live_there_and_follows_to_head() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "top", ".");
+    let conversation = root(&runtime, "top", directory.path());
     let first_prompt = running(&runtime, &conversation, "first");
     let (run_id, first_turn) = active_turn(&runtime, &conversation);
     settle(&runtime, &first_prompt);

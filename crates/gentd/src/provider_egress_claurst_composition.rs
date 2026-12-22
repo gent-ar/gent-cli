@@ -2,6 +2,7 @@ use super::{
     Arc, AtomicBool, Coordinator, EgressError, Path, ProviderEgressBroker, ProviderGatewayLease,
     ReviewedProviderEgress, RunFence, RunVersionLock, SandboxPrivateState, SqliteLedger,
 };
+use crate::claurst_local_runtime::guidance;
 impl ReviewedProviderEgress {
     pub(crate) fn contained_model(
         endpoint: crate::contained_model::ModelEndpoint,
@@ -90,6 +91,12 @@ impl ProviderGatewayLease {
         let settings = claurst_mcp_settings::settings(contents, clients)?;
         let directory = self.private_state.root().join("home/.claurst");
         std::fs::create_dir(&directory).map_err(|_| EgressError::Configuration)?;
+        let style = guidance::style_file(&directory.join("settings.json"));
+        style
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir)
+            .and_then(|()| std::fs::write(&style, guidance::style_contents()))
+            .map_err(|_| EgressError::Configuration)?;
         std::fs::write(
             directory.join("settings.json"),
             serde_json::to_vec(&settings).map_err(|_| EgressError::Configuration)?,

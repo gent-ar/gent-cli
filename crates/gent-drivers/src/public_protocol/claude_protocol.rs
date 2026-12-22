@@ -13,9 +13,15 @@ pub(crate) use failure::{
     authentication_failed, failure, rate_limit_reached, rate_limit_resets_at, rate_limited,
     sign_in_required,
 };
+#[path = "claude_protocol/rate_limit.rs"]
+mod rate_limit;
+pub(super) use rate_limit::rate_limit;
 #[path = "claude_protocol/usage.rs"]
 mod usage;
 pub(super) use usage::{context_usage, turn_usage};
+#[path = "claude_protocol/context_window.rs"]
+mod context_window;
+pub(crate) use context_window::ContextWindow;
 
 pub(super) fn compaction(frame: &Value) -> Vec<PublicWireFact> {
     let observation = match (string(frame, "subtype"), frame.get("compact_result")) {

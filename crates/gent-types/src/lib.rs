@@ -30,8 +30,10 @@ mod conversation_artifact;
 mod conversation_content;
 mod conversation_context;
 mod conversation_context_compaction;
+pub mod conversation_delegation;
 mod conversation_links;
 mod conversation_prompts;
+mod conversation_state;
 mod conversations;
 mod decision;
 mod doctor;
@@ -60,6 +62,7 @@ mod provider_install_progress;
 mod provider_lifecycle_values;
 mod provider_prompt_provision;
 mod provider_prompt_readiness;
+mod provider_usage;
 mod receipt_lookup;
 mod reviewed_plan;
 mod run_checkpoints;
@@ -73,6 +76,7 @@ mod sandbox_launch_tests;
 mod sandbox_policy;
 mod sandbox_provider_contract;
 mod sandbox_resources;
+mod task_change;
 mod token_usage;
 mod tool_activity;
 mod tool_sources;
@@ -89,9 +93,9 @@ pub use agent_chat::{
     NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage,
 };
 pub use agent_chat_checkpoint::{
-    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointRestore,
-    AgentChatCheckpointRestored, AgentChatCheckpointSaved, AgentChatFileCheckpoint,
-    AgentChatTurnCheckpointCapture,
+    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointFiles,
+    AgentChatCheckpointPreparation, AgentChatCheckpointRestore, AgentChatCheckpointRestored,
+    AgentChatCheckpointSaved, AgentChatFileCheckpoint, AgentChatTurnCheckpointCapture,
 };
 pub use agent_chat_command::{
     AgentChatClientAction, AgentChatCommandAvailability, AgentChatCommandDescriptor,
@@ -143,7 +147,7 @@ pub use command_pattern::{
 pub use conversation_activity::{
     ActivityWorkKind, CONVERSATION_ACTIVITY_SCHEMA_VERSION, ContextClearCommand,
     ConversationActivityFact, ConversationActivityPage, ConversationActivityScope,
-    ModelDownloadPhase, TurnTerminalCause, WorkspaceFileChange,
+    ConversationCheckpointRestored, ModelDownloadPhase, TurnTerminalCause, WorkspaceFileChange,
 };
 pub use conversation_artifact::{
     ConversationArtifact, ConversationArtifactKind, ConversationArtifactStatus,
@@ -169,11 +173,8 @@ pub use conversation_links::{
     valid_conversation_label,
 };
 pub use conversation_prompts::{ConversationMessage, ConversationPrompt};
-pub use conversations::{
-    ConversationArtifactSummary, ConversationListItem, ConversationRecord, ConversationRunStatus,
-    ConversationStatus, ConversationTimeline, ConversationTimelineRun, DurableTurnPhase,
-    TurnRecord,
-};
+pub use conversation_state::*;
+pub use conversations::*;
 pub use decision::{DecisionCommand, DecisionSettlement, DecisionSettlementPhase};
 pub use doctor::{
     CompatibilityTrust, DependencyStatus, DoctorNextAction, DoctorReport, ExecutableIdentity,
@@ -244,6 +245,7 @@ pub use provider_prompt_provision::{
 pub use provider_prompt_readiness::{
     PromptAdmissionExit, ProviderPromptReadinessBinding, ProviderPromptReadinessFailureBinding,
 };
+pub use provider_usage::*;
 pub use receipt_lookup::{ReceiptIntentKind, ReceiptLookup, ReceiptPromptOutcome};
 pub use reviewed_plan::{
     ContextPolicy, ImplementationStarted, MAX_IMPLEMENTATION_INSTRUCTIONS_BYTES,
@@ -275,20 +277,15 @@ pub use sandbox_launch::{
 pub use sandbox_permission_binding::SandboxPermissionBinding;
 pub use sandbox_policy::{SandboxLaunchPolicy, SandboxWorkspaceAccess};
 pub use sandbox_resources::SandboxResourceGrant;
+pub use task_change::{TaskChange, TaskState, created_task_id};
 pub use token_usage::TokenUsage;
 pub use tool_activity::{
     ToolActivity, ToolCategory, ToolPhase, operation_preview, operation_preview_with_limit,
 };
 pub use tool_sources::{ToolSourceKind, ToolSourceRecord};
 pub use turn_follow::TurnTerminal;
-pub use workspace_git::{
-    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitErrorCode, WorkspaceGitFailure,
-    WorkspaceGitFileStatus, WorkspaceGitSequence, WorkspaceGitStashEntry, WorkspaceGitStatus,
-    WorkspaceGitWorktree,
-};
-pub use workspace_git_operation::{
-    WorkspaceGitDiffScope, WorkspaceGitOperation, WorkspaceGitResult,
-};
+pub use workspace_git::*;
+pub use workspace_git_operation::*;
 pub use workspaces::{
     AgentChatConversationWorktree, RepositoryRecord, WorkspaceRecord, WorktreeRecord,
 };

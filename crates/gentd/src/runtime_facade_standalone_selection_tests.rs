@@ -62,7 +62,7 @@ fn standalone_facade_accepts_curated_claurst_create_and_agent_switch() {
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create-receipt".into()),
-            workspace_path: ".".into(),
+            workspace_path: directory.path().display().to_string(),
             selection: Some(selection),
         })
         .unwrap();
@@ -134,7 +134,7 @@ fn standalone_facade_rejects_unlisted_claurst_models() {
     let result = runtime.agent_chat_intent(AgentChatIntentFrame::CreateConversation {
         request_id: AgentChatRequestId("create-unknown".into()),
         receipt_id: ReceiptId("create-unknown-receipt".into()),
-        workspace_path: ".".into(),
+        workspace_path: directory.path().display().to_string(),
         selection: Some(AgentChatSelection {
             provider: AgentChatProvider::Claurst,
             model: "not-in-curated-catalogue".into(),

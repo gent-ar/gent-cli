@@ -20,7 +20,7 @@ fn listed(service: &ModelCatalogService) {
 }
 
 #[test]
-fn an_unlisted_provider_never_forwards_the_raw_effort_after_a_bounded_wait() {
+fn a_provider_still_listing_keeps_the_chosen_effort_after_a_bounded_wait() {
     let directory = tempfile::tempdir().unwrap();
     let (codex, _codex_gate) = gated(AgentChatProvider::Codex);
     let service =
@@ -34,7 +34,7 @@ fn an_unlisted_provider_never_forwards_the_raw_effort_after_a_bounded_wait() {
             mode: AgentChatMode::Agent,
         })
         .unwrap();
-    assert_eq!(fitted.effort, AgentChatEffort::Medium);
+    assert_eq!(fitted.effort, AgentChatEffort::Ultra);
     assert_eq!(fitted.model, "gpt-5.5");
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -127,7 +127,7 @@ fn unsupported_efforts_move_to_the_nearest_listed_effort_instead_of_being_reject
             ))
             .unwrap()
             .effort,
-        AgentChatEffort::Medium
+        AgentChatEffort::Ultra
     );
 }
 
@@ -228,4 +228,48 @@ fn claude_and_codex_accept_unlisted_models_while_gent_stays_strict() {
         ModelCatalogDefaults::open(directory.path()).selection(),
         default(AgentChatProvider::Codex, "gpt-custom-preview")
     );
+}
+
+#[test]
+fn long_context_claude_ids_saved_earlier_stay_as_chosen_in_every_listing_state() {
+    for id in ["opus[1m]", "claude-fable-5-2[1m]"] {
+        for state in ["ready", "loading", "failed"] {
+            let directory = tempfile::tempdir().unwrap();
+            let saved = ModelCatalogSelection {
+                provider: AgentChatProvider::Claude,
+                model: id.into(),
+            };
+            ModelCatalogDefaults::open(directory.path())
+                .save_selection(saved.clone())
+                .unwrap();
+            let (claude, gate) = gated(AgentChatProvider::Claude);
+            let service = ModelCatalogService::new(
+                vec![claude],
+                ModelCatalogDefaults::open(directory.path()),
+            );
+            match state {
+                "ready" => gate
+                    .send(Ok(ProviderListing {
+                        availability: ProviderAvailability::Ready,
+                        models: vec![model("opus", None), model("fable", None)],
+                    }))
+                    .unwrap(),
+                "failed" => gate
+                    .send(Err(ProviderLaunchError::Failed("claude exited".into())))
+                    .unwrap(),
+                _ => {}
+            }
+            if state != "loading" {
+                listed(&service);
+            }
+            let chosen = gent_types::AgentChatSelection {
+                provider: AgentChatProvider::Claude,
+                model: id.into(),
+                effort: AgentChatEffort::Max,
+                mode: AgentChatMode::Agent,
+            };
+            assert_eq!(service.fit(&chosen).unwrap(), chosen, "{id} {state}");
+            assert_eq!(service.snapshot().default_selection, saved, "{id} {state}");
+        }
+    }
 }

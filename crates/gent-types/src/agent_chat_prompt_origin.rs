@@ -15,13 +15,21 @@ pub enum AgentChatPromptOrigin {
         goal_id: String,
         continues_after_ordinal: u64,
     },
+    UsageLimitResume {
+        resumes_turn_id: String,
+    },
+    LinkedCompletion {
+        conversation_ids: Vec<String>,
+    },
 }
 
 impl AgentChatPromptOrigin {
     #[must_use]
     pub fn goal_id(&self) -> Option<&str> {
         match self {
-            Self::User { .. } => None,
+            Self::User { .. } | Self::UsageLimitResume { .. } | Self::LinkedCompletion { .. } => {
+                None
+            }
             Self::GoalContinuation { goal_id, .. } => Some(goal_id),
         }
     }
@@ -65,5 +73,13 @@ mod tests {
         );
         assert_eq!(continuation.goal_id(), Some("goal-1"));
         assert_eq!(user.goal_id(), None);
+        let completion = AgentChatPromptOrigin::LinkedCompletion {
+            conversation_ids: vec!["conversation-1".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(&completion).unwrap(),
+            json!({"kind": "linkedCompletion", "conversationIds": ["conversation-1"]})
+        );
+        assert_eq!(completion.goal_id(), None);
     }
 }

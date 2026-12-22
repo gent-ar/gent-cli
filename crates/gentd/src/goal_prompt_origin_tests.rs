@@ -13,7 +13,7 @@ use crate::api::RuntimeApi;
 fn owner_snapshot_and_follow_stream_carry_the_same_typed_prompt_origins() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = approved(directory.path());
-    let conversation_id = seed_conversation(&runtime);
+    let conversation_id = seed_conversation(&runtime, directory.path());
     let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
     let epoch = runtime.status().unwrap().host_epoch;
     let create = |request: &str| AgentChatPromptCreate {

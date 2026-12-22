@@ -72,7 +72,7 @@ fn claude_nested_stream_events_preserve_text_thinking_and_tool_boundaries() {
     let facts = replay_public_frames(
         PublicProvider::Claude,
         &[
-            json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"private","usage":{"input_tokens":4200,"context_window":16000}}}}),
+            json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"private","usage":{"input_tokens":4200}}}}),
             json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}}),
             json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"consider"}}}),
             json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"tool-1","name":"Read"}}}),
@@ -88,7 +88,7 @@ fn claude_nested_stream_events_preserve_text_thinking_and_tool_boundaries() {
     assert!(facts.contains(&PublicWireFact::Event(
         NormalizedProviderEvent::ContextUsage {
             used_tokens: 4200,
-            window_tokens: Some(16000),
+            window_tokens: None,
         }
     )));
     assert!(

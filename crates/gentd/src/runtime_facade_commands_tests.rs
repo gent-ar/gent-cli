@@ -32,6 +32,7 @@ fn model(id: &str, efforts: Vec<AgentChatEffort>) -> CatalogModel {
         default_effort: efforts.first().copied(),
         efforts,
         local: None,
+        ..CatalogModel::default()
     }
 }
 
@@ -131,6 +132,7 @@ fn runtime(directory: &std::path::Path) -> RuntimeFacade {
 
 fn create(
     runtime: &RuntimeFacade,
+    workspace: &std::path::Path,
     id: &str,
     provider: AgentChatProvider,
     model: &str,
@@ -139,7 +141,7 @@ fn create(
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("create-{id}")),
             receipt_id: ReceiptId(format!("create-receipt-{id}")),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(selection(provider, model)),
         })
         .unwrap()
@@ -165,7 +167,7 @@ fn invoke(
         request_id: AgentChatRequestId(format!("request-{receipt}")),
         receipt_id: ReceiptId(receipt.into()),
         conversation_id: conversation_id.cloned(),
-        workspace_path: Some(".".into()),
+        workspace_path: Some(std::env::temp_dir().display().to_string()),
         name: name.into(),
         arguments: arguments.into(),
     })? {
@@ -236,7 +238,13 @@ fn claude_catalog_classifies_builtins_skills_and_reserved_gent_names_while_codex
     let runtime = runtime(directory.path());
     let claude = catalog(
         &runtime,
-        &create(&runtime, "claude", AgentChatProvider::Claude, "default"),
+        &create(
+            &runtime,
+            directory.path(),
+            "claude",
+            AgentChatProvider::Claude,
+            "default",
+        ),
     );
     let find = |name: &str| {
         claude
@@ -273,7 +281,13 @@ fn claude_catalog_classifies_builtins_skills_and_reserved_gent_names_while_codex
     assert!(claude.revision.starts_with("sha256:"));
     let codex = catalog(
         &runtime,
-        &create(&runtime, "codex", AgentChatProvider::Codex, "gpt-5.6"),
+        &create(
+            &runtime,
+            directory.path(),
+            "codex",
+            AgentChatProvider::Codex,
+            "gpt-5.6",
+        ),
     );
     assert!(
         codex
@@ -307,7 +321,13 @@ fn claude_catalog_classifies_builtins_skills_and_reserved_gent_names_while_codex
 fn a_slash_prompt_is_rejected_before_any_turn_exists_but_a_path_is_a_prompt() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "prompt", AgentChatProvider::Claude, "default");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "prompt",
+        AgentChatProvider::Claude,
+        "default",
+    );
     let send = |receipt: &str, text: &str, queued: bool| {
         let (request_id, receipt_id) = (
             AgentChatRequestId(receipt.into()),
@@ -349,7 +369,13 @@ fn a_slash_prompt_is_rejected_before_any_turn_exists_but_a_path_is_a_prompt() {
 fn unknown_unsupported_client_and_scoped_commands_are_typed_rejections() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "reject", AgentChatProvider::Claude, "default");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "reject",
+        AgentChatProvider::Claude,
+        "default",
+    );
     let code = |receipt: &str, conversation: Option<&AgentChatConversationId>, name: &str| {
         invoke(&runtime, receipt, conversation, name, "")
             .unwrap_err()
@@ -365,6 +391,7 @@ fn unknown_unsupported_client_and_scoped_commands_are_typed_rejections() {
     );
     let local = create(
         &runtime,
+        directory.path(),
         "reject-local",
         AgentChatProvider::Claurst,
         "qwen3-1-7b-q4-k-m",
@@ -375,6 +402,7 @@ fn unknown_unsupported_client_and_scoped_commands_are_typed_rejections() {
     );
     let codex = create(
         &runtime,
+        directory.path(),
         "reject-codex",
         AgentChatProvider::Codex,
         "gpt-5.6",
@@ -424,7 +452,13 @@ fn a_provider_native_command_is_delivered_verbatim_once_per_receipt_and_blocks_w
 {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "native", AgentChatProvider::Claude, "default");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "native",
+        AgentChatProvider::Claude,
+        "default",
+    );
     let first = invoke(&runtime, "native", Some(&conversation_id), "context", "").unwrap();
     let replay = invoke(&runtime, "native", Some(&conversation_id), "context", "").unwrap();
     assert!(matches!(first, CommandOutcome::Delivered { .. }));
@@ -461,7 +495,13 @@ fn a_provider_native_command_is_delivered_verbatim_once_per_receipt_and_blocks_w
 fn a_provider_native_command_waits_for_a_provider_session_when_history_exists() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "history", AgentChatProvider::Claude, "default");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "history",
+        AgentChatProvider::Claude,
+        "default",
+    );
     let detail = runtime
         .agent_chat_reads
         .as_ref()
@@ -494,6 +534,7 @@ fn a_local_model_compact_is_a_receipt_backed_gent_turn_once_history_exists() {
     let runtime = runtime(directory.path());
     let conversation_id = create(
         &runtime,
+        directory.path(),
         "local-compact",
         AgentChatProvider::Claurst,
         "qwen3-1-7b-q4-k-m",

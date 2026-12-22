@@ -67,8 +67,9 @@ fn capture(
         host_epoch: HostEpoch(1),
         conversation_id: conversation.clone(),
         run_id: AgentChatRunId("root".into()),
-        turn_id: turn_id.into(),
+        turn_id: Some(turn_id.into()),
         boundary,
+        restoring_checkpoint_id: None,
         commit: Some(format!("{created_at_unix_ms:040}")),
         changed_files: vec![WorkspaceFileChange {
             path: "src/main.rs".into(),
@@ -133,7 +134,7 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
             AgentChatCheckpointBoundary::TurnEnd,
             created,
         );
-        checkpoint.turn_id = format!("{turn}-{created}");
+        checkpoint.turn_id = Some(format!("{turn}-{created}"));
         if created == 2 {
             checkpoint.commit = None;
         }
@@ -159,9 +160,41 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
         ]
     );
     assert_eq!(evicted, vec!["checkpoint-turnEnd-1"]);
+    let mut before = capture(
+        &conversation,
+        &turn,
+        AgentChatCheckpointBoundary::BeforeRestore,
+        6,
+    );
+    before.turn_id = None;
+    before.restoring_checkpoint_id = Some("checkpoint-turnEnd-3".into());
+    let saved = ledger.save_turn_checkpoint(&before, 1).unwrap();
+    assert_eq!(saved.evicted_checkpoint_ids, ["checkpoint-turnEnd-4"]);
+    assert_eq!(
+        ledger
+            .list_file_checkpoints(&conversation.0)
+            .unwrap()
+            .into_iter()
+            .map(|checkpoint| (checkpoint.checkpoint_id, checkpoint.boundary))
+            .collect::<Vec<_>>(),
+        [
+            (
+                before.checkpoint_id,
+                AgentChatCheckpointBoundary::BeforeRestore
+            ),
+            (
+                "checkpoint-turnEnd-5".into(),
+                AgentChatCheckpointBoundary::TurnEnd
+            ),
+            (
+                "checkpoint-turnEnd-3".into(),
+                AgentChatCheckpointBoundary::TurnEnd
+            ),
+        ]
+    );
     assert_eq!(
         ledger.latest_checkpoint_commit(&conversation.0).unwrap(),
-        Some(format!("{:040}", 5))
+        Some(format!("{:040}", 6))
     );
 }
 

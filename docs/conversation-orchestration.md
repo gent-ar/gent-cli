@@ -28,10 +28,20 @@ unless the caller names `workspacePath`, `provider` or `model`. A named provider
 starts on that provider's default model; a named model without a provider keeps the parent's
 provider. Effort and mode are always the parent's, and the ordinary catalog fit then moves effort to
 the nearest one the chosen model offers. The choice is checked against the same model catalog
-`gent models list` reads (`crates/gentd/src/runtime_facade_conversation_links_create.rs`) before
+`gent models list` reads (`crates/gentd/src/runtime_facade_conversation_links_selection.rs`) before
 anything is created, and it is the child's selection from its first turn, because a selection
-cannot change while a turn runs. A conversation may only address conversations in its own
-workspace.
+cannot change while a turn runs. A conversation may address conversations in its own workspace, its
+parent and its children.
+
+`isolation: worktree` gives the child its own worktree on a new `gent/<label>-<id>` branch, made by
+the same path as `createWorktreeConversation` from the workspace's last commit. `shared`, the
+default, works in the parent's files.
+
+A child never holds more authority than its parent
+(`crates/gentd/src/runtime_facade_conversation_links_authority.rs`). It copies the parent's mode,
+containment and disallowed tools. A workspace whose permission policy is broader than the parent's,
+or a provider that cannot enforce the parent's disallowed tools, is refused with
+`conversationPermissionExceeded`, and so is a message to a child that has since become broader.
 
 The label is also the child's title from the moment it exists. At creation Gentd writes it as the
 child's ordinary completed title artifact — the same durable record and the same
@@ -56,11 +66,19 @@ same pages.
 | `createdByConversation` | the **child** | `parentConversationId`, `parentRunId`, `label` (the **parent's**) |
 | `conversationMessageSent` | the **sender** | `targetConversationId`, `targetLabel`, `delivery`, `preview` |
 | `conversationWaitSettled` | the **waiter** | `targets` (each `conversationId`, `label`, `phase`), `timedOut` |
-| `linkedConversationState` | the **parent** | `childConversationId`, `phase`, `excerpt` (at most 200 bytes of the child's latest assistant text) |
+| `linkedConversationState` | the **parent** | `childConversationId`, `phase`, `excerpt` (at most 200 bytes of the child's latest assistant text), `request` (the child's pending permission or question) |
+
+`workspacePath` in `conversationCreated` is the folder the child was created from: the parent's folder
+unless the request named one. For a worktree child it is still that folder, not the worktree.
 
 `linkedConversationState` is appended when a child's turn starts or settles and its phase or excerpt
 differs from the last one reported. It does not move the parent's recency or extend a parent turn's
 window range, and a projection window carries the latest one for each of at most 256 children.
+
+While `phase` is `waitingPermission` or `waitingQuestion`, `request` is the child's own
+`PermissionDecisionRequest`. A viewer of the parent answers it with the permission frame
+`respondLinked` (`agent-chat-linked-permissions-v1`), which names the parent and otherwise is
+`respond`: Gentd checks the link and settles the child's real binding.
 
 Every fact names the conversations it talks about **and their labels**, so a card renders without
 resolving names from earlier facts. That matters when the activity window is trimmed and when a
@@ -76,10 +94,19 @@ and validated by `validate_conversation_link_request`:
 
 | Request | Reply | Typed refusals |
 | --- | --- | --- |
-| `createLinkedConversation` | `linkedConversationCreated` | `conversationLabelInvalid`, `conversationMessageEmpty`, `conversationNotFound`, `selectionProviderUnavailable`, `selectionModelUnavailable` |
-| `sendToConversation` | `conversationMessageDelivered` | `conversationSelfTargeted`, `conversationMessageEmpty`, `conversationNotFound`, `conversationForeignWorkspace` |
+| `createLinkedConversation{isolation?, waitSeconds?, wakeParent?}` | `linkedConversationCreated{awaited?}` | `conversationLabelInvalid`, `conversationMessageEmpty`, `conversationNotFound`, `selectionProviderUnavailable`, `selectionModelUnavailable`, `conversationDepthExceeded`, `conversationConcurrencyExceeded`, `conversationPermissionExceeded` |
+| `sendToConversation` | `conversationMessageDelivered` | `conversationSelfTargeted`, `conversationMessageEmpty`, `conversationNotFound`, `conversationForeignWorkspace`, `conversationConcurrencyExceeded`, `conversationPermissionExceeded` |
 | `waitForConversations` | `conversationWaitSettled` | `conversationSelfTargeted`, `conversationWaitTargetsInvalid`, `conversationNotFound`, `conversationForeignWorkspace` |
 | `listLinkedConversations` | `conversationLinks` | `conversationNotFound` |
+| `readConversationHistory` | `conversationHistory` | `conversationNotFound`, `conversationHistoryOutOfScope` |
+
+`isolation` is `shared` (the default) or `worktree`. `waitSeconds` holds the reply until the child
+settles or the bound below passes, and returns its result as `awaited`. `wakeParent` answers at once
+and prompts the parent when the child settles; it has no effect beside `waitSeconds`. Both need a
+`prompt`, or the request is refused with `conversationMessageEmpty`.
+
+In `conversationLinks`, the parent and each child carry `worktree{path, branch}` when that
+conversation runs in a worktree, its own or one it inherited, and omit it otherwise.
 
 A conversation may never address or await itself, and never a conversation it cannot name, so a
 wait can neither deadlock nor observe another workspace. `waitForConversations` is bounded by
@@ -89,7 +116,7 @@ phase and last reply — instead of an error.
 
 ## The tools
 
-The chat domain of Gent's internal MCP server (`gent mcp chat`) exposes five tools
+The chat domain of Gent's internal MCP server (`gent mcp chat`) exposes six tools
 (`crates/gent-cli/src/chat_mcp_tools.rs`), which are protocol clients like every other Gent CLI
 surface:
 
@@ -103,14 +130,20 @@ surface:
   child. A child that fails or is interrupted yields `conversationRunFailed` or
   `conversationRunInterrupted`; a refused provider or model yields its selection code. On timeout
   (at most 900 seconds) the child keeps running. Codex is given a `tool_timeout_sec` above that
-  bound. Chats nest at most three levels below a root (`conversationDepthExceeded`), whichever tool
-  creates them.
+  bound. `mode: async` returns at once instead. Chats nest at most three levels below a root (`conversationDepthExceeded`), whichever tool
+  creates them, and at most eight chats below one root run at once
+  (`conversationConcurrencyExceeded`).
+- `gent_chat_history` — read this chat, or one above it, a page at a time from the newest entry
+  back (at most 32 KiB a page). It is how a provider reads what a frozen history excerpt left out.
 - `gent_chat_send` — say something to a chat this one created or was created by.
 - `gent_chat_wait` — block until named chats finish, or until `timeoutSeconds` elapses.
 - `gent_chat_list` — recover the thread (parent and children with labels and phases) after a
   restart. It also returns `providers`: each provider's `availability`, its `defaultModel` and the
   `models` ids it offers, read from the model catalog, which are the values `gent_chat_create`
   accepts.
+
+Codex gets the tools' guidance as developer instructions, Claude as the MCP server's `initialize`
+instructions, and Claurst, which ignores both, as the `gent` output style beside its settings.
 
 The model never learns or states its own conversation id. Gentd launches the chat MCP server for a
 provider process with `--conversation-id <that provider launch's conversation>`, and the tools
@@ -207,6 +240,19 @@ No second ingress, no direct provider write, no bypass of admission, permissions
 receipts. Whatever a user could send by hand, a conversation sends the same way, and every
 durable consequence is identical.
 
+## Async work wakes its parent
+
+A child started with `mode: async`, or one whose blocking wait timed out, is owed to its parent as
+one row in `agent_chat_conversation_wakes`. When every such child of one parent turn has settled,
+Gentd saves one prompt with the `linkedCompletion` origin in the parent: a queued prompt while a
+turn runs, otherwise a new turn. Waiting on a child collects its answer and cancels its wake. A
+child that still waits for children of its own has not settled.
+
+When the parent is stopped or its turn fails, the rows of everything below it are removed and those
+chats are interrupted, so a halted parent is never woken. Stop does the same for a parent that is
+idle while its children work, and answers `interrupted` when it halted any of them. Send now is not a stop: the children keep
+working. Stop cancels a queued wake instead of returning it to the composer.
+
 ## Restart guarantees
 
 Everything above is durable before it is reported. The link row, the facts and the delivered
@@ -218,3 +264,6 @@ prompt are written in the ledger, so after a restart:
   dispatch recovery.
 - A wait does not survive a restart, because it is a read loop and never durable state. The caller
   simply waits again; the targets' phases are read fresh from the ledger each poll.
+- An owed wake survives a restart. A child cut by the restart counts as settled, so its parent gets
+  one prompt that names it. A turn the restart cut in the parent does not count as a Stop, and
+  neither that turn's prompt nor a child's is sent again.

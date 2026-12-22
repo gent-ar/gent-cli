@@ -33,7 +33,7 @@ impl CodexTurnDriver {
             facts = reasoning;
         }
         facts.retain(|fact| !matches!(fact, PublicWireFact::SessionStarted { .. }));
-        if let Some(resets_at) = facts::rate_limit_resets_at(frame) {
+        if let Some(resets_at) = facts::rate_limit_resets_at(&facts) {
             self.rate_limit_resets_at = Some(resets_at);
         }
         facts::attach_resets_at(&mut facts, self.rate_limit_resets_at);

@@ -43,7 +43,7 @@ impl ConversationLinkLedger for SqliteLedger {
                     ],
                 )
                 .map_err(storage_error)?;
-            inherit_containment(&transaction, link)?;
+            inherit_restrictions(&transaction, link)?;
         }
         for (ordinal, fact) in facts.iter().enumerate() {
             publish(
@@ -247,6 +247,7 @@ pub(super) fn thread_state(
         phase: latest.map(|(_, _, phase)| phase),
         last_assistant_text,
         last_activity_unix_seconds: updated_at_unix_ms / 1000,
+        worktree: super::agent_chat_read_ledger::worktree(connection, conversation_id)?,
     }))
 }
 
@@ -275,13 +276,13 @@ fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConversationLink> {
     })
 }
 
-fn inherit_containment(
+fn inherit_restrictions(
     transaction: &rusqlite::Transaction<'_>,
     link: &ConversationLink,
 ) -> Result<(), LedgerError> {
     let inherited = transaction
         .execute(
-            "INSERT INTO agent_chat_conversation_configs (conversation_id, revision, containment) SELECT ?1, (SELECT COALESCE(MAX(revision), 0) + 1 FROM agent_chat_conversation_configs WHERE conversation_id = ?1), 'sandboxed' WHERE (SELECT containment FROM agent_chat_conversation_configs WHERE conversation_id = ?2 ORDER BY revision DESC LIMIT 1) = 'sandboxed'",
+            "INSERT INTO agent_chat_conversation_configs (conversation_id, revision, containment, disallowed_tools) SELECT ?1, (SELECT COALESCE(MAX(revision), 0) + 1 FROM agent_chat_conversation_configs WHERE conversation_id = ?1), containment, disallowed_tools FROM (SELECT containment, disallowed_tools FROM agent_chat_conversation_configs WHERE conversation_id = ?2 ORDER BY revision DESC LIMIT 1) WHERE containment = 'sandboxed' OR disallowed_tools <> '[]'",
             params![link.child_conversation_id, link.parent_conversation_id],
         )
         .map_err(storage_error)?;

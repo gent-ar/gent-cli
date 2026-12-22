@@ -9,6 +9,7 @@ use super::{
     provider_models,
     service::{
         ModelCatalogSource, PROVIDER_DEFAULT_MODEL, ProviderListing, effort, public_availability,
+        reported_efforts,
     },
 };
 use crate::{provider_auth_api::ProviderAuthPort, provider_launch_budget::ProviderLaunchError};
@@ -61,17 +62,14 @@ fn claude_model(entry: &Value) -> Option<CatalogModel> {
     if id.is_empty() {
         return None;
     }
-    let efforts = entry
-        .get("supportedEffortLevels")
-        .and_then(Value::as_array)
-        .map(|levels| {
-            levels
-                .iter()
-                .filter_map(Value::as_str)
-                .filter_map(effort)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let (efforts, unrecognized_efforts) = reported_efforts(
+        entry
+            .get("supportedEffortLevels")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str),
+    );
     Some(CatalogModel {
         id: id.into(),
         label: entry
@@ -95,7 +93,9 @@ fn claude_model(entry: &Value) -> Option<CatalogModel> {
             .and_then(effort)
             .filter(|default| efforts.contains(default)),
         efforts,
-        local: None,
+        overflow: entry.get("overflow").and_then(Value::as_bool) == Some(true),
+        unrecognized_efforts,
+        ..CatalogModel::default()
     })
 }
 

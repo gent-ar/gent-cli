@@ -27,7 +27,7 @@ async fn snapshot_is_the_latest_window_and_follow_resumes_exactly_after_it() {
         CompatibilityAssessment::default(),
     )
     .unwrap();
-    let (conversation_id, run_id) = create(&runtime);
+    let (conversation_id, run_id) = create(&runtime, directory.path());
     import(&runtime, &conversation_id, &run_id, 0..150);
 
     let mut snapshot_client = connect(&runtime).await;
@@ -79,12 +79,15 @@ async fn snapshot_is_the_latest_window_and_follow_resumes_exactly_after_it() {
     );
 }
 
-fn create(runtime: &RuntimeFacade) -> (AgentChatConversationId, AgentChatRunId) {
+fn create(
+    runtime: &RuntimeFacade,
+    workspace: &std::path::Path,
+) -> (AgentChatConversationId, AgentChatRunId) {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("create-projection".into()),
             receipt_id: ReceiptId("receipt-create-projection".into()),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claude,
                 model: "sonnet".into(),

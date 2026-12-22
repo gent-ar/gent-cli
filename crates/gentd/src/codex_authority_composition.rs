@@ -148,6 +148,11 @@ where
         runner,
         resolver,
     )?
+    .with_launch_observer(
+        crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+            state.ledger().clone(),
+        ),
+    )
     .with_active_goal_resolver(goals);
     Ok(PrivateCodexAuthorityHost {
         supervisor: PrivateCodexSupervisor::new(ApprovedCodexHost::new(

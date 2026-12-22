@@ -34,13 +34,18 @@ pub fn codex_app_server_arguments() -> Vec<String> {
         "check_for_update_on_startup=false",
         "-c",
         "features.step_model_switching=true",
+        "-c",
+        "tools.update_plan.enabled=true",
     ]
     .into_iter()
     .map(str::to_owned)
     .collect()
 }
 
-pub const CLAUDE_ENVIRONMENT: [(&str, &str); 1] = [("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")];
+pub const CLAUDE_ENVIRONMENT: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1"),
+    ("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"),
+];
 
 #[must_use]
 pub fn provider_environment(provider: &str) -> &'static [(&'static str, &'static str)] {
@@ -161,7 +166,9 @@ mod tests {
                 "-c".into(),
                 "check_for_update_on_startup=false".into(),
                 "-c".into(),
-                "features.step_model_switching=true".into()
+                "features.step_model_switching=true".into(),
+                "-c".into(),
+                "tools.update_plan.enabled=true".into()
             ])
         );
         assert!(matches!(

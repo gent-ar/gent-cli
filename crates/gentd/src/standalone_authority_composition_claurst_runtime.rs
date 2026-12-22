@@ -27,6 +27,11 @@ impl StandaloneAuthorityRuntime {
                     bridge,
                     self.coordinator_id.clone(),
                     self.host_epoch,
+                )
+                .with_launch_observer(
+                    crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+                        self.ledger.clone(),
+                    ),
                 ),
             ))
             .await
@@ -73,6 +78,11 @@ impl StandaloneAuthorityRuntime {
                     factory,
                     self.coordinator_id.clone(),
                     self.host_epoch,
+                )
+                .with_launch_observer(
+                    crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+                        self.ledger.clone(),
+                    ),
                 ),
             ))
             .await

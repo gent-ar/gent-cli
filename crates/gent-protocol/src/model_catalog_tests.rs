@@ -57,6 +57,7 @@ fn local_catalog(install: LocalModelInstallState) -> ModelCatalogFrame {
                         file_name: None,
                         fit: fit(),
                     }),
+                    ..CatalogModel::default()
                 }],
             }],
         },
@@ -91,6 +92,24 @@ fn catalog_frames_use_distinct_camel_case_wire_names() {
         .unwrap(),
         json!({"type":"readModelCatalog","body":{"requestId":"catalog-1","refresh":true}})
     );
+}
+
+#[test]
+fn provider_details_are_optional_on_the_wire_in_both_directions() {
+    let released = json!({"id":"opus","label":"Opus 5.6","description":null,"isDefault":false,
+        "efforts":["high"],"defaultEffort":null,"local":null});
+    let mut model: CatalogModel = serde_json::from_value(released.clone()).unwrap();
+    assert!(!model.overflow);
+    assert_eq!(serde_json::to_value(&model).unwrap(), released);
+    model.overflow = true;
+    model.input_modalities = vec!["text".into()];
+    model.unrecognized_efforts = vec!["persistent".into()];
+    let detailed = serde_json::to_value(&model).unwrap();
+    assert_eq!(detailed["overflow"], true);
+    assert_eq!(detailed["inputModalities"], json!(["text"]));
+    assert_eq!(detailed["unrecognizedEfforts"], json!(["persistent"]));
+    model.clear_details();
+    assert_eq!(serde_json::to_value(&model).unwrap(), released);
 }
 
 #[test]

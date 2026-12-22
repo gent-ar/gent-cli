@@ -43,6 +43,7 @@ fn coordinator() -> Coordinator<SqliteLedger> {
 fn request(directory: &Path, operation: WorkspaceGitOperation) -> WorkspaceGitFrame {
     exchange(
         &coordinator(),
+        &SqliteLedger::in_memory().unwrap(),
         WorkspaceGitFrame::GitRequest {
             request_id: "request-1".into(),
             directory: directory.display().to_string(),
@@ -139,6 +140,7 @@ fn resolve_registers_the_workspace_and_reports_its_identity() {
     let coordinator = coordinator();
     let reply = exchange(
         &coordinator,
+        &SqliteLedger::in_memory().unwrap(),
         WorkspaceGitFrame::ResolveRequest {
             request_id: "resolve".into(),
             workspace_path: directory.path().display().to_string(),
@@ -157,8 +159,9 @@ fn server_frames_sent_by_a_client_are_rejected() {
         request_id: "r".into(),
         directory: "/d".into(),
         status: None,
+        refs_version: None,
     };
-    assert!(exchange(&coordinator(), frame).is_err());
+    assert!(exchange(&coordinator(), &SqliteLedger::in_memory().unwrap(), frame).is_err());
 }
 
 #[test]

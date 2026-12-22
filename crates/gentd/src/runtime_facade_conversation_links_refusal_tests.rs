@@ -1,4 +1,4 @@
-use gent_protocol::AgentChatIntentFrame;
+use gent_protocol::{AgentChatIntentFrame, conversation_links::LinkedConversationCreate};
 use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatRequestId,
     AgentChatSelection, ConversationMessageDelivery, ReceiptId,
@@ -40,7 +40,7 @@ fn wait(
 async fn a_conversation_may_never_address_or_await_itself() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
 
     assert_eq!(
         send(&runtime, "self", &top, &top).unwrap_err().code,
@@ -59,7 +59,7 @@ async fn a_conversation_may_never_address_or_await_itself() {
 async fn an_unknown_conversation_is_a_typed_refusal_rather_than_a_wait() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let missing = AgentChatConversationId("conversation-nowhere".into());
 
     for code in [
@@ -75,18 +75,14 @@ async fn an_unknown_conversation_is_a_typed_refusal_rather_than_a_wait() {
             .unwrap_err()
             .code,
         runtime
-            .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-                request_id: AgentChatRequestId("linked-missing".into()),
-                receipt_id: ReceiptId("linked-receipt-missing".into()),
-                parent_conversation_id: missing,
-                workspace_path: None,
-                provider: None,
-                model: None,
-                label: "the worker".into(),
-                prompt: None,
-                origin_tool_use_id: None,
-                wait_seconds: None,
-            })
+            .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+                LinkedConversationCreate::new(
+                    AgentChatRequestId("linked-missing".into()),
+                    ReceiptId("linked-receipt-missing".into()),
+                    missing,
+                    "the worker".into(),
+                ),
+            ))
             .unwrap_err()
             .code,
     ] {
@@ -99,8 +95,8 @@ async fn a_conversation_may_never_address_another_workspace() {
     let directory = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let here = root(&runtime, "here", ".");
-    let there = root(&runtime, "there", &elsewhere.path().display().to_string());
+    let here = root(&runtime, "here", directory.path());
+    let there = root(&runtime, "there", elsewhere.path());
 
     assert_eq!(
         send(&runtime, "foreign", &here, &there).unwrap_err().code,
@@ -119,23 +115,19 @@ async fn a_conversation_may_never_address_another_workspace() {
 async fn an_unlabeled_child_or_an_empty_message_is_refused_before_anything_is_created() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
 
     assert_eq!(
         runtime
-            .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-                request_id: AgentChatRequestId("linked-blank".into()),
-                receipt_id: ReceiptId("linked-receipt-blank".into()),
-                parent_conversation_id: top.clone(),
-                workspace_path: None,
-                provider: None,
-                model: None,
-                label: "   ".into(),
-                prompt: None,
-                origin_tool_use_id: None,
-                wait_seconds: None,
-            })
+            .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+                LinkedConversationCreate::new(
+                    AgentChatRequestId("linked-blank".into()),
+                    ReceiptId("linked-receipt-blank".into()),
+                    top.clone(),
+                    "   ".into()
+                )
+            ))
             .unwrap_err()
             .code,
         "conversationLabelInvalid"
@@ -164,7 +156,7 @@ async fn an_unlabeled_child_or_an_empty_message_is_refused_before_anything_is_cr
 async fn every_provider_receives_a_cross_conversation_message_through_the_one_prompt_queue() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
 
     for (key, provider, model) in [
         ("claude", AgentChatProvider::Claude, "sonnet"),
@@ -174,7 +166,7 @@ async fn every_provider_receives_a_cross_conversation_message_through_the_one_pr
         let target = root_with_selection(
             &runtime,
             key,
-            ".",
+            directory.path(),
             AgentChatSelection {
                 provider,
                 model: model.into(),
@@ -219,7 +211,7 @@ async fn every_provider_receives_a_cross_conversation_message_through_the_one_pr
 async fn a_client_that_knows_none_of_the_link_facts_still_restores_the_conversation() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
     send(&runtime, "one", &top, &worker).unwrap();
     wait(&runtime, "one", &top, vec![worker]).unwrap();
@@ -259,23 +251,22 @@ async fn a_client_that_knows_none_of_the_link_facts_still_restores_the_conversat
 async fn a_child_created_with_a_prompt_starts_that_work_on_the_one_queue() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let Some(AgentChatIntentFrame::LinkedConversationCreated {
         conversation_id: worker,
         ..
     }) = runtime
-        .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-            request_id: AgentChatRequestId("linked-prompted".into()),
-            receipt_id: ReceiptId("linked-receipt-prompted".into()),
-            parent_conversation_id: top,
-            workspace_path: None,
-            provider: None,
-            model: None,
-            label: "the worker".into(),
-            prompt: Some("build the parser".into()),
-            origin_tool_use_id: None,
-            wait_seconds: None,
-        })
+        .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+            LinkedConversationCreate {
+                prompt: Some("build the parser".into()),
+                ..LinkedConversationCreate::new(
+                    AgentChatRequestId("linked-prompted".into()),
+                    ReceiptId("linked-receipt-prompted".into()),
+                    top,
+                    "the worker".into(),
+                )
+            },
+        ))
         .unwrap()
         .into_iter()
         .next()

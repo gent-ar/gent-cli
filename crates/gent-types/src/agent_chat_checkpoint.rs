@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentChatConversationId, AgentChatRequestId, AgentChatRunId, HostEpoch, Receipt, ReceiptId,
+    AgentChatConversationId, AgentChatRequestId, AgentChatRunId, HostEpoch, ReceiptId,
     WorkspaceFileChange,
 };
 
@@ -10,6 +10,7 @@ use crate::{
 pub enum AgentChatCheckpointBoundary {
     TurnStart,
     TurnEnd,
+    BeforeRestore,
 }
 
 impl AgentChatCheckpointBoundary {
@@ -18,6 +19,7 @@ impl AgentChatCheckpointBoundary {
         match self {
             Self::TurnStart => "turnStart",
             Self::TurnEnd => "turnEnd",
+            Self::BeforeRestore => "beforeRestore",
         }
     }
 }
@@ -44,8 +46,9 @@ pub struct AgentChatTurnCheckpointCapture {
     pub host_epoch: HostEpoch,
     pub conversation_id: AgentChatConversationId,
     pub run_id: AgentChatRunId,
-    pub turn_id: String,
+    pub turn_id: Option<String>,
     pub boundary: AgentChatCheckpointBoundary,
+    pub restoring_checkpoint_id: Option<String>,
     pub commit: Option<String>,
     pub changed_files: Vec<WorkspaceFileChange>,
     pub changed_files_truncated: bool,
@@ -70,14 +73,46 @@ pub struct AgentChatCheckpointRestore {
     pub restore_files_confirmation: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentChatCheckpointFiles {
+    pub file_restore: AgentChatCheckpointFileRestore,
+    pub restored_files: Vec<String>,
+    pub unrestored_files: Vec<String>,
+    pub recovery_checkpoint_id: Option<String>,
+}
+
+impl AgentChatCheckpointFiles {
+    #[must_use]
+    pub const fn untouched(file_restore: AgentChatCheckpointFileRestore) -> Self {
+        Self {
+            file_restore,
+            restored_files: Vec::new(),
+            unrestored_files: Vec::new(),
+            recovery_checkpoint_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn requested(&self) -> bool {
+        self.file_restore != AgentChatCheckpointFileRestore::NotRequested
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentChatCheckpointRestored {
-    pub receipt: Receipt,
     pub conversation_id: AgentChatConversationId,
     pub checkpoint_id: String,
-    pub run_id: AgentChatRunId,
+    pub run_id: Option<AgentChatRunId>,
     pub visible_through_ordinal: u64,
-    pub commit: Option<String>,
+    pub files: AgentChatCheckpointFiles,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AgentChatCheckpointPreparation {
+    Replayed(Box<AgentChatCheckpointRestored>),
+    Ready { commit: Option<String> },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

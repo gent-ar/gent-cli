@@ -205,7 +205,7 @@ fn local_settings(
             "max_tokens": profile::local_max_tokens(effort),
             "permission_mode": claurst_permission_mode(permission_mode),
             "theme": "default",
-            "output_style": null,
+            "output_style": guidance::style_for(&mcp_servers),
             "auto_compact": true,
             "compact_threshold": 0.0,
             "verbose": false,
@@ -267,6 +267,8 @@ fn claurst_permission_mode(mode: PermissionMode) -> &'static str {
     }
 }
 
+#[path = "claurst_guidance.rs"]
+pub(crate) mod guidance;
 #[path = "claurst_local_profile.rs"]
 mod profile;
 

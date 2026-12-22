@@ -38,3 +38,15 @@ pub enum ModelDownloadPhase {
     Ready,
     Failed,
 }
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationCheckpointRestored {
+    #[serde(flatten)]
+    pub scope: super::ConversationActivityScope,
+    pub checkpoint_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_checkpoint_id: Option<String>,
+    pub visible_through_ordinal: u64,
+    pub hidden_turn_ids: Vec<String>,
+}

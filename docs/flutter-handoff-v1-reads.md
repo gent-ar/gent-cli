@@ -56,7 +56,11 @@ instead of folding from cursor zero:
    subagent or command work the run's live status still counts as running (the same work that
    sets `subagentWork`, `commandWork` and `backgroundWorkRunning`), even when that turn settled,
    and of each turn that also has facts at or after `S`; the latest `goalUpdated`, `planUpdated` and `summary`; the latest
-   32 `sideQuestionSettled`; and the conversation's linkage facts. Queued prompts, steer requests and rejections, held admissions
+   32 `sideQuestionSettled`; the current task list; and the conversation's linkage facts. The task list is the
+   latest `TodoWrite` or `update_plan` `toolActivity` plus, after it, each top-level `TaskCreate` with its
+   final `toolOutput` (it holds the `Task #N` id) and each task's `TaskUpdate` facts that set its subject or
+   latest status, at most 512 facts, dropping whole tasks oldest first. These facts name turns before `S`:
+   use them for the task list only, never as transcript rows. Queued prompts, steer requests and rejections, held admissions
    and queued questions are facts of those turns, so they arrive here.
 3. Fold `carried`, then `followConversation{afterCursor:{value:S-1}}` to head. Permission policy
    and grants stay on their own read.

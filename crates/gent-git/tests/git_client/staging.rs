@@ -124,12 +124,11 @@ fn discard_restores_tracked_files_and_deletes_untracked_ones_inside_the_reposito
     }));
     assert_eq!(status.files.len(), 0);
     assert!(!fixture.path("new file.txt").exists());
-    for outside in [
-        "../escape.txt",
-        "/etc/passwd",
-        "C:\\Windows\\win.ini",
-        "a/../../b",
-    ] {
+    let mut outside_paths = vec!["../escape.txt", "/etc/passwd", "a/../../b"];
+    if cfg!(windows) {
+        outside_paths.push("C:\\Windows\\win.ini");
+    }
+    for outside in outside_paths {
         let failure = gent_git::execute(
             &fixture.root,
             &Operation::Discard {

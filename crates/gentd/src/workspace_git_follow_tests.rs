@@ -124,3 +124,48 @@ async fn a_failed_status_read_is_reported_as_an_error_and_the_last_status_is_kep
     let changed = next(&mut client).await.unwrap();
     assert_eq!(changed.files.len(), initial.files.len() + 1);
 }
+
+async fn refs_version(client: &mut DuplexStream) -> (Option<WorkspaceGitStatus>, Option<String>) {
+    let frame = tokio::time::timeout(Duration::from_secs(20), read_json_frame(client))
+        .await
+        .unwrap()
+        .unwrap();
+    let WorkspaceGitFrame::GitStatusChanged {
+        status,
+        refs_version,
+        ..
+    } = frame
+    else {
+        panic!("unexpected {frame:?}")
+    };
+    (status, refs_version)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ref_change_without_a_status_change_is_pushed_with_a_new_refs_version() {
+    let directory = repository();
+    let (mut client, server) = tokio::io::duplex(1 << 20);
+    let path = directory.path().display().to_string();
+    let _follow = tokio::spawn(super::serve(server, "follow".into(), path));
+    let (status, before) = refs_version(&mut client).await;
+    let graph = |directory: &std::path::Path| match gent_git::execute(
+        directory,
+        &gent_types::WorkspaceGitOperation::Graph {
+            limit: 10,
+            cursor: None,
+            refs: gent_types::WorkspaceGitGraphRefs::default(),
+            search: None,
+        },
+    )
+    .unwrap()
+    {
+        gent_types::WorkspaceGitResult::Graph { refs_version, .. } => refs_version,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert_eq!(before.as_deref(), Some(graph(directory.path()).as_str()));
+    git(directory.path(), &["tag", "v1"]);
+    let (unchanged, after) = refs_version(&mut client).await;
+    assert_eq!(unchanged, status);
+    assert_ne!(after, before);
+    assert_eq!(after.as_deref(), Some(graph(directory.path()).as_str()));
+}

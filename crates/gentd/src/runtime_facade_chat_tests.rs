@@ -58,7 +58,7 @@ fn durable_chat_authority_advertises_and_serves_only_normalized_read_models() {
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("request-1".into()),
             receipt_id: ReceiptId("receipt-1".into()),
-            workspace_path: ".".into(),
+            workspace_path: directory.path().display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Codex,
                 model: "gpt-5.6".into(),
@@ -113,7 +113,7 @@ fn selection_switch_mid_turn_is_accepted_and_applies_from_the_next_turn() {
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("create-mid-turn".into()),
             receipt_id: ReceiptId("receipt-create-mid-turn".into()),
-            workspace_path: ".".into(),
+            workspace_path: directory.path().display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claude,
                 model: "haiku".into(),
@@ -244,7 +244,7 @@ fn historical_import_is_durable_idempotent_and_precedes_live_prompts() {
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId("create-history".into()),
             receipt_id: ReceiptId("receipt-history".into()),
-            workspace_path: ".".into(),
+            workspace_path: directory.path().display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claude,
                 model: "sonnet".into(),
@@ -340,6 +340,7 @@ fn chat_runtime(directory: &std::path::Path) -> crate::runtime_facade::RuntimeFa
 fn create_conversation(
     runtime: &crate::runtime_facade::RuntimeFacade,
     key: &str,
+    workspace: &std::path::Path,
 ) -> (
     gent_types::AgentChatConversationId,
     gent_types::AgentChatRunId,
@@ -348,7 +349,7 @@ fn create_conversation(
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("receipt-create-{key}")),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claude,
                 model: "sonnet".into(),
@@ -385,7 +386,7 @@ fn prompt_message(
 fn queued_prompt_cancellation_is_durable_idempotent_and_typed_when_not_queued() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "cancel");
+    let (conversation_id, _) = create_conversation(&runtime, "cancel", directory.path());
     let sent = prompt_message(
         &runtime,
         AgentChatIntentFrame::SendPrompt {
@@ -479,7 +480,7 @@ fn queued_prompt_cancellation_is_durable_idempotent_and_typed_when_not_queued() 
 fn steering_without_a_provider_lifecycle_leaves_the_queue_untouched() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "steer");
+    let (conversation_id, _) = create_conversation(&runtime, "steer", directory.path());
     let queued = prompt_message(
         &runtime,
         AgentChatIntentFrame::QueuePrompt {
@@ -515,7 +516,7 @@ fn steering_without_a_provider_lifecycle_leaves_the_queue_untouched() {
 fn switching_from_a_superseded_parent_is_a_typed_rejection() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, root) = create_conversation(&runtime, "switch");
+    let (conversation_id, root) = create_conversation(&runtime, "switch", directory.path());
     let switch = |request: &str, parent: &gent_types::AgentChatRunId| {
         runtime.agent_chat_intent(AgentChatIntentFrame::SwitchSelection {
             request_id: AgentChatRequestId(request.into()),
@@ -622,7 +623,7 @@ async fn archive_over_ipc(
 async fn archiving_over_ipc_is_receipted_negotiated_and_refuses_new_prompts() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "archive");
+    let (conversation_id, _) = create_conversation(&runtime, "archive", directory.path());
     let intents = gent_protocol::AGENT_CHAT_INTENTS_CAPABILITY;
     let archive = gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY;
     assert!(
@@ -660,7 +661,7 @@ async fn archiving_over_ipc_is_receipted_negotiated_and_refuses_new_prompts() {
 fn a_prompt_past_the_inline_limit_is_refused_with_its_typed_code_and_one_at_the_limit_is_saved() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "long");
+    let (conversation_id, _) = create_conversation(&runtime, "long", directory.path());
     let send = |id: &str, text: String| AgentChatIntentFrame::SendPrompt {
         request_id: AgentChatRequestId(id.into()),
         receipt_id: ReceiptId(format!("receipt-{id}")),
@@ -695,7 +696,7 @@ fn a_prompt_past_the_inline_limit_is_refused_with_its_typed_code_and_one_at_the_
 fn an_idle_selection_switch_is_followed_as_one_summary_delta() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, run_id) = create_conversation(&runtime, "summary");
+    let (conversation_id, run_id) = create_conversation(&runtime, "summary", directory.path());
     let start = gent_protocol::ProjectionCursor {
         value: runtime
             .agent_chat_projection_follow(
@@ -816,7 +817,7 @@ fn projection_end(
 async fn a_rename_during_a_turn_is_receipted_negotiated_and_followed_as_the_summary_title() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "rename");
+    let (conversation_id, _) = create_conversation(&runtime, "rename", directory.path());
     runtime
         .agent_chat_intent(AgentChatIntentFrame::SendPrompt {
             request_id: AgentChatRequestId("turn".into()),
@@ -893,7 +894,7 @@ async fn a_rename_during_a_turn_is_receipted_negotiated_and_followed_as_the_summ
 async fn a_rename_of_an_unknown_conversation_or_with_an_invalid_title_is_typed() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = chat_runtime(directory.path());
-    let (conversation_id, _) = create_conversation(&runtime, "rename-errors");
+    let (conversation_id, _) = create_conversation(&runtime, "rename-errors", directory.path());
     let both = [
         gent_protocol::AGENT_CHAT_INTENTS_CAPABILITY,
         gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,

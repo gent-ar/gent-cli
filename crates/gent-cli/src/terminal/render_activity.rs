@@ -173,6 +173,13 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
             format!("Workspace · {} files changed", files.len()),
             Color::DarkGray,
         ),
+        ConversationActivityFact::CheckpointRestored(restored) => (
+            format!(
+                "Checkpoint restored · {} turns hidden",
+                restored.hidden_turn_ids.len()
+            ),
+            Color::Cyan,
+        ),
         ConversationActivityFact::Terminal {
             cause: Some(gent_types::TurnTerminalCause::Steered),
             ..

@@ -24,4 +24,9 @@ pub trait ConversationContentReader: Send + Sync {
         before_ordinal: Option<u64>,
         limit: u16,
     ) -> Result<ConversationContentPage, LedgerError>;
+
+    fn conversation_task_facts(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<gent_types::ConversationActivityFact>, LedgerError>;
 }

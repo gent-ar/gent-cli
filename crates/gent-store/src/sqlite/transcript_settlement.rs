@@ -55,8 +55,9 @@ pub(super) fn last_assistant_text(
     let latest = connection
         .query_row(
             &format!(
-                "SELECT e.text, e.is_partial, e.turn_id FROM agent_chat_transcript_events e JOIN turns t ON t.turn_id = e.turn_id WHERE e.conversation_id = ?1 AND e.kind = 'assistantMessage' AND (e.is_partial = 0 OR NOT {}) ORDER BY e.cursor DESC LIMIT 1",
-                super::liveness::turn_open("t")
+                "SELECT e.text, e.is_partial, e.turn_id FROM agent_chat_transcript_events e JOIN turns t ON t.turn_id = e.turn_id WHERE e.conversation_id = ?1 AND e.kind = 'assistantMessage' AND (e.is_partial = 0 OR NOT {}) AND {} ORDER BY e.cursor DESC LIMIT 1",
+                super::liveness::turn_open("t"),
+                super::hidden_turns::visible_turn!("e.turn_id")
             ),
             [conversation_id],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, String>(2)?)),

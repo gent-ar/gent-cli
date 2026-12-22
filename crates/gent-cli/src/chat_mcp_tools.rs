@@ -5,6 +5,7 @@ use gent_types::{
     AgentChatProvider, AgentChatRejection, MAX_CONVERSATION_RUN_TASKS,
     MAX_CONVERSATION_WAIT_SECONDS,
 };
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
@@ -12,6 +13,13 @@ use crate::{
     cli_error::CliError,
     model_catalog_cli,
 };
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Delegation {
+    Wait,
+    Async,
+}
 
 #[cfg(test)]
 pub(crate) fn tools() -> Vec<Value> {
@@ -34,16 +42,24 @@ pub(crate) async fn call(
                 workspace_path: optional_text(args, "workspacePath"),
                 provider: provider(args)?,
                 model: optional_text(args, "model"),
+                isolation: choice(args, "isolation", &["shared", "worktree"])?.unwrap_or_default(),
             };
-            chat_links_cli::create(data_dir, no_autostart, &caller, chat).await
+            let wake: Option<Delegation> = choice(args, "mode", &["async"])?;
+            chat_links_cli::create(data_dir, no_autostart, &caller, chat, wake.is_some()).await
         }
         "gent_chat_run" => {
             let tasks = run_tasks(args)?;
-            let timeout = args
-                .get("timeoutSeconds")
-                .and_then(Value::as_u64)
-                .and_then(|value| u32::try_from(value).ok())
-                .unwrap_or(MAX_CONVERSATION_WAIT_SECONDS);
+            let mode: Option<Delegation> = choice(args, "mode", &["wait", "async"])?;
+            if mode == Some(Delegation::Async) {
+                return run_report(
+                    join_all(tasks.into_iter().map(|chat| {
+                        chat_links_cli::create(data_dir.clone(), no_autostart, &caller, chat, true)
+                    }))
+                    .await,
+                );
+            }
+            let timeout =
+                whole_number(args, "timeoutSeconds").unwrap_or(MAX_CONVERSATION_WAIT_SECONDS);
             run_report(
                 join_all(tasks.into_iter().map(|chat| {
                     chat_links_cli::run(data_dir.clone(), no_autostart, &caller, chat, timeout)
@@ -67,10 +83,7 @@ pub(crate) async fn call(
                 no_autostart,
                 &caller,
                 conversation_ids(args)?,
-                args.get("timeoutSeconds")
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u32::try_from(value).ok())
-                    .unwrap_or(300),
+                whole_number(args, "timeoutSeconds").unwrap_or(300),
             )
             .await
         }
@@ -79,6 +92,17 @@ pub(crate) async fn call(
             let catalog = model_catalog_cli::read_if_exposed(data_dir, no_autostart).await?;
             thread["providers"] = providers(catalog.as_ref());
             Ok(thread)
+        }
+        "gent_chat_history" => {
+            chat_links_cli::history(
+                data_dir,
+                no_autostart,
+                &caller,
+                optional_text(args, "targetConversationId"),
+                args.get("beforeOrdinal").and_then(Value::as_u64),
+                whole_number(args, "maxBytes"),
+            )
+            .await
         }
         _ => Err("unknown Gent chat tool".into()),
     }
@@ -99,6 +123,7 @@ fn run_tasks(args: &Value) -> Result<Vec<NewChat>, Box<dyn std::error::Error>> {
                 workspace_path: None,
                 provider: provider(task)?,
                 model: optional_text(task, "model"),
+                isolation: choice(task, "isolation", &["shared", "worktree"])?.unwrap_or_default(),
             })
         })
         .collect()
@@ -217,6 +242,28 @@ fn conversation_ids(args: &Value) -> Result<Vec<String>, Box<dyn std::error::Err
                 .ok_or_else(|| "conversationIds must contain only strings".into())
         })
         .collect()
+}
+
+fn whole_number(args: &Value, key: &str) -> Option<u32> {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+}
+
+fn choice<T: DeserializeOwned>(
+    args: &Value,
+    key: &str,
+    offered: &[&str],
+) -> Result<Option<T>, Box<dyn std::error::Error>> {
+    let Some(value) = args.get(key).filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    value
+        .as_str()
+        .filter(|name| offered.contains(name))
+        .and_then(|_| serde_json::from_value(value.clone()).ok())
+        .map(Some)
+        .ok_or_else(|| format!("{key} must be one of: {}", offered.join(", ")).into())
 }
 
 fn text(args: &Value, key: &str) -> Result<String, Box<dyn std::error::Error>> {

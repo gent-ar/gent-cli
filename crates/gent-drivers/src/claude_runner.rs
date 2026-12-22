@@ -6,7 +6,7 @@ use crate::interrupt::ProcessTreeSignal;
 use crate::launch_spec::LaunchIntent;
 use crate::lock::LockError;
 use crate::output_pump::{OutputPumpError, ProviderOutputPump};
-use crate::public_protocol::PublicWireFact;
+use crate::public_protocol::{PublicWireFact, claude_protocol::ContextWindow};
 use crate::supervisor::{ProcessLauncher, ProviderProcess, SupervisorError};
 use gent_types::{
     FrozenConversationContext, GoalProjection, RunVersionLock, SandboxWorkspaceAccess, ToolActivity,
@@ -109,6 +109,7 @@ struct OwnedRun<P> {
     authentication_failed: bool,
     rate_limited: bool,
     rate_limit_resets_at: Option<u64>,
+    context_window: ContextWindow,
 }
 
 impl<L, P> ClaudeStreamRunner<L, P>

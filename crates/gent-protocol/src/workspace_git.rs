@@ -39,6 +39,7 @@ pub enum WorkspaceGitFrame {
         request_id: String,
         directory: String,
         status: Option<WorkspaceGitStatus>,
+        refs_version: Option<String>,
     },
     GitStatusFailed {
         request_id: String,

@@ -1,7 +1,8 @@
 use gent_ports::LedgerError;
 use gent_types::{
     ConversationActivityFact, ConversationActivityScope, DurableTurnPhase, HostEpoch,
-    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, bounded_excerpt,
+    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, PermissionDecisionRequest, PermissionRequest,
+    bounded_excerpt,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -11,7 +12,7 @@ use super::tool_settlement::Placement;
 use super::transcript_settlement::last_assistant_text;
 
 const PARENT: &str = "SELECT l.parent_conversation_id, l.created_run_id, l.created_turn_id FROM agent_chat_conversation_links l JOIN runs r ON r.run_id = l.created_run_id AND r.conversation_id = l.parent_conversation_id WHERE l.child_conversation_id = ?1";
-pub(super) const REPORTED: &str = "SELECT cursor, json_extract(payload, '$.activity.phase'), json_extract(payload, '$.activity.excerpt') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'linkedConversationState' AND json_extract(payload, '$.activity.childConversationId') = ?2 ORDER BY cursor DESC LIMIT 1";
+pub(super) const REPORTED: &str = "SELECT cursor, json_extract(payload, '$.activity.phase'), json_extract(payload, '$.activity.excerpt'), json_extract(payload, '$.activity.request.binding.decisionId') FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'linkedConversationState' AND json_extract(payload, '$.activity.childConversationId') = ?2 ORDER BY cursor DESC LIMIT 1";
 const RECENCY: &str =
     "SELECT updated_at_unix_ms FROM agent_chat_conversations WHERE conversation_id = ?1";
 const RESTORE_RECENCY: &str =
@@ -47,6 +48,17 @@ pub(super) fn report(
     else {
         return Ok(());
     };
+    let request = pending_request(connection, child_conversation_id)?;
+    let phase = request.as_deref().map_or(phase, |pending| {
+        if PermissionRequest::asks_user(&pending.request.tool_name) {
+            DurableTurnPhase::WaitingQuestion
+        } else {
+            DurableTurnPhase::WaitingPermission
+        }
+    });
+    let decision_id = request
+        .as_deref()
+        .map(|pending| pending.binding.decision_id.0.clone());
     let excerpt = last_assistant_text(connection, child_conversation_id)?
         .map(|text| bounded_excerpt(text.trim(), MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES))
         .filter(|text| !text.is_empty());
@@ -56,14 +68,17 @@ pub(super) fn report(
                 row.get::<_, u64>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })
         .optional()
         .map_err(storage_error)?;
     if reported
         .as_ref()
-        .is_some_and(|(_, last_phase, last_excerpt)| {
-            *last_phase == phase_name(phase) && *last_excerpt == excerpt
+        .is_some_and(|(_, last_phase, last_excerpt, last_decision)| {
+            *last_phase == phase_name(phase)
+                && *last_excerpt == excerpt
+                && *last_decision == decision_id
         })
     {
         return Ok(());
@@ -84,10 +99,11 @@ pub(super) fn report(
             child_conversation_id: child_conversation_id.to_owned(),
             phase,
             excerpt,
+            request,
         },
         &format!(
             "state:{child_conversation_id}:{}",
-            reported.map_or(0, |(cursor, _, _)| cursor)
+            reported.map_or(0, |(cursor, ..)| cursor)
         ),
         Placement::OutsideTurnWindow,
     )?;
@@ -95,6 +111,25 @@ pub(super) fn report(
         .execute(RESTORE_RECENCY, params![parent, recency])
         .map(|_| ())
         .map_err(storage_error)
+}
+
+fn pending_request(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<Box<PermissionDecisionRequest>>, LedgerError> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id = ?1 AND {} ORDER BY p.rowid DESC LIMIT 1",
+                super::liveness::permission_live("p")
+            ),
+            [conversation_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)?
+        .map(|json| serde_json::from_str(&json).map_err(storage_error))
+        .transpose()
 }
 
 const fn phase_name(phase: DurableTurnPhase) -> &'static str {

@@ -1,12 +1,10 @@
-use std::path::Path;
-
 use gent_ports::AgentChatCheckpointLedger;
 use gent_protocol::AgentChatCheckpointFrame;
 use gent_runtime::RuntimeError;
 use gent_store::SqliteLedger;
 use gent_types::{
-    AgentChatCheckpointFileRestore, AgentChatCheckpointRestore, AgentChatConversationId,
-    AgentChatRequestId, AgentChatRunId, HostEpoch, ReceiptId,
+    AgentChatCheckpointRestore, AgentChatConversationId, AgentChatRequestId, AgentChatRunId,
+    HostEpoch, ReceiptId,
 };
 use sha2::{Digest, Sha256};
 
@@ -14,6 +12,8 @@ use crate::agent_chat_intent_error::AgentChatIntentError;
 
 #[path = "agent_chat_checkpoints.rs"]
 pub(crate) mod capture;
+#[path = "agent_chat_checkpoint_restore.rs"]
+mod restore;
 
 #[derive(Clone, Debug)]
 pub(crate) struct AgentChatCheckpoints {
@@ -59,7 +59,8 @@ impl AgentChatCheckpoints {
                 restore_files_confirmation,
             }),
             AgentChatCheckpointFrame::Checkpoints { .. }
-            | AgentChatCheckpointFrame::Restored { .. } => {
+            | AgentChatCheckpointFrame::Restored { .. }
+            | AgentChatCheckpointFrame::RestoreIncomplete { .. } => {
                 Err("checkpoint response frames are server-only".into())
             }
         }
@@ -72,49 +73,36 @@ impl AgentChatCheckpoints {
         if !self.approved {
             return Err("agent-chat authority is disabled".into());
         }
-        let restored = self
-            .ledger
-            .restore_file_checkpoint(
-                restore,
-                &stable_identity("receipt", &restore.request_id.0),
-                &AgentChatRunId(stable_identity("run", &restore.request_id.0)),
-            )
-            .map_err(RuntimeError::Ledger)?;
-        let (file_restore, restored_files) = if restore.restore_files {
-            self.restore_files(&restore.conversation_id.0, restored.commit.as_deref())?
-        } else {
-            (AgentChatCheckpointFileRestore::NotRequested, Vec::new())
-        };
-        Ok(AgentChatCheckpointFrame::Restored {
-            request_id: restore.request_id.0.clone(),
-            conversation_id: restored.conversation_id.0,
-            checkpoint_id: restored.checkpoint_id,
-            run_id: restored.run_id.0,
-            visible_through_ordinal: restored.visible_through_ordinal,
-            file_restore,
-            restored_files,
+        let restored = restore::restore(
+            &self.ledger,
+            restore,
+            &stable_identity("receipt", &restore.request_id.0),
+            &AgentChatRunId(stable_identity("run", &restore.request_id.0)),
+        )?;
+        let request_id = restore.request_id.0.clone();
+        let conversation_id = restored.conversation_id.0;
+        let checkpoint_id = restored.checkpoint_id;
+        let files = restored.files;
+        Ok(match restored.run_id {
+            Some(run_id) => AgentChatCheckpointFrame::Restored {
+                request_id,
+                conversation_id,
+                checkpoint_id,
+                run_id: run_id.0,
+                visible_through_ordinal: restored.visible_through_ordinal,
+                file_restore: files.file_restore,
+                restored_files: files.restored_files,
+                recovery_checkpoint_id: files.recovery_checkpoint_id,
+            },
+            None => AgentChatCheckpointFrame::RestoreIncomplete {
+                request_id,
+                conversation_id,
+                checkpoint_id,
+                restored_files: files.restored_files,
+                unrestored_files: files.unrestored_files,
+                recovery_checkpoint_id: files.recovery_checkpoint_id,
+            },
         })
-    }
-
-    fn restore_files(
-        &self,
-        conversation_id: &str,
-        commit: Option<&str>,
-    ) -> Result<(AgentChatCheckpointFileRestore, Vec<String>), AgentChatIntentError> {
-        let workspace = self
-            .ledger
-            .conversation_workspace_path(conversation_id)
-            .map_err(RuntimeError::Ledger)?;
-        let (Some(commit), Some(workspace)) = (commit, workspace) else {
-            return Ok((AgentChatCheckpointFileRestore::Unavailable, Vec::new()));
-        };
-        match gent_git::checkpoints::restore(Path::new(&workspace), commit) {
-            Ok(Some(paths)) => Ok((AgentChatCheckpointFileRestore::Restored, paths)),
-            Ok(None) => Ok((AgentChatCheckpointFileRestore::Unavailable, Vec::new())),
-            Err(failure) => {
-                Err(format!("checkpoint files were not restored: {}", failure.message).into())
-            }
-        }
     }
 }
 

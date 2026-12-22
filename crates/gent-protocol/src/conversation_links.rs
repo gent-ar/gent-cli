@@ -4,13 +4,17 @@ use gent_types::{
 
 use crate::AgentChatIntentFrame;
 
+#[path = "conversation_link_frames.rs"]
+mod frames;
+pub use frames::{ConversationHistoryRead, ConversationHistoryReply, LinkedConversationCreate};
+
 pub const CONVERSATION_LINKS_CAPABILITY: &str = "conversation-links-v1";
 
 #[must_use]
 pub fn is_conversation_link_frame(frame: &AgentChatIntentFrame) -> bool {
     matches!(
         frame,
-        AgentChatIntentFrame::CreateLinkedConversation { .. }
+        AgentChatIntentFrame::CreateLinkedConversation(_)
             | AgentChatIntentFrame::SendToConversation { .. }
             | AgentChatIntentFrame::WaitForConversations { .. }
             | AgentChatIntentFrame::ListLinkedConversations { .. }
@@ -18,6 +22,8 @@ pub fn is_conversation_link_frame(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::ConversationMessageDelivered { .. }
             | AgentChatIntentFrame::ConversationWaitSettled { .. }
             | AgentChatIntentFrame::ConversationLinks { .. }
+            | AgentChatIntentFrame::ReadConversationHistory(_)
+            | AgentChatIntentFrame::ConversationHistory(_)
     )
 }
 
@@ -25,21 +31,16 @@ pub fn validate_conversation_link_request(
     frame: &AgentChatIntentFrame,
 ) -> Result<(), ConversationLinkRequestError> {
     match frame {
-        AgentChatIntentFrame::CreateLinkedConversation {
-            parent_conversation_id,
-            label,
-            prompt,
-            wait_seconds,
-            ..
-        } => {
-            if parent_conversation_id.0.trim().is_empty() {
+        AgentChatIntentFrame::CreateLinkedConversation(create) => {
+            if create.parent_conversation_id.0.trim().is_empty() {
                 return Err(ConversationLinkRequestError::UnknownConversation);
             }
-            if !valid_conversation_label(label) {
+            if !valid_conversation_label(&create.label) {
                 return Err(ConversationLinkRequestError::InvalidLabel);
             }
-            if prompt.as_deref().is_some_and(|text| text.trim().is_empty())
-                || wait_seconds.is_some() && prompt.is_none()
+            let prompt = create.prompt.as_deref();
+            if prompt.is_some_and(|text| text.trim().is_empty())
+                || prompt.is_none() && (create.wait_seconds.is_some() || create.wake_parent)
             {
                 return Err(ConversationLinkRequestError::EmptyMessage);
             }
@@ -103,6 +104,14 @@ pub enum ConversationLinkRequestError {
     UnknownConversation,
     #[error("a chat three levels below its root cannot create more chats")]
     DepthExceeded,
+    #[error(
+        "eight chats are already working under this root chat; wait for one to finish or stop one"
+    )]
+    ConcurrencyExceeded,
+    #[error("a chat cannot act with broader permissions than the chat that directs it")]
+    PermissionExceeded,
+    #[error("a chat can read only its own history and that of the chats above it")]
+    HistoryOutOfScope,
 }
 
 impl ConversationLinkRequestError {
@@ -115,6 +124,9 @@ impl ConversationLinkRequestError {
             Self::InvalidTargetCount => "conversationWaitTargetsInvalid",
             Self::UnknownConversation => "conversationNotFound",
             Self::DepthExceeded => "conversationDepthExceeded",
+            Self::ConcurrencyExceeded => "conversationConcurrencyExceeded",
+            Self::PermissionExceeded => "conversationPermissionExceeded",
+            Self::HistoryOutOfScope => "conversationHistoryOutOfScope",
         }
     }
 }

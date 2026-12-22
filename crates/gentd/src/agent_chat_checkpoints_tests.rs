@@ -1,147 +1,14 @@
-use std::{fs, path::Path, process::Command};
+use std::fs;
 
-use gent_ports::{
-    AgentChatCheckpointLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
-    AgentChatWorkspaceLedger,
-};
+use gent_ports::AgentChatCheckpointLedger;
 use gent_protocol::AgentChatCheckpointFrame;
 use gent_store::SqliteLedger;
 use gent_types::{
-    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatConversationCreate,
-    AgentChatConversationId, AgentChatEffort, AgentChatFileCheckpoint, AgentChatMode,
-    AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatProvider,
-    AgentChatRequestId, AgentChatRunId, AgentChatSelection, DurableTurnPhase, HostEpoch, ReceiptId,
-    WorkspaceFileChange, WorkspaceRecord,
+    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, HostEpoch, WorkspaceFileChange,
 };
 
-use super::{MAX_RETAINED_CHECKPOINTS, PromptSnapshots, TurnBoundary, record, record_turn_end};
-use crate::agent_chat_checkpoint_api::AgentChatCheckpoints;
-
-fn git(directory: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args([
-            "-c",
-            "user.name=Gent",
-            "-c",
-            "user.email=gent@example.invalid",
-        ])
-        .args(args)
-        .current_dir(directory)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {args:?} failed");
-    String::from_utf8(output.stdout).unwrap()
-}
-
-fn repository() -> (tempfile::TempDir, std::path::PathBuf) {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path().canonicalize().unwrap();
-    git(&root, &["init", "--quiet"]);
-    git(&root, &["config", "core.autocrlf", "false"]);
-    fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
-    fs::write(root.join("notes.txt"), "keep me\n").unwrap();
-    git(&root, &["add", "--all"]);
-    git(&root, &["commit", "--quiet", "-m", "base"]);
-    (directory, root)
-}
-
-fn conversation(ledger: &SqliteLedger, key: &str, workspace: &Path) -> AgentChatConversationId {
-    let conversation_id = AgentChatConversationId(format!("conversation-{key}"));
-    ledger
-        .create_agent_chat_conversation_in_workspace(
-            &AgentChatConversationCreate {
-                receipt_id: ReceiptId(format!("create-{key}")),
-                idempotency_key: format!("create-{key}"),
-                host_epoch: HostEpoch(1),
-                conversation_id: conversation_id.clone(),
-                run_id: AgentChatRunId(format!("run-{key}")),
-                selection: AgentChatSelection {
-                    provider: AgentChatProvider::Claude,
-                    model: "haiku".into(),
-                    effort: AgentChatEffort::Low,
-                    mode: AgentChatMode::Agent,
-                },
-            },
-            &WorkspaceRecord {
-                workspace_id: format!("workspace-{key}"),
-                canonical_path: workspace.display().to_string(),
-            },
-        )
-        .unwrap();
-    conversation_id
-}
-
-fn admit(ledger: &SqliteLedger, conversation_id: &AgentChatConversationId) -> AgentChatPromptSaved {
-    let snapshots = PromptSnapshots::prepare(ledger, &conversation_id.0).unwrap();
-    let saved = ledger
-        .save_agent_chat_prompt(&AgentChatPromptCreate {
-            request_id: AgentChatRequestId(format!("request-{}", conversation_id.0)),
-            receipt_id: ReceiptId(format!("receipt-{}", conversation_id.0)),
-            host_epoch: HostEpoch(1),
-            conversation_id: conversation_id.clone(),
-            disposition: AgentChatPromptDisposition::Send,
-            text: "change the files".into(),
-            attachment_ids: vec![],
-            tool_source_ids: vec![],
-        })
-        .unwrap();
-    snapshots.record_turn_start(
-        ledger,
-        HostEpoch(1),
-        conversation_id,
-        &saved.run_id,
-        &saved.message.turn_id,
-    );
-    saved
-}
-
-fn finish(ledger: &SqliteLedger, saved: &AgentChatPromptSaved, workspace: &Path) {
-    crate::readiness_test_support::release(ledger, saved);
-    ledger
-        .claim_agent_chat_prompt_dispatch("daemon", HostEpoch(1), AgentChatProvider::Claude)
-        .unwrap()
-        .unwrap();
-    let id = &saved.message.message_id;
-    ledger
-        .begin_agent_chat_prompt_launch(id, "daemon", HostEpoch(1))
-        .unwrap();
-    ledger
-        .confirm_agent_chat_prompt_started(id, "daemon", HostEpoch(1))
-        .unwrap();
-    ledger
-        .settle_agent_chat_prompt_terminal(id, "daemon", HostEpoch(1), DurableTurnPhase::Completed)
-        .unwrap();
-    record_turn_end(
-        ledger,
-        &TurnBoundary {
-            host_epoch: HostEpoch(1),
-            conversation_id: &saved.message.conversation_id,
-            run_id: &saved.run_id.0,
-            turn_id: &saved.message.turn_id,
-            workspace: &workspace.display().to_string(),
-            boundary: AgentChatCheckpointBoundary::TurnEnd,
-        },
-    );
-}
-
-fn restore(
-    ledger: &SqliteLedger,
-    conversation_id: &AgentChatConversationId,
-    checkpoint: &AgentChatFileCheckpoint,
-    key: &str,
-) -> Result<AgentChatCheckpointFrame, crate::agent_chat_intent_error::AgentChatIntentError> {
-    AgentChatCheckpoints::new(ledger.clone(), true).exchange(
-        HostEpoch(1),
-        AgentChatCheckpointFrame::RestoreCheckpoint {
-            request_id: format!("restore-{key}"),
-            receipt_id: format!("restore-receipt-{key}"),
-            conversation_id: conversation_id.0.clone(),
-            checkpoint_id: checkpoint.checkpoint_id.clone(),
-            restore_files: true,
-            restore_files_confirmation: Some(checkpoint.checkpoint_id.clone()),
-        },
-    )
-}
+use super::support::{admit, conversation, finish, git, repository, restore};
+use super::{MAX_RETAINED_CHECKPOINTS, TurnBoundary, record};
 
 #[test]
 fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_files() {
@@ -297,7 +164,7 @@ fn retention_drops_the_oldest_checkpoints_and_their_references() {
                 workspace: &workspace,
                 boundary: AgentChatCheckpointBoundary::TurnEnd,
             },
-            Some(commit.clone()),
+            &Ok(Some(commit.clone())),
         )
         .unwrap();
     }

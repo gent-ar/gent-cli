@@ -1,6 +1,7 @@
 //! Host-only MCP snapshots and credential-free contained client configuration.
 //! Transport ownership, executable trust and per-call permission fencing belong
 //! to the host bridge. This module never launches a server or relaxes a grant.
+use gent_types::internal_tools::{CHAT_SERVER_NAME, CHAT_TOOL_TIMEOUT_SECONDS};
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, Visitor},
@@ -254,12 +255,13 @@ impl HostMcpConfig {
                     "Contained MCP bridge route identifiers are invalid or duplicated.".into(),
                 );
             }
-            clients.insert(
-                name.clone(),
-                serde_json::json!({"type":"http",
+            let mut client = serde_json::json!({"type":"http",
                 "url":format!("${{ANTHROPIC_BASE_URL}}{ROUTE_PREFIX}{id}"),
-                "headers":{"Authorization":"Bearer ${GENT_MCP_BRIDGE_TOKEN}"}}),
-            );
+                "headers":{"Authorization":"Bearer ${GENT_MCP_BRIDGE_TOKEN}"}});
+            if name == CHAT_SERVER_NAME {
+                client["timeout"] = (u64::from(CHAT_TOOL_TIMEOUT_SECONDS) * 1000).into();
+            }
+            clients.insert(name.clone(), client);
         }
         let document = if claurst {
             claurst::worker(clients)

@@ -51,6 +51,8 @@ where
         || provider_auth_transport::dispatch(stream, runtime, capabilities, raw).await?
         || reviewed_plan_transport::dispatch(stream, runtime, capabilities, raw).await?
         || orchestration_transport::dispatch(stream, runtime, capabilities, raw).await?
+        || crate::conversation_transport::state::dispatch(stream, runtime, capabilities, raw)
+            .await?
         || goal_transport::dispatch(stream, runtime, capabilities, raw).await?
         || prompt_template_transport::dispatch(stream, runtime, capabilities, raw).await?
         || workspace_documents_transport::dispatch(stream, runtime, capabilities, raw).await?

@@ -9,6 +9,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::SqliteLedger;
 use super::epoch::require_epoch;
+use super::hidden_turns::visible_turn;
 use super::queries::{
     find_receipt, host_ingress, insert_receipt, receipt_matches_command, storage_error,
 };
@@ -113,7 +114,7 @@ fn current(
     conversation: &str,
     id: &ReviewedPlanId,
 ) -> Result<Option<PlanArtifact>, LedgerError> {
-    connection.query_row("SELECT a.artifact_json, a.status FROM reviewed_plan_current c JOIN reviewed_plan_artifacts a ON a.plan_id = c.plan_id AND a.revision = c.revision WHERE a.plan_id = ?1 AND a.conversation_id = ?2", params![id.0, conversation], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))).optional().map_err(storage_error)?.map_or(Ok(None), |(encoded, status)| decode(&encoded, &status).map(Some))
+    connection.query_row(concat!("SELECT a.artifact_json, a.status FROM reviewed_plan_current c JOIN reviewed_plan_artifacts a ON a.plan_id = c.plan_id AND a.revision = c.revision WHERE a.plan_id = ?1 AND a.conversation_id = ?2 AND ", visible_turn!("a.source_turn_id")), params![id.0, conversation], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))).optional().map_err(storage_error)?.map_or(Ok(None), |(encoded, status)| decode(&encoded, &status).map(Some))
 }
 
 fn approve(
@@ -184,7 +185,7 @@ fn reject(
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
-    let changed = tx.execute("UPDATE reviewed_plan_artifacts SET status = 'rejected' WHERE plan_id = ?1 AND revision = ?2 AND content_digest_sha256 = ?3 AND status = 'readyForReview'", params![id.0, revision.0, digest]).map_err(storage_error)?;
+    let changed = tx.execute(concat!("UPDATE reviewed_plan_artifacts SET status = 'rejected' WHERE plan_id = ?1 AND revision = ?2 AND content_digest_sha256 = ?3 AND status = 'readyForReview' AND ", visible_turn!("source_turn_id")), params![id.0, revision.0, digest]).map_err(storage_error)?;
     (changed == 1).then_some(()).ok_or(not_reviewable())?;
     pursuit::publish(&tx, &pursuit::stored(&tx, &id.0, revision.0)?)?;
     tx.commit().map_err(storage_error)
@@ -227,7 +228,7 @@ fn exact_plan(
     tx: &Transaction<'_>,
     request: &StartImplementationRequest,
 ) -> Result<(), LedgerError> {
-    let plan = tx.query_row("SELECT conversation_id, source_run_id, content_digest_sha256, status FROM reviewed_plan_artifacts WHERE plan_id = ?1 AND revision = ?2", params![request.plan_id.0, request.plan_revision.0], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))).optional().map_err(storage_error)?;
+    let plan = tx.query_row(concat!("SELECT conversation_id, source_run_id, content_digest_sha256, status FROM reviewed_plan_artifacts WHERE plan_id = ?1 AND revision = ?2 AND ", visible_turn!("source_turn_id")), params![request.plan_id.0, request.plan_revision.0], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))).optional().map_err(storage_error)?;
     matches!(plan, Some((conversation, parent, digest, status)) if conversation == request.conversation_id.0 && parent == request.parent_run_id.0 && digest == request.plan_content_digest_sha256 && status == "readyForReview").then_some(()).ok_or(not_reviewable())
 }
 

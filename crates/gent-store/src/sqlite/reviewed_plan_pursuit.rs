@@ -6,6 +6,7 @@ use gent_types::{
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::super::agent_chat_queue_activity::append_activity;
+use super::super::hidden_turns::visible_turn;
 use super::super::queries::{host_ingress, storage_error};
 use super::super::reviewed_plan_values::decode;
 
@@ -15,7 +16,7 @@ pub(super) fn current(
 ) -> Result<Option<PlanArtifact>, LedgerError> {
     connection
         .query_row(
-            "SELECT a.artifact_json, a.status FROM reviewed_plan_current c JOIN reviewed_plan_artifacts a ON a.plan_id = c.plan_id AND a.revision = c.revision WHERE a.conversation_id = ?1 ORDER BY a.rowid DESC LIMIT 1",
+            concat!("SELECT a.artifact_json, a.status FROM reviewed_plan_current c JOIN reviewed_plan_artifacts a ON a.plan_id = c.plan_id AND a.revision = c.revision WHERE a.conversation_id = ?1 AND ", visible_turn!("a.source_turn_id"), " ORDER BY a.rowid DESC LIMIT 1"),
             [conversation_id],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
@@ -28,7 +29,7 @@ pub(super) fn current(
 pub(super) fn turns_awaiting_review(connection: &Connection) -> Result<Vec<PlanTurn>, LedgerError> {
     let mut statement = connection
         .prepare(
-            "SELECT t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) FROM turns t JOIN agent_chat_run_selections s ON s.run_id = t.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND NOT EXISTS (SELECT 1 FROM reviewed_plan_artifacts a WHERE a.source_turn_id = t.turn_id) ORDER BY t.rowid ASC LIMIT ?1",
+            concat!("SELECT t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) FROM turns t JOIN agent_chat_run_selections s ON s.run_id = t.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ", visible_turn!("t.turn_id"), " AND NOT EXISTS (SELECT 1 FROM reviewed_plan_artifacts a WHERE a.source_turn_id = t.turn_id) ORDER BY t.rowid ASC LIMIT ?1"),
         )
         .map_err(storage_error)?;
     let rows = statement

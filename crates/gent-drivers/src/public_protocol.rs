@@ -22,6 +22,7 @@ pub enum PublicWireFact {
     Event(NormalizedProviderEvent),
     Lifecycle(NormalizedLifecycleSignal),
     Compaction(PublicCompactionObservation),
+    RateLimit(gent_types::ProviderRateLimit),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,8 +75,10 @@ fn claude(frame: &Value) -> Vec<PublicWireFact> {
         (Some("assistant"), _) => claude_assistant(frame),
         (Some("user"), _) => claude_protocol::user(frame),
         (Some("control_response"), _) => claude_protocol::control_response(frame),
-        (Some("control_cancel_request" | "tool_progress" | "rate_limit_event"), _)
-        | (Some("command_lifecycle"), _) => Vec::new(),
+        (Some("control_cancel_request" | "tool_progress"), _) | (Some("command_lifecycle"), _) => {
+            Vec::new()
+        }
+        (Some("rate_limit_event"), _) => claude_protocol::rate_limit(frame),
         (Some("error"), _) => claude_error(frame),
         (Some("result"), _) => claude_protocol::result(frame),
         _ => diagnostic("unsupportedClaudeFrame"),

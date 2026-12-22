@@ -5,6 +5,7 @@ use crate::LocalModelInstallState;
 
 pub const MODEL_CATALOG_CAPABILITY: &str = "model-catalog-v1";
 pub const LOCAL_MODEL_FILES_CAPABILITY: &str = "local-model-files-v1";
+pub const MODEL_CATALOG_DETAILS_CAPABILITY: &str = "model-catalog-details-v1";
 
 const MAX_MODELS_PER_PROVIDER: usize = 128;
 const MAX_MODEL_ID_BYTES: usize = 512;
@@ -96,7 +97,7 @@ pub enum ModelListing {
     Failed { message: String },
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CatalogModel {
     pub id: String,
@@ -106,6 +107,12 @@ pub struct CatalogModel {
     pub efforts: Vec<AgentChatEffort>,
     pub default_effort: Option<AgentChatEffort>,
     pub local: Option<LocalModelAvailability>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overflow: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_modalities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecognized_efforts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -235,6 +242,12 @@ impl ModelCatalog {
 }
 
 impl CatalogModel {
+    pub fn clear_details(&mut self) {
+        self.overflow = false;
+        self.input_modalities.clear();
+        self.unrecognized_efforts.clear();
+    }
+
     fn validate(&self) -> Result<(), ModelCatalogFrameError> {
         let valid_local = self.local.as_ref().is_none_or(|local| {
             local.size_bytes > 0
@@ -262,6 +275,10 @@ impl CatalogModel {
                 .default_effort
                 .is_some_and(|effort| !self.efforts.contains(&effort))
             || !valid_local
+            || [&self.input_modalities, &self.unrecognized_efforts]
+                .into_iter()
+                .flatten()
+                .any(|value| !valid_model_id(value))
         {
             return Err(ModelCatalogFrameError::InvalidModel);
         }

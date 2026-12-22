@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex};
 use gent_protocol::{
     WireFrame,
     model_catalog::{
-        MODEL_CATALOG_CAPABILITY, ModelCatalog, ModelCatalogFrame, ModelCatalogSelection,
+        CatalogModel, MODEL_CATALOG_CAPABILITY, MODEL_CATALOG_DETAILS_CAPABILITY, ModelCatalog,
+        ModelCatalogFrame, ModelCatalogSelection, ModelListing, ProviderAvailability,
+        ProviderModelCatalog,
     },
     read_frame, read_json_frame,
 };
@@ -33,7 +35,18 @@ impl ModelCatalogPort for RecordingPort {
                     provider: AgentChatProvider::Claurst,
                     model: "qwen3-1-7b-q4-k-m".into(),
                 },
-                providers: Vec::new(),
+                providers: vec![ProviderModelCatalog {
+                    provider: AgentChatProvider::Claude,
+                    label: "Claude".into(),
+                    availability: ProviderAvailability::Ready,
+                    listing: ModelListing::Ready,
+                    models: vec![CatalogModel {
+                        id: "claude-opus-5".into(),
+                        label: "Opus 5".into(),
+                        overflow: true,
+                        ..CatalogModel::default()
+                    }],
+                }],
             },
         })
     }
@@ -106,6 +119,37 @@ async fn a_read_is_answered_with_the_correlated_catalog() {
         port.requests.lock().unwrap().as_slice(),
         [ModelCatalogFrame::ReadModelCatalog { refresh: true, .. }]
     ));
+}
+
+#[tokio::test]
+async fn provider_details_reach_only_a_client_that_negotiated_them() {
+    for (negotiated, expected) in [
+        (capabilities(), None),
+        (
+            CapabilitySet(vec![
+                MODEL_CATALOG_CAPABILITY.into(),
+                MODEL_CATALOG_DETAILS_CAPABILITY.into(),
+            ]),
+            Some(true),
+        ),
+    ] {
+        let (mut reader, mut writer) = duplex(4096);
+        dispatch_port(
+            &mut writer,
+            Some(Arc::new(RecordingPort::default())),
+            &negotiated,
+            &read_request(),
+        )
+        .await
+        .unwrap();
+        let reply: serde_json::Value = read_json_frame(&mut reader).await.unwrap();
+        let model = &reply["body"]["catalog"]["providers"][0]["models"][0];
+        assert_eq!(model["id"], "claude-opus-5");
+        assert_eq!(
+            model.get("overflow").and_then(serde_json::Value::as_bool),
+            expected
+        );
+    }
 }
 
 #[tokio::test]

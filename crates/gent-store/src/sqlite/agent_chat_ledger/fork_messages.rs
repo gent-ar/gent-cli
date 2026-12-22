@@ -34,7 +34,11 @@ pub(super) fn source_messages(
 ) -> Result<Vec<SourceMessage>, LedgerError> {
     let mut statement = transaction
         .prepare(
-            "SELECT m.text, m.text_digest_sha256 FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id WHERE o.conversation_id = ?1 AND o.ordinal <= ?2 ORDER BY o.ordinal ASC",
+            concat!(
+                "SELECT m.text, m.text_digest_sha256 FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id WHERE o.conversation_id = ?1 AND o.ordinal <= ?2 AND ",
+                super::super::super::hidden_turns::visible_turn!("m.turn_id"),
+                " ORDER BY o.ordinal ASC"
+            ),
         )
         .map_err(storage_error)?;
     statement

@@ -1,6 +1,8 @@
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
-use crate::{repository::Repository, runner::git, status::status};
+use crate::{
+    link_guard::require_unlinked_tree, repository::Repository, runner::git, status::status,
+};
 
 pub(crate) fn fetch(repository: &Repository) -> Result<(), WorkspaceGitFailure> {
     git(["fetch", "--all", "--prune"])
@@ -15,6 +17,7 @@ pub(crate) fn fetch_upstream(repository: &Repository) -> Result<(), WorkspaceGit
 
 pub(crate) fn integrate_upstream(repository: &Repository) -> Result<(), WorkspaceGitFailure> {
     upstream(repository)?;
+    require_unlinked_tree(repository, &["HEAD", "@{upstream}"], &[])?;
     let rebase = config(repository, "pull.rebase")?
         .is_some_and(|value| !matches!(value.as_str(), "false" | "no" | "off" | "0"));
     let command = if rebase {

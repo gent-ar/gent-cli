@@ -84,6 +84,10 @@ where
                 Ok(true)
             }
             Err(error) => Err(error.into()),
+            Ok(AgentChatPromptDispatchResult::Empty) if self.dispatches.holds_launches() => {
+                tokio::time::sleep(crate::ordinary_lifecycle_cadence::ACTIVE_POLL_INTERVAL).await;
+                Ok(true)
+            }
             Ok(
                 AgentChatPromptDispatchResult::DeniedObserver
                 | AgentChatPromptDispatchResult::Empty,
@@ -183,5 +187,19 @@ where
             .unwrap_or_else(|_| Err("local Claurst startup worker stopped unexpectedly".into()));
         self.start_launched(saved, source_id.clone(), launch, launched)
             .await
+    }
+}
+
+impl<L, B, F> ClaurstPromptLifecycle<L, B, F>
+where
+    L: ClaurstLifecycleLedger,
+{
+    #[must_use]
+    pub(crate) fn with_launch_observer(
+        mut self,
+        observer: std::sync::Arc<dyn gent_runtime::PromptLaunchObserver>,
+    ) -> Self {
+        self.dispatches = self.dispatches.observed_by(observer);
+        self
     }
 }

@@ -31,14 +31,13 @@ pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, St
             let (Some(baseline), Some(snapshot)) = (&turn.baseline_tree, snapshot) else {
                 continue;
             };
-            let recorded =
-                changes_between(Path::new(&turn.workspace_path), baseline, &snapshot.tree)
-                    .map_err(|error| error.to_string())
-                    .and_then(|changes| {
-                        ledger
-                            .record_workspace_changes(&turn, changes.files, changes.truncated)
-                            .map_err(|error| error.to_string())
-                    });
+            let recorded = changes_between(Path::new(&turn.workspace_path), baseline, &snapshot)
+                .map_err(|error| error.to_string())
+                .and_then(|changes| {
+                    ledger
+                        .record_workspace_changes(&turn, changes.files, changes.truncated)
+                        .map_err(|error| error.to_string())
+                });
             if let Err(error) = recorded {
                 eprintln!(
                     "workspace changes for turn {} were not recorded: {error}",

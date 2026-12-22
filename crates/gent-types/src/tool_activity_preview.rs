@@ -68,6 +68,13 @@ fn is_operation_field(key: &str) -> bool {
     )
 }
 
+fn is_companion_field(key: &str) -> bool {
+    matches!(
+        key,
+        "subject" | "taskId" | "status" | "activeForm" | "explanation"
+    )
+}
+
 fn preview(value: &Value, depth: usize, only_known: bool, remaining: &mut usize) -> Value {
     if depth >= 6 || *remaining < 64 {
         *remaining = remaining.saturating_sub(TRUNCATED.len() + 2);
@@ -79,7 +86,9 @@ fn preview(value: &Value, depth: usize, only_known: bool, remaining: &mut usize)
             let mut result = Map::new();
             let mut fields = fields
                 .iter()
-                .filter(|(key, _)| depth != 0 || !only_known || is_operation_field(key))
+                .filter(|(key, _)| {
+                    depth != 0 || !only_known || is_operation_field(key) || is_companion_field(key)
+                })
                 .take(33)
                 .collect::<Vec<_>>();
             fields.sort_by_key(|(key, _)| match key.as_str() {

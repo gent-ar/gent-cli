@@ -70,6 +70,7 @@ pub fn with_activity_cursor(
         | ConversationActivityFact::SideQuestionSettled { scope, .. }
         | ConversationActivityFact::UserCommand { scope, .. }
         | ConversationActivityFact::UserCommandOutput { scope, .. } => scope.cursor = cursor,
+        ConversationActivityFact::CheckpointRestored(restored) => restored.scope.cursor = cursor,
     }
     fact
 }

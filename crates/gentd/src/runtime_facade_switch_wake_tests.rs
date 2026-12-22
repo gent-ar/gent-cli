@@ -43,7 +43,7 @@ async fn a_prompt_waiting_for_claurst_wakes_claude_when_a_switch_carries_it_ther
     let directory = tempfile::tempdir().unwrap();
     let (woke, wakes) = mpsc::channel();
     let runtime = facade_with_hosts(directory.path(), vec![Box::new(Claude(woke))]).await;
-    let conversation = root(&runtime, "carried", ".");
+    let conversation = root(&runtime, "carried", directory.path());
     let ledger = runtime.conversation_links().unwrap().clone();
     let waiting = ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {

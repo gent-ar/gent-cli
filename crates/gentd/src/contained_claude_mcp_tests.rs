@@ -111,6 +111,8 @@ fn preserves_all_six_servers_without_copying_host_secrets_or_programs() {
             server["headers"]["Authorization"],
             "Bearer ${GENT_MCP_BRIDGE_TOKEN}"
         );
+        let timeout = server.get("timeout").and_then(serde_json::Value::as_u64);
+        assert_eq!(timeout, (name == "gent-chat").then_some(960_000));
     }
     drop(worker.handle);
 }

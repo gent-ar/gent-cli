@@ -55,6 +55,11 @@ pub(super) async fn serve_until_stopped(
             return Ok(());
         }
     }
+    tokio::spawn(
+        runtime
+            .clone()
+            .run_linked_wakes(recovered.lifecycle_control()),
+    );
     let serve = daemon_bootstrap::serve_ordinary(runtime, args, data_dir);
     tokio::pin!(serve);
     let control = recovered.lifecycle_control();

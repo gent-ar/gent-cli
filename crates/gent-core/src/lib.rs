@@ -27,8 +27,10 @@ mod provider_auth;
 mod reviewed_plan;
 mod runtime_update;
 mod runtime_update_schedule;
+mod task_list;
 mod tool_classification;
 mod turn_lifecycle;
+mod usage_limit_resume;
 pub use agent_chat_commands::{
     command_catalog, reserved_names, resolve_command, side_question_waits_for_turn,
 };
@@ -82,8 +84,12 @@ pub use runtime_update_schedule::{
     RuntimeUpdateCheckOutcome, RuntimeUpdateSchedule, RuntimeUpdateScheduleDecision,
     RuntimeUpdateScheduleState, record_runtime_update_check, schedule_runtime_update_check,
 };
+pub use task_list::open_task_list;
 pub use tool_classification::ToolCatalog;
 pub use turn_lifecycle::permits_turn_transition;
+pub use usage_limit_resume::{
+    MAX_USAGE_LIMIT_RESUME_ATTEMPTS, usage_limit_resume_at, usage_limit_resume_prompt,
+};
 
 #[derive(Debug, thiserror::Error, Eq, PartialEq)]
 pub enum CoreError {

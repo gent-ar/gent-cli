@@ -99,3 +99,30 @@ fn a_linked_child_of_an_unsandboxed_parent_keeps_the_default_containment() {
             .is_none()
     );
 }
+
+#[test]
+fn a_linked_child_keeps_the_tools_its_parent_may_not_use() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    conversation(&ledger, "parent");
+    ledger
+        .save_conversation_config(&AgentChatConversationConfigRecord {
+            conversation_id: AgentChatConversationId("parent".into()),
+            revision: 1,
+            system_prompt: Some("only for the parent".into()),
+            append_system_prompt: false,
+            max_turns: None,
+            thinking_enabled: None,
+            disallowed_tools: vec!["Bash".into(), "Write".into()],
+            containment: Containment::Unsandboxed,
+        })
+        .unwrap();
+    conversation(&ledger, "child");
+    link(&ledger, "parent", "child");
+    let config = ledger
+        .current_conversation_config("child")
+        .unwrap()
+        .unwrap();
+    assert_eq!(config.disallowed_tools, ["Bash", "Write"]);
+    assert_eq!(config.containment, Containment::Unsandboxed);
+    assert_eq!(config.system_prompt, None);
+}

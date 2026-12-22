@@ -166,24 +166,18 @@ pub(super) fn root_session_idle(frame: &Value, root_thread: Option<&str>) -> Opt
     Some(params.pointer("/status/type").and_then(Value::as_str)? != "active")
 }
 
-pub(super) fn rate_limit_resets_at(frame: &Value) -> Option<u64> {
-    let limits = frame
-        .pointer("/params/rateLimits")
-        .filter(|_| method(frame) == Some("account/rateLimits/updated"))?;
-    let exhausted = |window: &str| {
-        limits
-            .pointer(&format!("/{window}/usedPercent"))
-            .and_then(Value::as_u64)
-            .is_some_and(|used| used >= 100)
+pub(super) fn rate_limit_resets_at(facts: &[PublicWireFact]) -> Option<u64> {
+    let limits = || {
+        facts.iter().filter_map(|fact| match fact {
+            PublicWireFact::RateLimit(limit) => Some(limit),
+            _ => None,
+        })
     };
-    let window = if exhausted("secondary") && !exhausted("primary") {
-        "secondary"
-    } else {
-        "primary"
-    };
-    limits
-        .pointer(&format!("/{window}/resetsAt"))
-        .and_then(Value::as_u64)
+    limits()
+        .filter(|limit| limit.exhausted)
+        .filter_map(|limit| limit.resets_at)
+        .max()
+        .or_else(|| limits().find_map(|limit| limit.resets_at))
 }
 
 pub(super) fn attach_resets_at(facts: &mut [PublicWireFact], known: Option<u64>) {

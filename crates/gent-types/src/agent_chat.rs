@@ -148,6 +148,8 @@ pub struct AgentChatConversationSummary {
     pub live_turn: Option<crate::LiveTurn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::AgentChatConversationWorktree>,
+    #[serde(default)]
+    pub state: crate::AgentChatConversationState,
 }
 
 impl AgentChatConversationSummary {

@@ -70,6 +70,7 @@ pub(super) fn normalize<P: ProviderProcess>(
     let mut effects = Vec::new();
     let mut facts = normalize_public_frame(PublicProvider::Claude, &frame);
     claude_tool_results::remember(&facts, &mut run.started_tools);
+    run.context_window.observe(&frame, &mut facts);
     run.authentication_failed |= claude_protocol::authentication_failed(&frame);
     run.rate_limited |= claude_protocol::rate_limited(&frame);
     if let Some(resets_at) = claude_protocol::rate_limit_resets_at(&frame) {
@@ -265,3 +266,7 @@ pub(super) fn drain<P: ProviderProcess>(run: &mut OwnedRun<P>) -> Option<Vec<Cla
 
 #[path = "claude_runner_selection.rs"]
 mod selection;
+
+#[cfg(test)]
+#[path = "claude_runner_context_tests.rs"]
+mod context_tests;

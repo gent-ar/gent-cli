@@ -7,6 +7,10 @@ use gent_types::{WorkspaceFileChange, WorkspaceGitErrorCode, WorkspaceGitFailure
 
 use crate::runner::git;
 
+#[path = "workspace_staging.rs"]
+pub(crate) mod staging;
+use staging::Place;
+
 pub const MAX_CHANGED_FILES: usize = 500;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -15,6 +19,7 @@ pub struct WorkspaceChanges {
     pub truncated: bool,
 }
 
+#[derive(Debug)]
 pub(crate) struct ScratchIndex(pub(crate) PathBuf);
 
 impl ScratchIndex {
@@ -35,20 +40,13 @@ impl Drop for ScratchIndex {
 }
 
 pub fn snapshot_tree(workspace: &Path) -> Result<String, WorkspaceGitFailure> {
-    let index = text(
-        git(["rev-parse", "--path-format=absolute", "--git-path", "index"])
-            .succeed(workspace)?
-            .stdout,
-    )?;
-    let scratch = ScratchIndex::new();
-    match std::fs::copy(&index, &scratch.0) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(malformed()),
-    }
-    git(["add", "--all"])
-        .env("GIT_INDEX_FILE", &scratch.0)
-        .succeed(workspace)?;
+    write_tree(workspace, &staging::stage(&Place::of(workspace)?)?)
+}
+
+pub(crate) fn write_tree(
+    workspace: &Path,
+    scratch: &ScratchIndex,
+) -> Result<String, WorkspaceGitFailure> {
     text(
         git(["write-tree"])
             .env("GIT_INDEX_FILE", &scratch.0)

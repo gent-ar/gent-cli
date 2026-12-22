@@ -9,7 +9,7 @@ use crate::{
     claurst_local_readiness::{
         ClaurstLocalReadiness, ClaurstLocalReadinessError, ClaurstLocalReadinessService,
     },
-    claurst_local_runtime::{ClaurstLocalRuntimeRequest, LocalProcessLaunch},
+    claurst_local_runtime::{ClaurstLocalRuntimeRequest, LocalProcessLaunch, guidance},
     claurst_local_runtime_owner::{
         LlamaServerReadiness, LocalRuntimeProcess, PrivateSettingsStore,
     },
@@ -159,6 +159,12 @@ where
         workspace: &Path,
         mode: gent_types::PermissionMode,
     ) -> Result<L::Acp, ClaurstStandaloneStartError> {
+        self.settings
+            .materialize(
+                &guidance::style_file(&plan.settings_path),
+                &guidance::style_contents(),
+            )
+            .map_err(ClaurstStandaloneStartError::Settings)?;
         self.settings
             .materialize(&plan.settings_path, &plan.settings_json)
             .map_err(ClaurstStandaloneStartError::Settings)?;

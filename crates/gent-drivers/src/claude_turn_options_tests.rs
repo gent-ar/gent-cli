@@ -272,3 +272,16 @@ fn thinking_setting_is_scoped_and_preserves_model_effort_and_permissions() {
         assert_eq!(&arguments[2..], &ordinary[2..]);
     }
 }
+
+#[test]
+fn a_long_context_model_id_reaches_claude_unchanged() {
+    for id in ["opus[1m]", "claude-fable-5-2[1m]"] {
+        let mut selection = selection(AgentChatMode::Agent);
+        selection.model = id.into();
+        let mut arguments = Vec::new();
+        ClaudeTurnOptions::from_selection(&selection)
+            .unwrap()
+            .append_arguments(&mut arguments);
+        assert!(arguments.windows(2).any(|pair| pair == ["--model", id]));
+    }
+}

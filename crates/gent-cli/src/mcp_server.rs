@@ -50,9 +50,7 @@ async fn dispatch(
 ) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     match request.get("method").and_then(Value::as_str) {
-        Some("initialize") => {
-            json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"gent","version":env!("CARGO_PKG_VERSION")}}})
-        }
+        Some("initialize") => json!({"jsonrpc":"2.0","id":id,"result":initialized(domain)}),
         Some("notifications/initialized") => Value::Null,
         Some("tools/list") => json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools(domain)}}),
         Some("tools/call") => {
@@ -68,6 +66,18 @@ async fn dispatch(
         }
         _ => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"method not found"}}),
     }
+}
+
+fn initialized(domain: Option<&str>) -> Value {
+    let mut result = json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {"tools": {"listChanged": false}},
+        "serverInfo": {"name": "gent", "version": env!("CARGO_PKG_VERSION")}
+    });
+    if domain == Some("chat") {
+        result["instructions"] = gent_types::internal_tools::CHAT_INSTRUCTION.into();
+    }
+    result
 }
 
 fn tools(domain: Option<&str>) -> Vec<Value> {
@@ -151,7 +161,17 @@ async fn goal_update(
 
 #[cfg(test)]
 mod tests {
-    use super::{tool_available, tools};
+    use super::{initialized, tool_available, tools};
+
+    #[test]
+    fn only_the_chat_server_carries_guidance_and_it_fits_claude_codes_bound() {
+        let chat = initialized(Some("chat"));
+        let guidance = chat["instructions"].as_str().unwrap();
+        assert!(guidance.contains("gent_chat_history"));
+        assert!(guidance.contains("gent_chat_run"));
+        assert!(guidance.len() <= 4096);
+        assert!(initialized(Some("goal")).get("instructions").is_none());
+    }
 
     #[test]
     fn internal_servers_expose_only_their_owned_tools() {

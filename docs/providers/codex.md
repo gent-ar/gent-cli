@@ -12,7 +12,7 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
 
 | Concern | File(s) | Key symbols |
 |---|---|---|
-| Launch argv/env | `D:launch_spec.rs::codex_app_server_arguments()` (line 41) → `["app-server", "-c", "check_for_update_on_startup=false", "-c", "features.step_model_switching=true"]` — the ONE definition, called from `D:codex_runner.rs:132` and `G:model_catalog_codex.rs:60`<br>Turn params: `D:codex_session/types.rs` — `CodexTurnOptions` (10), `CodexTurnEffort` (28), `CodexSandboxPolicy` (39), `from_selection()`/`from_selection_with_permissions()` (48/59), `CodexSessionConfig` (217)<br>Env stripping: `D:process_node_search.rs:60-64` strips inherited `CODEX_MANAGED_BY_NPM/BUN/PNPM/VITE_PLUS`, `CODEX_MANAGED_PACKAGE_ROOT` before spawn |
+| Launch argv/env | `D:launch_spec.rs::codex_app_server_arguments()` (line 41) → `["app-server", "-c", "check_for_update_on_startup=false", "-c", "features.step_model_switching=true", "-c", "tools.update_plan.enabled=true"]` — the ONE definition, called from `D:codex_runner.rs:132` and `G:model_catalog_codex.rs:60`<br>Turn params: `D:codex_session/types.rs` — `CodexTurnOptions` (10), `CodexTurnEffort` (28), `CodexSandboxPolicy` (39), `from_selection()`/`from_selection_with_permissions()` (48/59), `CodexSessionConfig` (217)<br>Env stripping: `D:process_node_search.rs:60-64` strips inherited `CODEX_MANAGED_BY_NPM/BUN/PNPM/VITE_PLUS`, `CODEX_MANAGED_PACKAGE_ROOT` before spawn |
 | Protocol wire parsing | `D:codex_turn.rs::CodexTurnDriver` (45) — `start()`, `start_with_attachments()`, `receive()`, `submit()`, `steer()`, `interrupt()`; submodules `D:codex_turn/correlation.rs`, `D:codex_turn/facts.rs`<br>`D:public_protocol/codex_protocol_support.rs` — `tool_kind()` (11), `inert_item()` (26), `housekeeping()` (35, ~19 methods deliberately ignored, incl. `skills/changed`)<br>One `initialize` request: `D:message_encoding.rs::codex_initialize_request` (33) sends `capabilities:{experimentalApi:true, requestAttestation:false}` for both `encode_codex_handshake` (23) and `D:codex_session.rs::CodexAppServerSession::start` |
 | Failure classification | `D:public_protocol/codex_protocol/failure.rs::classify` reads the typed `codexErrorInfo`; only `unauthorized` is `Authentication`, which `G:public_driver_runtime/session_mapping.rs::transcript_event_id` records as a `failureCode:"providerAuthRequired"` notice. Message text never classifies authentication. Tests: `G:codex_prompt_lifecycle_failure_tests.rs` |
 | Unknown server-request reply | `D:codex_client_request.rs::respond_to_codex_client_request()` (24), `reject_unhandled_codex_request()` (78) — already replies `-32601` JSON-RPC error for unknown server requests |
@@ -71,6 +71,13 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   (`usageLimitExceeded`/`rateLimitExceeded`) carries `resetsAt` from the exhausted window
   (`secondary` when only it is at 100%, otherwise `primary`).
 
+- Task list: Codex registers its `update_plan` tool only when `tools.update_plan.enabled` is
+  true (default false in 0.172.0), so the launch argv enables it. Accepted with clean stderr on
+  0.153.4 and 0.172.0. The tool reports `turn/plan/updated`, never an item, so
+  `D:public_protocol/codex_protocol/plan.rs::updated` records it as one `update_plan` tool
+  activity per turn (`<turnId>:plan`, each step's text as `content`), replaced in place by every
+  later update. The checklist is not a proposed plan: only an `item/completed` of type `plan` is,
+  and Codex refuses `update_plan` in Plan mode.
 - Live selection: a model or effort change while a turn runs is
   `turn/settings/update{threadId, turnId, model, effort}` (experimental, schema only with
   `generate-json-schema --experimental`; present in 0.170.0). Codex answers `applied` only

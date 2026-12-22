@@ -82,7 +82,9 @@ impl ProcessLauncher for Launcher {
                 "-c",
                 "check_for_update_on_startup=false",
                 "-c",
-                "features.step_model_switching=true"
+                "features.step_model_switching=true",
+                "-c",
+                "tools.update_plan.enabled=true"
             ]
         );
         self.0.launches.lock().unwrap().push(launch.clone());

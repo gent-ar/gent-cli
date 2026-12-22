@@ -135,6 +135,11 @@ fn batch(
                 "compaction requires its dedicated private ingress",
             ));
         }
+        PublicWireFact::RateLimit(_) => {
+            return Err(invariant(
+                "a rate limit belongs to its provider, not a turn",
+            ));
+        }
     };
     let transcript = transcript_content(&input.fact).map(|(kind, text, is_partial)| {
         NormalizedTranscriptAppend {

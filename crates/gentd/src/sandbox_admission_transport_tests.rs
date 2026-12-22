@@ -1,4 +1,4 @@
-use gent_protocol::conversation_links::CONVERSATION_LINKS_CAPABILITY;
+use gent_protocol::conversation_links::{CONVERSATION_LINKS_CAPABILITY, LinkedConversationCreate};
 use gent_protocol::{
     AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
     AGENT_CHAT_PROVIDER_WARM_CAPABILITY, AGENT_CHAT_STEER_ENQUEUE_CAPABILITY,
@@ -252,18 +252,15 @@ async fn a_sandbox_the_provider_cannot_enforce_is_refused_before_any_receipt() {
         run_id: AgentChatRunId(contained_run.clone()),
     });
     assert_eq!(exchange(&mut client, &warm).await, refused);
-    let linked = AgentChatIntentFrame::CreateLinkedConversation {
-        request_id: AgentChatRequestId("linked".into()),
-        receipt_id: ReceiptId("linked".into()),
-        parent_conversation_id: AgentChatConversationId(contained.clone()),
-        workspace_path: None,
-        provider: None,
-        model: None,
-        label: "child".into(),
+    let linked = AgentChatIntentFrame::CreateLinkedConversation(LinkedConversationCreate {
         prompt: Some("start".into()),
-        origin_tool_use_id: None,
-        wait_seconds: None,
-    };
+        ..LinkedConversationCreate::new(
+            AgentChatRequestId("linked".into()),
+            ReceiptId("linked".into()),
+            AgentChatConversationId(contained.clone()),
+            "child".into(),
+        )
+    });
     assert_eq!(exchange(&mut client, &linked).await, refused);
     assert_eq!(lookup(data.path(), "linked"), "neverSeen");
     assert_eq!(snapshot(&mut client, &contained).await, before);

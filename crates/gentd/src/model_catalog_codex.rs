@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{
     probe::{ProbeStep, ProviderProbe},
     provider_models,
-    service::{ModelCatalogSource, ProviderListing, effort, public_availability},
+    service::{ModelCatalogSource, ProviderListing, effort, public_availability, reported_efforts},
 };
 use crate::{provider_auth_api::ProviderAuthPort, provider_launch_budget::ProviderLaunchError};
 
@@ -152,17 +152,14 @@ fn codex_model(entry: &Value) -> Option<CatalogModel> {
     if id.is_empty() {
         return None;
     }
-    let efforts = entry
-        .get("supportedReasoningEfforts")
-        .and_then(Value::as_array)
-        .map(|options| {
-            options
-                .iter()
-                .filter_map(|option| option.get("reasoningEffort").and_then(Value::as_str))
-                .filter_map(effort)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let (efforts, unrecognized_efforts) = reported_efforts(
+        entry
+            .get("supportedReasoningEfforts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|option| option.get("reasoningEffort").and_then(Value::as_str)),
+    );
     let default_effort = entry
         .get("defaultReasoningEffort")
         .and_then(Value::as_str)
@@ -184,7 +181,16 @@ fn codex_model(entry: &Value) -> Option<CatalogModel> {
         is_default: entry.get("isDefault").and_then(Value::as_bool) == Some(true),
         efforts,
         default_effort,
-        local: None,
+        input_modalities: entry
+            .get("inputModalities")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        unrecognized_efforts,
+        ..CatalogModel::default()
     })
 }
 

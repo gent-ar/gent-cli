@@ -25,6 +25,8 @@ pub struct FrozenConversationContext {
     pub content_digest_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<ConversationContextSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_list: Option<String>,
     #[serde(default)]
     pub earlier_history_omitted: bool,
 }
@@ -49,6 +51,7 @@ impl FrozenConversationContext {
             transcript_digest_sha256: "0".repeat(64),
             content_digest_sha256: "0".repeat(64),
             summary: None,
+            task_list: None,
             earlier_history_omitted: false,
         }
     }

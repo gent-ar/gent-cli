@@ -94,6 +94,7 @@ where
                 authentication_failed: false,
                 rate_limited: false,
                 rate_limit_resets_at: None,
+                context_window: crate::public_protocol::claude_protocol::ContextWindow::default(),
             },
         );
         Ok(())

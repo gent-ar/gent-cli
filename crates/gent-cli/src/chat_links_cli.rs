@@ -1,8 +1,13 @@
 use std::path::PathBuf;
 
 use gent_protocol::{
-    AgentChatIntentFrame, conversation_links::CONVERSATION_LINKS_CAPABILITY, write_json_frame,
+    AgentChatIntentFrame,
+    conversation_links::{
+        CONVERSATION_LINKS_CAPABILITY, ConversationHistoryRead, LinkedConversationCreate,
+    },
+    write_json_frame,
 };
+use gent_types::conversation_delegation::LinkedConversationIsolation;
 use gent_types::{
     AgentChatConversationId, AgentChatProvider, AgentChatRequestId, AwaitedConversation,
     DurableTurnPhase, ReceiptId,
@@ -20,6 +25,7 @@ pub(crate) struct NewChat {
     pub(crate) workspace_path: Option<String>,
     pub(crate) provider: Option<AgentChatProvider>,
     pub(crate) model: Option<String>,
+    pub(crate) isolation: LinkedConversationIsolation,
 }
 
 pub(crate) async fn create(
@@ -27,8 +33,14 @@ pub(crate) async fn create(
     no_autostart: bool,
     caller: &CallerConversation,
     chat: NewChat,
+    wake_parent: bool,
 ) -> Result<Value, Box<dyn std::error::Error>> {
-    exchange(data_dir, no_autostart, creation(caller, chat, None)).await
+    let create = LinkedConversationCreate {
+        wake_parent,
+        ..creation(caller, chat)
+    };
+    let request = AgentChatIntentFrame::CreateLinkedConversation(create);
+    exchange(data_dir, no_autostart, request).await
 }
 
 pub(crate) async fn run(
@@ -39,8 +51,11 @@ pub(crate) async fn run(
     wait_seconds: u32,
 ) -> Result<Value, Box<dyn std::error::Error>> {
     let label = chat.label.clone();
-    let creation = creation(caller, chat, Some(wait_seconds));
-    answer(label, &exchange(data_dir, no_autostart, creation).await?)
+    let request = AgentChatIntentFrame::CreateLinkedConversation(LinkedConversationCreate {
+        wait_seconds: Some(wait_seconds),
+        ..creation(caller, chat)
+    });
+    answer(label, &exchange(data_dir, no_autostart, request).await?)
 }
 
 fn answer(label: String, reply: &Value) -> Result<Value, Box<dyn std::error::Error>> {
@@ -67,23 +82,20 @@ fn answer(label: String, reply: &Value) -> Result<Value, Box<dyn std::error::Err
     Ok(answer)
 }
 
-fn creation(
-    caller: &CallerConversation,
-    chat: NewChat,
-    wait_seconds: Option<u32>,
-) -> AgentChatIntentFrame {
+fn creation(caller: &CallerConversation, chat: NewChat) -> LinkedConversationCreate {
     let request_id = request_id();
-    AgentChatIntentFrame::CreateLinkedConversation {
-        receipt_id: ReceiptId(format!("chat-create-{request_id}")),
-        request_id: AgentChatRequestId(request_id),
-        parent_conversation_id: AgentChatConversationId(caller.0.clone()),
+    LinkedConversationCreate {
         workspace_path: chat.workspace_path,
         provider: chat.provider,
         model: chat.model,
-        label: chat.label,
         prompt: chat.prompt,
-        origin_tool_use_id: None,
-        wait_seconds,
+        isolation: chat.isolation,
+        ..LinkedConversationCreate::new(
+            AgentChatRequestId(request_id.clone()),
+            ReceiptId(format!("chat-create-{request_id}")),
+            AgentChatConversationId(caller.0.clone()),
+            chat.label,
+        )
     }
 }
 
@@ -148,6 +160,28 @@ pub(crate) async fn list(
     .await
 }
 
+pub(crate) async fn history(
+    data_dir: Option<PathBuf>,
+    no_autostart: bool,
+    caller: &CallerConversation,
+    target_conversation_id: Option<String>,
+    before_ordinal: Option<u64>,
+    max_bytes: Option<u32>,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    exchange(
+        data_dir,
+        no_autostart,
+        AgentChatIntentFrame::ReadConversationHistory(ConversationHistoryRead {
+            request_id: AgentChatRequestId(request_id()),
+            from_conversation_id: AgentChatConversationId(caller.0.clone()),
+            target_conversation_id: target_conversation_id.map(AgentChatConversationId),
+            before_ordinal,
+            max_bytes,
+        }),
+    )
+    .await
+}
+
 async fn exchange(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
@@ -199,6 +233,7 @@ async fn reply(
             results, timed_out, ..
         } => Ok(serde_json::json!({ "results": results, "timedOut": timed_out })),
         AgentChatIntentFrame::ConversationLinks { links, .. } => Ok(serde_json::json!(links)),
+        AgentChatIntentFrame::ConversationHistory(history) => Ok(serde_json::json!(history.page)),
         _ => Err("gentd returned a conversation link response with a different identity".into()),
     }
 }

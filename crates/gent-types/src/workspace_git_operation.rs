@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitStashEntry, WorkspaceGitStatus,
-    WorkspaceGitWorktree,
+    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitGraphRefs, WorkspaceGitGraphRow,
+    WorkspaceGitStashEntry, WorkspaceGitStatus, WorkspaceGitWorktree,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -32,6 +32,15 @@ pub enum WorkspaceGitOperation {
     CommitMessage {
         #[serde(default)]
         revision: Option<String>,
+    },
+    Graph {
+        limit: u32,
+        #[serde(default)]
+        cursor: Option<String>,
+        #[serde(default)]
+        refs: WorkspaceGitGraphRefs,
+        #[serde(default)]
+        search: Option<String>,
     },
     Branches,
     Stashes,
@@ -125,6 +134,7 @@ impl WorkspaceGitOperation {
             Self::Status
                 | Self::History { .. }
                 | Self::CommitMessage { .. }
+                | Self::Graph { .. }
                 | Self::Branches
                 | Self::Stashes
                 | Self::Worktrees
@@ -156,6 +166,11 @@ pub enum WorkspaceGitResult {
     },
     CommitMessage {
         message: String,
+    },
+    Graph {
+        rows: Vec<WorkspaceGitGraphRow>,
+        cursor: Option<String>,
+        refs_version: String,
     },
     Branches {
         branches: Vec<WorkspaceGitBranch>,

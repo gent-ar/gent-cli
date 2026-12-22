@@ -41,7 +41,6 @@ pub(super) fn housekeeping(method: &str) -> bool {
         "thread/settings/updated"
             | "thread/name/updated"
             | "turn/diff/updated"
-            | "account/rateLimits/updated"
             | "skills/changed"
             | "remoteControl/status/changed"
             | "item/commandExecution/outputDelta"

@@ -1,16 +1,21 @@
 use gent_protocol::AGENT_CHAT_USER_COMMAND_CAPABILITY;
 use gent_protocol::PROVIDER_AUTH_LOGOUT_CAPABILITY;
+use gent_protocol::agent_chat_receipt_lookup::AGENT_CHAT_RECEIPT_LOOKUP_CAPABILITY;
 use gent_protocol::conversation_links::CONVERSATION_LINKS_CAPABILITY;
+use gent_protocol::model_catalog::{
+    LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY, MODEL_CATALOG_DETAILS_CAPABILITY,
+};
 use gent_protocol::{
     AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_CHECKPOINT_CAPABILITY,
     AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_CONVERSATIONS_CAPABILITY,
-    AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
-    AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AGENT_CHAT_SESSIONS_CAPABILITY,
-    AGENT_CHAT_SIDE_QUESTION_CAPABILITY, AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY,
-    AGENT_CHAT_TRANSCRIPT_CAPABILITY, AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY,
-    AGENT_CHAT_TURN_FOLLOW_CAPABILITY, ATTACHMENTS_CAPABILITY, AUTOMATIONS_CAPABILITY,
-    CONVERSATION_ACTIVITY_CAPABILITY, CONVERSATION_CONTENT_CAPABILITY,
-    CONVERSATION_INDEX_CAPABILITY, CONVERSATION_STATUS_CAPABILITY,
+    AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY,
+    AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY, AGENT_CHAT_PERMISSIONS_CAPABILITY,
+    AGENT_CHAT_PROJECTION_CAPABILITY, AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY,
+    AGENT_CHAT_SESSIONS_CAPABILITY, AGENT_CHAT_SIDE_QUESTION_CAPABILITY,
+    AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY, AGENT_CHAT_TRANSCRIPT_CAPABILITY,
+    AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY, AGENT_CHAT_TURN_FOLLOW_CAPABILITY,
+    ATTACHMENTS_CAPABILITY, AUTOMATIONS_CAPABILITY, CONVERSATION_ACTIVITY_CAPABILITY,
+    CONVERSATION_CONTENT_CAPABILITY, CONVERSATION_INDEX_CAPABILITY, CONVERSATION_STATUS_CAPABILITY,
     CONVERSATION_TIMELINE_CAPABILITY, EVENT_STREAM_CAPABILITY, FORGE_CONNECTORS_CAPABILITY,
     GOAL_CAPABILITY, LOCAL_MODELS_CAPABILITY, ORCHESTRATION_CAPABILITY,
     PROMPT_PROVIDER_PROVISION_CAPABILITY, PROVIDER_AUTH_CAPABILITY, PROVIDER_READINESS_CAPABILITY,
@@ -93,6 +98,8 @@ pub fn declared_capabilities_with_agent_chat(agent_chat_enabled: bool) -> Capabi
 #[must_use]
 pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -> CapabilitySet {
     let agent_chat = profile.agent_chat_enabled();
+    let permissions = profile.agent_chat_permissions_enabled();
+    let local_models = profile.local_models_enabled();
     let provider_auth = profile.provider_auth_enabled();
     let projection = profile.agent_chat_projection_enabled();
     let profiled = [
@@ -108,6 +115,11 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         ),
         (agent_chat, gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_RENAME_CAPABILITY),
+        (
+            agent_chat,
+            gent_protocol::AGENT_CHAT_CONVERSATION_STATE_CAPABILITY,
+        ),
+        (agent_chat, gent_protocol::PROVIDER_USAGE_CAPABILITY),
         (agent_chat, AGENT_CHAT_USER_COMMAND_CAPABILITY),
         (agent_chat, "agent-chat-steer-turn-claude-v1"),
         (agent_chat, "agent-chat-steer-turn-codex-v1"),
@@ -152,18 +164,10 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
             profile.turn_follow_enabled(),
             AGENT_CHAT_TURN_FOLLOW_CAPABILITY,
         ),
-        (
-            profile.agent_chat_permissions_enabled(),
-            gent_protocol::AGENT_CHAT_PERMISSIONS_CAPABILITY,
-        ),
-        (
-            profile.agent_chat_permissions_enabled(),
-            gent_protocol::AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY,
-        ),
-        (
-            profile.agent_chat_permissions_enabled(),
-            gent_protocol::agent_chat_receipt_lookup::AGENT_CHAT_RECEIPT_LOOKUP_CAPABILITY,
-        ),
+        (permissions, AGENT_CHAT_PERMISSIONS_CAPABILITY),
+        (permissions, AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY),
+        (permissions, AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY),
+        (permissions, AGENT_CHAT_RECEIPT_LOOKUP_CAPABILITY),
         (
             profile.conversation_activity_enabled(),
             CONVERSATION_ACTIVITY_CAPABILITY,
@@ -216,14 +220,9 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
             profile.runtime_owner_control_enabled(),
             gent_protocol::runtime_owner::RUNTIME_OWNER_IDENTITY_CAPABILITY,
         ),
-        (
-            profile.local_models_enabled(),
-            gent_protocol::model_catalog::MODEL_CATALOG_CAPABILITY,
-        ),
-        (
-            profile.local_models_enabled(),
-            gent_protocol::model_catalog::LOCAL_MODEL_FILES_CAPABILITY,
-        ),
+        (local_models, MODEL_CATALOG_CAPABILITY),
+        (local_models, LOCAL_MODEL_FILES_CAPABILITY),
+        (local_models, MODEL_CATALOG_DETAILS_CAPABILITY),
         (true, CONVERSATION_STATUS_CAPABILITY),
         (true, CONVERSATION_INDEX_CAPABILITY),
         (true, CONVERSATION_TIMELINE_CAPABILITY),

@@ -37,12 +37,48 @@ pub enum AgentChatCheckpointFrame {
         visible_through_ordinal: u64,
         file_restore: AgentChatCheckpointFileRestore,
         restored_files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovery_checkpoint_id: Option<String>,
+    },
+    RestoreIncomplete {
+        request_id: String,
+        conversation_id: String,
+        checkpoint_id: String,
+        restored_files: Vec<String>,
+        unrestored_files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovery_checkpoint_id: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckpointRestoreBlocked {
+    pub blocking_conversation_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    content = "body",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CheckpointRejectionFrame {
+    Error {
+        code: String,
+        message: String,
+        checkpoint: CheckpointRestoreBlocked,
     },
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame};
+    use super::{
+        AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame, CheckpointRejectionFrame,
+        CheckpointRestoreBlocked,
+    };
     use gent_types::{
         AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatConversationId,
         AgentChatFileCheckpoint, AgentChatRunId, WorkspaceFileChange,
@@ -112,11 +148,55 @@ mod tests {
             visible_through_ordinal: 2,
             file_restore: AgentChatCheckpointFileRestore::Unavailable,
             restored_files: vec![],
+            recovery_checkpoint_id: None,
         };
         assert_eq!(
             serde_json::to_value(&restored).unwrap()["body"]["fileRestore"],
             "unavailable"
         );
+        let incomplete = AgentChatCheckpointFrame::RestoreIncomplete {
+            request_id: "request-3".into(),
+            conversation_id: "conversation-1".into(),
+            checkpoint_id: "checkpoint-1".into(),
+            restored_files: vec!["a.rs".into()],
+            unrestored_files: vec!["b.rs".into()],
+            recovery_checkpoint_id: Some("checkpoint-2".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&incomplete).unwrap(),
+            json!({
+                "type": "restoreIncomplete",
+                "body": {
+                    "requestId": "request-3", "conversationId": "conversation-1",
+                    "checkpointId": "checkpoint-1", "restoredFiles": ["a.rs"],
+                    "unrestoredFiles": ["b.rs"], "recoveryCheckpointId": "checkpoint-2"
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn a_blocked_restore_names_the_blocking_conversation_and_still_reads_as_a_plain_error() {
+        let frame = CheckpointRejectionFrame::Error {
+            code: "checkpointRestoreBlockedByWorkspaceTurn".into(),
+            message: "busy".into(),
+            checkpoint: CheckpointRestoreBlocked {
+                blocking_conversation_id: "conversation-2".into(),
+            },
+        };
+        let wire = serde_json::to_value(&frame).unwrap();
+        assert_eq!(
+            wire,
+            json!({"type": "error", "body": {
+                "code": "checkpointRestoreBlockedByWorkspaceTurn",
+                "message": "busy",
+                "checkpoint": {"blockingConversationId": "conversation-2"}
+            }})
+        );
+        assert!(matches!(
+            serde_json::from_value::<crate::WireFrame>(wire).unwrap(),
+            crate::WireFrame::Error { code, .. } if code == "checkpointRestoreBlockedByWorkspaceTurn"
+        ));
     }
 
     #[test]

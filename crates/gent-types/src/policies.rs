@@ -21,6 +21,15 @@ impl PermissionMode {
     pub const fn is_unattended(self) -> bool {
         matches!(self, Self::Autonomous | Self::Bypass)
     }
+
+    const fn breadth(self) -> u8 {
+        match self {
+            Self::AskEveryTime => 0,
+            Self::AutoAcceptEdits => 1,
+            Self::Autonomous => 2,
+            Self::Bypass => 3,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -85,6 +94,11 @@ impl PermissionRequest {
             child_id,
         }
     }
+
+    #[must_use]
+    pub fn asks_user(tool_name: &str) -> bool {
+        matches!(tool_name, "AskUserQuestion" | "ask_user")
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -144,10 +158,23 @@ impl PolicyRecord {
     }
 
     #[must_use]
+    pub fn grants_at_most(&self, other: &Self) -> bool {
+        other.mode == PermissionMode::Bypass
+            || (self.mode.breadth() <= other.mode.breadth()
+                && within(&self.allowed_tools, &other.allowed_tools)
+                && within(&self.allowed_categories, &other.allowed_categories)
+                && within(&self.allowed_commands, &other.allowed_commands))
+    }
+
+    #[must_use]
     pub fn for_conversation(mut self, containment: Containment) -> Self {
         self.containment = containment;
         self
     }
+}
+
+fn within<T: PartialEq>(narrow: &[T], broad: &[T]) -> bool {
+    narrow.iter().all(|grant| broad.contains(grant))
 }
 
 #[cfg(test)]
@@ -222,5 +249,31 @@ mod tests {
                 .for_conversation(Containment::Unsandboxed)
                 .requires_sandbox()
         );
+    }
+
+    #[test]
+    fn a_policy_grants_at_most_another_only_when_its_mode_and_every_grant_are_covered() {
+        let policy = |mode, tools: &[&str]| PolicyRecord {
+            policy_id: "policy".into(),
+            workspace_id: "workspace".into(),
+            scope: PolicyScope::ProviderPermissions,
+            revision: 1,
+            mode,
+            allowed_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
+            allowed_categories: Vec::new(),
+            allowed_commands: Vec::new(),
+            containment: Containment::Unsandboxed,
+        };
+        let ask = policy(PermissionMode::AskEveryTime, &[]);
+        let ask_with_grant = policy(PermissionMode::AskEveryTime, &["Bash"]);
+        let edits = policy(PermissionMode::AutoAcceptEdits, &[]);
+        let bypass = policy(PermissionMode::Bypass, &[]);
+        assert!(ask.grants_at_most(&ask));
+        assert!(ask.grants_at_most(&edits));
+        assert!(!edits.grants_at_most(&ask));
+        assert!(!ask_with_grant.grants_at_most(&ask));
+        assert!(!ask_with_grant.grants_at_most(&edits));
+        assert!(ask_with_grant.grants_at_most(&bypass));
+        assert!(!bypass.grants_at_most(&edits));
     }
 }

@@ -1,4 +1,6 @@
 mod goal_support;
+#[path = "goal_support/usage_limit_resume.rs"]
+mod usage_limit_resume;
 
 use gent_core::MAX_CONTINUATIONS_WITHOUT_PROGRESS;
 use gent_ports::{AgentChatPromptDispatchLedger, GoalLedger};

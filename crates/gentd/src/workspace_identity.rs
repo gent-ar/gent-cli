@@ -33,6 +33,15 @@ impl CanonicalWorkspace {
         if !canonical_path.is_dir() {
             return Err(WorkspaceIdentityError::NotDirectory);
         }
+        #[cfg(test)]
+        assert!(
+            !canonical_path.starts_with(
+                Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+                    .canonicalize()
+                    .unwrap()
+            ),
+            "a test must not use this checkout as a workspace: its checkpoints would write to the real repository"
+        );
         let canonical_path = canonical_path
             .to_str()
             .filter(|value| !value.is_empty() && !value.contains('\0'))

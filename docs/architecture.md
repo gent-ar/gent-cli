@@ -69,15 +69,46 @@ or the local protocol rather than launching Claude, Codex, Claurst, or MCP
 processes directly.
 
 Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). When a prompt is
-admitted to an idle conversation, and again when each turn settles, gentd snapshots the whole
-working tree through a scratch Git index into a commit kept under
+admitted to an idle conversation or a queued prompt is launched, and again when each turn settles,
+gentd snapshots the whole working tree through a scratch Git index into a commit kept under
 `refs/gent/checkpoints/<checkpoint id>`, never touching the user's index, branch or worktree.
 The ledger row in `agent_chat_file_checkpoints` holds the boundary, message ordinal, commit and the
-files changed since the previous checkpoint; each conversation keeps its newest 50 and evicted
-references are deleted. Opening an older ledger adds those columns and drops the former
-client-supplied snapshot table. Restore is refused while a turn is open, resets the workspace to
-the checkpoint tree (rewriting, recreating and deleting files; nested repositories excluded) and
-reports `fileRestore: unavailable` for a workspace outside Git.
+files changed since the previous checkpoint; each conversation keeps its newest 50, beside every
+`beforeRestore` checkpoint, and evicted references are deleted, as are all references of a
+permanently removed conversation. Files flagged skip-worktree or assume-unchanged and files outside
+a sparse checkout are captured as they are on disk; files behind a directory link are not captured
+on Windows, where Git would follow it. The snapshot
+taken at a launch also ends the turn before it when that turn has no end checkpoint yet. A snapshot
+that fails leaves `filesAvailable: false` and one `notice` in its turn. On Windows every Git command Gentd
+runs sets `core.createObject=link`, so writing an object another process has just written succeeds;
+Git's default there, a rename, is refused with `Permission denied`. Opening an older ledger adds
+those columns and drops the former client-supplied snapshot table.
+
+A restore is refused while a turn is open in its conversation
+(`checkpointRestoreBlockedByActiveTurn`), and a file restore also while any other conversation whose
+folder contains, equals or lies inside the workspace has an open turn
+(`checkpointRestoreBlockedByWorkspaceTurn`, whose `checkpoint.blockingConversationId` names it). Prompts for those folders, sent or created by Gentd,
+wait until the restore ends; the provider lifecycles skip their runs meanwhile, so other
+conversations keep working. Gentd then keeps the current files as a listed
+`beforeRestore` checkpoint, or changes nothing when it cannot; resets the workspace to the
+checkpoint tree (rewriting, recreating and deleting files; nested repositories and files the
+checkpoint's own `.gitignore` files ignored are left alone); and only then rewinds the conversation.
+A path is changed only when its bytes on disk, read immediately before, equal the bytes Git writes
+back from the `beforeRestore` checkpoint, and no directory above it is a link; any other path is left
+alone and reported. Files whose line endings Git would not reproduce are also kept byte for byte in a
+second tree, named by the last line of that commit's message. Files are staged inside the Git
+directory and renamed into place.
+When a file could not be restored the conversation is not rewound and the reply is
+`restoreIncomplete{restoredFiles, unrestoredFiles, recoveryCheckpointId}`. A retried request gets
+its first reply and touches no file. A workspace outside Git reports `fileRestore: unavailable`.
+
+The turns a restore hid are the rows of `agent_chat_hidden_turns`. The projection, its window and
+tail, reviewed plans, the transcript, the history tool, summaries, forks and run context all read that table, and
+followers receive the same set as the `checkpointRestored{checkpointId, recoveryCheckpointId?,
+visibleThroughOrdinal, hiddenTurnIds}` activity. Each fact replaces the previous set. Every
+checkpoint records the set it was taken under, so restoring a `beforeRestore` checkpoint brings its
+turns back. A restore also forgets the delegated-conversation wakes its hidden turns asked for;
+undoing it does not ask for them again.
 
 Device pairing and application-specific UI automations are explicitly
 Flutter-app-owned. They are outside this workspace: they are not `gentd` APIs

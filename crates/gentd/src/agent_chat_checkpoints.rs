@@ -1,6 +1,7 @@
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
-use gent_git::checkpoints::{self, Snapshot};
+use gent_git::checkpoints;
 use gent_git::workspace_changes::changes_between;
 use gent_ports::{AgentChatCheckpointLedger, LedgerError};
 use gent_store::SqliteLedger;
@@ -10,7 +11,16 @@ use gent_types::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::startup::unix_millis;
+
+#[path = "agent_chat_checkpoint_dispatch.rs"]
+mod dispatch;
+pub(crate) use dispatch::LaunchSnapshots;
+use dispatch::record_dispatch;
+
 pub(crate) const MAX_RETAINED_CHECKPOINTS: usize = 50;
+
+type Captured = Result<Option<String>, String>;
 
 #[derive(Debug, Default)]
 pub(crate) struct PromptSnapshots {
@@ -22,7 +32,7 @@ pub(crate) struct PromptSnapshots {
 struct TurnStart {
     conversation_id: String,
     workspace: String,
-    commit: Option<String>,
+    captured: Captured,
 }
 
 #[derive(Clone, Debug)]
@@ -48,15 +58,13 @@ impl PromptSnapshots {
         if !needs_baseline && !idle {
             return Ok(Self::default());
         }
-        let snapshot = capture(&workspace);
+        let captured = capture(&workspace);
         Ok(Self {
-            baseline: needs_baseline
-                .then(|| snapshot.as_ref().map(|snapshot| snapshot.tree.clone()))
-                .flatten(),
+            baseline: captured.clone().ok().flatten().filter(|_| needs_baseline),
             turn_start: idle.then(|| TurnStart {
                 conversation_id: conversation_id.to_owned(),
                 workspace,
-                commit: snapshot.map(|snapshot| snapshot.commit),
+                captured,
             }),
         })
     }
@@ -76,116 +84,194 @@ impl PromptSnapshots {
         else {
             return;
         };
-        let boundary = TurnBoundary {
-            host_epoch,
-            conversation_id: &conversation_id.0,
-            run_id: &run_id.0,
-            turn_id,
-            workspace: &start.workspace,
-            boundary: AgentChatCheckpointBoundary::TurnStart,
-        };
-        if let Err(error) = record(ledger, &boundary, start.commit.clone()) {
-            eprintln!("turn start checkpoint for {turn_id} was not recorded: {error}");
-        }
+        record_dispatch(
+            ledger,
+            &TurnBoundary {
+                host_epoch,
+                conversation_id: &conversation_id.0,
+                run_id: &run_id.0,
+                turn_id,
+                workspace: &start.workspace,
+                boundary: AgentChatCheckpointBoundary::TurnStart,
+            },
+            &start.captured,
+        );
     }
 }
 
 pub(crate) fn record_turn_end(
     ledger: &SqliteLedger,
     boundary: &TurnBoundary<'_>,
-) -> Option<Snapshot> {
-    let snapshot = capture(boundary.workspace);
-    if let Err(error) = record(
-        ledger,
-        boundary,
-        snapshot.as_ref().map(|snapshot| snapshot.commit.clone()),
-    ) {
-        eprintln!(
-            "turn end checkpoint for {} was not recorded: {error}",
-            boundary.turn_id
-        );
+) -> Option<String> {
+    let id = checkpoint_id(boundary.turn_id, boundary.boundary);
+    match ledger.checkpoint_commit(&id) {
+        Ok(Some(recorded)) => recorded,
+        _ => record(ledger, boundary, &capture(boundary.workspace)),
     }
-    snapshot
 }
 
-fn capture(workspace: &str) -> Option<Snapshot> {
-    checkpoints::capture(Path::new(workspace)).unwrap_or_else(|failure| {
-        eprintln!(
-            "workspace checkpoint of {workspace} failed: {}",
-            failure.message
-        );
-        None
-    })
+pub(crate) fn discard_all(ledger: &SqliteLedger, conversation_id: &str) {
+    let _recording = recording();
+    let discarded = ledger
+        .checkpoint_repository_paths(conversation_id)
+        .and_then(|paths| Ok((paths, ledger.list_file_checkpoints(conversation_id)?)));
+    match discarded {
+        Ok((paths, checkpoints)) => {
+            let Some(workspace) = paths.iter().map(Path::new).find(|path| path.is_dir()) else {
+                return;
+            };
+            for checkpoint in checkpoints.iter().filter(|saved| saved.files_available) {
+                discard(workspace, &checkpoint.checkpoint_id);
+            }
+        }
+        Err(error) => {
+            eprintln!("checkpoints of removed conversation {conversation_id} were kept: {error}");
+        }
+    }
+}
+
+fn capture(workspace: &str) -> Captured {
+    checkpoints::capture(Path::new(workspace))
+        .map(|snapshot| snapshot.map(|snapshot| snapshot.commit))
+        .map_err(|failure| failure.message)
 }
 
 fn record(
     ledger: &SqliteLedger,
     boundary: &TurnBoundary<'_>,
-    commit: Option<String>,
-) -> Result<(), String> {
-    let workspace = Path::new(boundary.workspace);
-    let previous = ledger
-        .latest_checkpoint_commit(boundary.conversation_id)
-        .map_err(|error| error.to_string())?;
-    let changes = match (&previous, &commit) {
-        (Some(previous), Some(commit)) if previous != commit => {
-            changes_between(workspace, previous, commit)
-                .map_err(|failure| {
-                    eprintln!("checkpoint changes were not read: {}", failure.message)
-                })
-                .ok()
-        }
-        _ => None,
-    };
-    let checkpoint_id = checkpoint_id(boundary.turn_id, boundary.boundary);
-    let saved = ledger
-        .save_turn_checkpoint(
-            &AgentChatTurnCheckpointCapture {
-                checkpoint_id: checkpoint_id.clone(),
-                host_epoch: boundary.host_epoch,
-                conversation_id: AgentChatConversationId(boundary.conversation_id.to_owned()),
-                run_id: AgentChatRunId(boundary.run_id.to_owned()),
-                turn_id: boundary.turn_id.to_owned(),
-                boundary: boundary.boundary,
-                commit: commit.clone(),
-                changed_files_truncated: changes.as_ref().is_some_and(|changes| changes.truncated),
-                changed_files: changes.map(|changes| changes.files).unwrap_or_default(),
-                created_at_unix_ms: unix_millis(),
-            },
-            MAX_RETAINED_CHECKPOINTS,
-        )
-        .map_err(|error| error.to_string())?;
-    if let (true, Some(commit)) = (saved.created, &commit) {
-        checkpoints::keep(workspace, &checkpoint_id, commit).map_err(|failure| failure.message)?;
-    }
-    for evicted in saved.evicted_checkpoint_ids {
-        if let Err(failure) = checkpoints::discard(workspace, &evicted) {
-            eprintln!(
-                "evicted checkpoint {evicted} kept its reference: {}",
-                failure.message
-            );
-        }
-    }
-    Ok(())
+    captured: &Captured,
+) -> Option<String> {
+    record_boundary(ledger, boundary, captured).unwrap_or_else(|error| {
+        eprintln!(
+            "{} checkpoint for {} was not recorded: {error}",
+            boundary.boundary.as_str(),
+            boundary.turn_id
+        );
+        None
+    })
 }
 
-pub(crate) fn checkpoint_id(turn_id: &str, boundary: AgentChatCheckpointBoundary) -> String {
+fn record_boundary(
+    ledger: &SqliteLedger,
+    boundary: &TurnBoundary<'_>,
+    captured: &Captured,
+) -> Captured {
+    let _recording = recording();
+    let text = |error: LedgerError| error.to_string();
+    let checkpoint_id = checkpoint_id(boundary.turn_id, boundary.boundary);
+    if let Some(recorded) = ledger.checkpoint_commit(&checkpoint_id).map_err(text)? {
+        return Ok(recorded);
+    }
+    if ledger
+        .conversation_removed(boundary.conversation_id)
+        .map_err(text)?
+    {
+        return captured.clone();
+    }
+    let workspace = Path::new(boundary.workspace);
+    let kept = captured.clone().and_then(|commit| {
+        if let Some(commit) = &commit {
+            checkpoints::keep(workspace, &checkpoint_id, commit)
+                .map_err(|failure| failure.message)?;
+        }
+        Ok(commit)
+    });
+    let commit = kept.clone().ok().flatten();
+    save(
+        ledger,
+        workspace,
+        AgentChatTurnCheckpointCapture {
+            checkpoint_id,
+            host_epoch: boundary.host_epoch,
+            conversation_id: AgentChatConversationId(boundary.conversation_id.to_owned()),
+            run_id: AgentChatRunId(boundary.run_id.to_owned()),
+            turn_id: Some(boundary.turn_id.to_owned()),
+            boundary: boundary.boundary,
+            restoring_checkpoint_id: None,
+            commit: commit.clone(),
+            changed_files: Vec::new(),
+            changed_files_truncated: false,
+            created_at_unix_ms: unix_millis(),
+        },
+    )?;
+    if let Err(reason) = kept {
+        ledger
+            .record_checkpoint_failure(boundary.turn_id, &reason)
+            .map_err(text)?;
+    }
+    Ok(commit)
+}
+
+pub(crate) fn save(
+    ledger: &SqliteLedger,
+    workspace: &Path,
+    mut capture: AgentChatTurnCheckpointCapture,
+) -> Result<(), String> {
+    let previous = ledger
+        .latest_checkpoint_commit(&capture.conversation_id.0)
+        .map_err(|error| error.to_string())?;
+    if let (Some(previous), Some(commit)) = (&previous, &capture.commit)
+        && previous != commit
+    {
+        match changes_between(workspace, previous, commit) {
+            Ok(changes) => {
+                capture.changed_files = changes.files;
+                capture.changed_files_truncated = changes.truncated;
+            }
+            Err(failure) => eprintln!("checkpoint changes were not read: {}", failure.message),
+        }
+    }
+    match ledger.save_turn_checkpoint(&capture, MAX_RETAINED_CHECKPOINTS) {
+        Ok(saved) => {
+            for evicted in &saved.evicted_checkpoint_ids {
+                discard(workspace, evicted);
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if capture.commit.is_some() {
+                discard(workspace, &capture.checkpoint_id);
+            }
+            Err(error.to_string())
+        }
+    }
+}
+
+fn discard(workspace: &Path, checkpoint_id: &str) {
+    if let Err(failure) = checkpoints::discard(workspace, checkpoint_id) {
+        eprintln!(
+            "discarded checkpoint {checkpoint_id} kept its reference: {}",
+            failure.message
+        );
+    }
+}
+
+pub(crate) fn recording() -> std::sync::MutexGuard<'static, ()> {
+    static RECORDING: Mutex<()> = Mutex::new(());
+    RECORDING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn checkpoint_id(scope: &str, boundary: AgentChatCheckpointBoundary) -> String {
     let mut digest = Sha256::new();
     digest.update(b"gent-agent-chat-checkpoint-v2\0");
-    digest.update(turn_id.as_bytes());
+    digest.update(scope.as_bytes());
     digest.update([0]);
     digest.update(boundary.as_str().as_bytes());
     format!("checkpoint-{:x}", digest.finalize())
 }
 
-pub(crate) fn unix_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| u64::try_from(duration.as_millis()).ok())
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 #[path = "agent_chat_checkpoints_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_chat_checkpoint_support_tests.rs"]
+pub(crate) mod support;
+
+#[cfg(test)]
+#[path = "agent_chat_checkpoint_restore_tests.rs"]
+mod restore_tests;
+
+#[cfg(test)]
+#[path = "agent_chat_checkpoint_dispatch_tests.rs"]
+mod dispatch_tests;

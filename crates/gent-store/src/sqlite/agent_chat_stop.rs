@@ -11,7 +11,7 @@ use super::{SqliteLedger, transcript_attachments, turn_terminal};
 
 const WITHDRAW_ON_RETURN_KEY_PREFIX: &str = "agent-chat-withdraw-on-return:";
 const CANCEL_ON_RETURN_KEY_PREFIX: &str = "agent-chat-cancel-on-return:";
-const GOAL_CONTINUATION: &str = "EXISTS(SELECT 1 FROM agent_chat_transcript_events te WHERE te.event_id = 'user:' || d.message_id AND json_extract(te.origin_json, '$.kind') = 'goalContinuation')";
+const SENT_BY_GENT: &str = "EXISTS(SELECT 1 FROM agent_chat_transcript_events te WHERE te.event_id = 'user:' || d.message_id AND json_extract(te.origin_json, '$.kind') IN ('goalContinuation', 'linkedCompletion'))";
 
 pub(super) fn stop(
     ledger: &SqliteLedger,
@@ -22,7 +22,9 @@ pub(super) fn stop(
     receipted(ledger, command, conflict, |transaction| {
         let written = messages(
             transaction,
-            "SELECT s.message_id, 0 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.conversation_id = ?1 AND s.state = 'claimed'",
+            &format!(
+                "SELECT d.message_id, {SENT_BY_GENT} FROM agent_chat_steer_targets d JOIN conversation_messages m ON m.message_id = d.message_id WHERE m.conversation_id = ?1 AND d.state = 'claimed'"
+            ),
             &conversation_id.0,
         )?;
         for (message_id, _) in &written {
@@ -35,15 +37,15 @@ pub(super) fn stop(
         let held = messages(
             transaction,
             &format!(
-                "SELECT d.message_id, {GOAL_CONTINUATION} FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.conversation_id = ?1 AND p.disposition = 'queue' AND {} IN ('awaiting_readiness', 'provisioning', 'pending') ORDER BY d.created_rowid",
+                "SELECT d.message_id, {SENT_BY_GENT} FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.conversation_id = ?1 AND p.disposition = 'queue' AND {} IN ('awaiting_readiness', 'provisioning', 'pending') ORDER BY d.created_rowid",
                 super::liveness::dispatch_state("d")
             ),
             &conversation_id.0,
         )?;
-        for (message_id, continuation) in held {
-            retire(transaction, &message_id, command.host_epoch, continuation)?;
+        for (message_id, sent_by_gent) in held {
+            retire(transaction, &message_id, command.host_epoch, sent_by_gent)?;
         }
-        for (message_id, _) in written {
+        for (message_id, sent_by_gent) in written {
             if super::agent_chat_steer_target::target(transaction, &message_id)?
                 .is_none_or(|(_, _, _, state)| state != "claimed")
             {
@@ -51,11 +53,16 @@ pub(super) fn stop(
             }
             mark(
                 transaction,
-                OnReturn::Withdraw,
+                if sent_by_gent {
+                    OnReturn::Cancel
+                } else {
+                    OnReturn::Withdraw
+                },
                 &message_id,
                 command.host_epoch,
             )?;
         }
+        super::usage_limit_resume::cancel(transaction, &conversation_id.0)?;
         request_interrupts(transaction, command, conversation_id)
     })
 }

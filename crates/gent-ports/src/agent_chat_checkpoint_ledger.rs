@@ -1,6 +1,7 @@
 use gent_types::{
-    AgentChatCheckpointRestore, AgentChatCheckpointRestored, AgentChatCheckpointSaved,
-    AgentChatFileCheckpoint, AgentChatRunId, AgentChatTurnCheckpointCapture,
+    AgentChatCheckpointFiles, AgentChatCheckpointPreparation, AgentChatCheckpointRestore,
+    AgentChatCheckpointRestored, AgentChatCheckpointSaved, AgentChatFileCheckpoint, AgentChatRunId,
+    AgentChatTurnCheckpointCapture,
 };
 
 use crate::LedgerError;
@@ -22,10 +23,17 @@ pub trait AgentChatCheckpointLedger: Send + Sync {
         conversation_id: &str,
     ) -> Result<Option<String>, LedgerError>;
 
-    fn restore_file_checkpoint(
+    fn prepare_checkpoint_restore(
+        &self,
+        restore: &AgentChatCheckpointRestore,
+        idempotency_key: &str,
+    ) -> Result<AgentChatCheckpointPreparation, LedgerError>;
+
+    fn settle_checkpoint_restore(
         &self,
         restore: &AgentChatCheckpointRestore,
         idempotency_key: &str,
         run_id: &AgentChatRunId,
+        files: &AgentChatCheckpointFiles,
     ) -> Result<AgentChatCheckpointRestored, LedgerError>;
 }

@@ -194,6 +194,7 @@ fn test_summary(conversation_id: &str) -> AgentChatConversationSummary {
         selection_pending: None,
         live_turn: None,
         worktree: None,
+        state: gent_types::AgentChatConversationState::default(),
         queue_delivery: None,
         containment: gent_types::Containment::Unsandboxed,
     }

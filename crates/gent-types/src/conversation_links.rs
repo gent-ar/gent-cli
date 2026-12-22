@@ -76,6 +76,8 @@ pub struct ConversationThreadState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_assistant_text: Option<String>,
     pub last_activity_unix_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::AgentChatConversationWorktree>,
 }
 
 impl ConversationThreadState {
@@ -100,6 +102,8 @@ pub struct LinkedConversationSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<DurableTurnPhase>,
     pub last_activity_unix_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::AgentChatConversationWorktree>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

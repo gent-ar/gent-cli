@@ -1,6 +1,6 @@
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
-use crate::{repository::Repository, runner::git};
+use crate::{link_guard::require_unlinked_tree, repository::Repository, runner::git};
 
 pub(crate) fn stash_save(
     repository: &Repository,
@@ -34,6 +34,10 @@ pub(crate) fn stash(
             WorkspaceGitErrorCode::StashChanged,
             format!("{selector} is no longer the stash {hash}; reload the stash list"),
         ));
+    }
+    if action != "drop" {
+        let untracked = format!("{hash}^3");
+        require_unlinked_tree(repository, &["HEAD", hash, &untracked], &[])?;
     }
     git(["stash", action, &selector])
         .succeed(repository.root())

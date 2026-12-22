@@ -27,7 +27,13 @@ fn applied(outcome: &CommandOutcome) -> (AgentChatCommandIntent, String, Option<
 fn selection_commands_switch_the_current_run_and_replay_their_receipt() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "select", AgentChatProvider::Codex, "gpt-5.6");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "select",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
     let effort = invoke(&runtime, "effort", Some(&conversation_id), "effort", "HIGH").unwrap();
     assert_eq!(applied(&effort).0, AgentChatCommandIntent::SelectEffort);
     assert_eq!(
@@ -104,7 +110,13 @@ fn context_cleared(
 fn a_typed_clear_names_its_command_and_a_clear_switch_does_not() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "cleared", AgentChatProvider::Codex, "gpt-5.6");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "cleared",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
     let typed = applied(&invoke(&runtime, "clear", Some(&conversation_id), "reset", "").unwrap());
     let typed_run = typed.2.unwrap();
     assert_eq!(
@@ -134,7 +146,13 @@ fn a_typed_clear_names_its_command_and_a_clear_switch_does_not() {
 fn new_and_fork_commands_apply_their_gent_intents() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "intents", AgentChatProvider::Codex, "gpt-5.6");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "intents",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
     let created = applied(&invoke(&runtime, "new", Some(&conversation_id), "new", "").unwrap());
     assert_eq!(created.0, AgentChatCommandIntent::CreateConversation);
     assert_ne!(created.1, conversation_id.0);
@@ -181,7 +199,13 @@ fn new_and_fork_commands_apply_their_gent_intents() {
 fn goal_command_sets_a_budgeted_goal_and_replays_by_receipt() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "goals", AgentChatProvider::Codex, "gpt-5.6");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "goals",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
     let goal = invoke(
         &runtime,
         "goal",
@@ -261,7 +285,13 @@ fn goal_command_sets_a_budgeted_goal_and_replays_by_receipt() {
 fn a_mode_switch_mid_turn_keeps_turn_blocked_commands_blocked() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let conversation_id = create(&runtime, "busy", AgentChatProvider::Codex, "gpt-5.6");
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "busy",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
     let accepted = runtime
         .agent_chat_intent(AgentChatIntentFrame::SendPrompt {
             request_id: AgentChatRequestId("prompt".into()),

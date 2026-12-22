@@ -18,7 +18,7 @@ use crate::provider_launch_budget::{ProbeRetry, ProviderLaunchError};
 #[path = "model_catalog_values.rs"]
 mod values;
 pub(crate) use values::{
-    PROVIDER_DEFAULT_MODEL, effort, provider_default_model, public_availability,
+    PROVIDER_DEFAULT_MODEL, effort, provider_default_model, public_availability, reported_efforts,
 };
 
 pub(crate) struct ProviderListing {

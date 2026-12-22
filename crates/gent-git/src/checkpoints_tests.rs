@@ -1,8 +1,21 @@
 use std::{fs, path::Path, process::Command};
 
-use super::{capture, discard, keep, restore};
+use gent_types::WorkspaceGitFailure;
 
-fn git(directory: &Path, args: &[&str]) -> String {
+use super::{Restoration, capture, discard, keep, plan_restore};
+
+fn restore(workspace: &Path, commit: &str) -> Result<Option<Vec<String>>, WorkspaceGitFailure> {
+    Ok(plan_restore(workspace, commit)?.map(|plan| {
+        let Restoration {
+            restored,
+            unrestored,
+        } = plan.apply();
+        assert_eq!(unrestored, Vec::<String>::new());
+        restored
+    }))
+}
+
+pub(super) fn git(directory: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args([
             "-c",
@@ -20,7 +33,7 @@ fn git(directory: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn repository() -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn repository() -> (tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     git(&root, &["init", "--quiet"]);
@@ -209,4 +222,70 @@ fn a_discarded_checkpoint_reference_is_gone() {
         ""
     );
     assert!(keep(&root, "../escape", &commit).is_err());
+}
+
+#[test]
+fn restore_keeps_files_that_were_ignored_at_the_checkpoint() {
+    let (_directory, root) = repository();
+    fs::create_dir(root.join("build")).unwrap();
+    fs::write(root.join("build").join("local.env"), "only copy\n").unwrap();
+    let commit = capture(&root).unwrap().unwrap().commit;
+    fs::write(root.join(".gitignore"), "").unwrap();
+    fs::write(root.join("created.txt"), "created during the turn\n").unwrap();
+
+    let restored = restore(&root, &commit).unwrap().unwrap();
+
+    assert_eq!(restored, vec![".gitignore", "created.txt"]);
+    assert_eq!(
+        fs::read_to_string(root.join("build").join("local.env")).unwrap(),
+        "only copy\n"
+    );
+}
+
+#[test]
+fn the_state_before_a_restore_holds_files_the_restore_overwrites_even_when_ignored() {
+    let (_directory, root) = repository();
+    fs::write(root.join("settings.env"), "then\n").unwrap();
+    let commit = capture(&root).unwrap().unwrap().commit;
+    fs::write(root.join(".gitignore"), "build/\nsettings.env\n").unwrap();
+    fs::write(root.join("settings.env"), "only copy\n").unwrap();
+    fs::write(root.join("created.txt"), "created\n").unwrap();
+
+    let plan = plan_restore(&root, &commit).unwrap().unwrap();
+    let before = plan.before.commit.clone();
+    plan.apply();
+    assert_eq!(
+        fs::read_to_string(root.join("settings.env")).unwrap(),
+        "then\n"
+    );
+    restore(&root, &before).unwrap().unwrap();
+
+    assert_eq!(
+        fs::read_to_string(root.join("settings.env")).unwrap(),
+        "only copy\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("created.txt")).unwrap(),
+        "created\n"
+    );
+}
+
+#[test]
+fn a_path_that_cannot_be_written_is_named_and_the_rest_is_still_restored() {
+    let (_directory, root) = repository();
+    let commit = capture(&root).unwrap().unwrap().commit;
+    fs::write(root.join("doomed.txt"), "edited\n").unwrap();
+    fs::remove_file(root.join("kept.txt")).unwrap();
+    fs::create_dir(root.join("kept.txt")).unwrap();
+    fs::write(root.join(".gitignore"), "build/\nkept.txt/\n").unwrap();
+    fs::write(root.join("kept.txt").join("secret"), "only copy\n").unwrap();
+
+    let restoration = plan_restore(&root, &commit).unwrap().unwrap().apply();
+
+    assert_eq!(restoration.unrestored, ["kept.txt"]);
+    assert_eq!(restoration.restored, [".gitignore", "doomed.txt"]);
+    assert_eq!(
+        fs::read_to_string(root.join("kept.txt").join("secret")).unwrap(),
+        "only copy\n"
+    );
 }

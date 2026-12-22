@@ -68,10 +68,10 @@ pub(super) fn waiting_frame(
             .iter()
             .any(|capability| capability == AGENT_CHAT_INTENTS_CAPABILITY),
         AgentChatIntentFrame::WaitForConversations { .. }
-        | AgentChatIntentFrame::CreateLinkedConversation {
-            wait_seconds: Some(_),
-            ..
-        } => supports(capabilities) && links_enabled(capabilities),
+        | AgentChatIntentFrame::SendToConversation { .. }
+        | AgentChatIntentFrame::CreateLinkedConversation(_) => {
+            supports(capabilities) && links_enabled(capabilities)
+        }
         AgentChatIntentFrame::WarmProvider(_) => warm_enabled(capabilities),
         _ => false,
     };
@@ -252,9 +252,10 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::Decision { .. }
             | AgentChatIntentFrame::Subscribe { .. }
             | AgentChatIntentFrame::ForkConversation { .. }
-            | AgentChatIntentFrame::CreateLinkedConversation { .. }
+            | AgentChatIntentFrame::CreateLinkedConversation(_)
             | AgentChatIntentFrame::SendToConversation { .. }
             | AgentChatIntentFrame::WaitForConversations { .. }
             | AgentChatIntentFrame::ListLinkedConversations { .. }
+            | AgentChatIntentFrame::ReadConversationHistory(_)
     )
 }

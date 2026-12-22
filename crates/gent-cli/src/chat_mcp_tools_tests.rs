@@ -19,7 +19,8 @@ fn every_chat_tool_explains_that_a_created_chat_is_a_real_conversation() {
             "gent_chat_run",
             "gent_chat_send",
             "gent_chat_wait",
-            "gent_chat_list"
+            "gent_chat_list",
+            "gent_chat_history"
         ]
     );
     let create = tools()[0]["description"].as_str().unwrap().to_owned();
@@ -104,6 +105,7 @@ fn the_chat_list_names_every_provider_its_readiness_and_its_models() {
         efforts: Vec::new(),
         default_effort: None,
         local: None,
+        ..CatalogModel::default()
     };
     let catalog = ModelCatalog {
         default_selection: ModelCatalogSelection {
@@ -167,4 +169,24 @@ async fn running_sub_agents_needs_one_to_four_tasks_with_a_prompt_each() {
         .await;
         assert!(refused.is_err());
     }
+}
+
+#[test]
+fn mode_and_isolation_accept_only_the_offered_words_and_default_to_the_safe_ones() {
+    use super::{Delegation, choice, run_tasks};
+    use gent_types::conversation_delegation::LinkedConversationIsolation::{Shared, Worktree};
+    let tasks = |isolation: serde_json::Value| {
+        run_tasks(&json!({"tasks": [{"label": "a", "prompt": "b", "isolation": isolation}]}))
+    };
+    assert_eq!(tasks(json!(null)).unwrap()[0].isolation, Shared);
+    assert_eq!(tasks(json!("worktree")).unwrap()[0].isolation, Worktree);
+    assert!(tasks(json!("container")).is_err());
+    let mode = |value| choice::<Delegation>(&json!({"mode": value}), "mode", &["async"]);
+    assert_eq!(mode("async").unwrap(), Some(Delegation::Async));
+    let refused = mode("wait").unwrap_err().to_string();
+    assert_eq!(refused, "mode must be one of: async");
+    assert_eq!(
+        choice::<Delegation>(&json!({}), "mode", &["async"]).unwrap(),
+        None
+    );
 }

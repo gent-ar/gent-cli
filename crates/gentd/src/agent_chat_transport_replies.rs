@@ -72,12 +72,24 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
             _ => Err("a provider warm-up requires one matching result"),
         },
         Frame::ForkConversation { .. } => shapes::forked(request, replies),
-        Frame::CreateLinkedConversation { .. } => {
-            links::linked_conversation_created(request, replies)
-        }
+        Frame::CreateLinkedConversation(_) => links::linked_conversation_created(request, replies),
         Frame::SendToConversation { .. } => links::conversation_message_delivered(request, replies),
         Frame::WaitForConversations { .. } => links::conversation_wait_settled(request, replies),
         Frame::ListLinkedConversations { .. } => links::conversation_links(request, replies),
+        Frame::ReadConversationHistory(read) => match replies {
+            [Frame::ConversationHistory(reply)]
+                if reply.request_id == read.request_id
+                    && reply.page.conversation_id
+                        == read
+                            .target_conversation_id
+                            .as_ref()
+                            .unwrap_or(&read.from_conversation_id)
+                            .0 =>
+            {
+                Ok(())
+            }
+            _ => Err("a history read requires one matching page"),
+        },
         Frame::SubscriptionEvent { .. }
         | Frame::SubscriptionEnded { .. }
         | Frame::Created { .. }
@@ -96,7 +108,8 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::LinkedConversationCreated { .. }
         | Frame::ConversationMessageDelivered { .. }
         | Frame::ConversationWaitSettled { .. }
-        | Frame::ConversationLinks { .. } => Err("agent chat response frames are server-only"),
+        | Frame::ConversationLinks { .. }
+        | Frame::ConversationHistory(_) => Err("agent chat response frames are server-only"),
     }
 }
 

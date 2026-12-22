@@ -193,6 +193,8 @@ where
         config.mcp_config.clone(),
     );
     let goals = Arc::new(GoalService::new(ledger.clone(), GoalAuthority::Approved));
+    let snapshots =
+        crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(ledger.clone());
     let runtime = PublicDriversRuntime::new_standalone_local(
         profile()?,
         coordinator,
@@ -201,6 +203,7 @@ where
         resolver,
     )?
     .with_internal_mcp(config.mcp_injection.clone())
+    .with_launch_observer(snapshots)
     .with_active_goal_resolver(goals)
     .with_attachment_roots(
         config.data_dir.join("attachments"),

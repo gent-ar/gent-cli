@@ -47,7 +47,7 @@ fn settled(runtime: &RuntimeFacade, conversation: &AgentChatConversationId) -> V
 async fn a_settled_side_question_reaches_followers_once_with_its_answer() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "top", ".");
+    let conversation = root(&runtime, "top", directory.path());
     let answered = ask(&runtime, &conversation, "answered");
     let cancelled = ask(&runtime, &conversation, "cancelled");
     assert!(settled(&runtime, &conversation).is_empty());
@@ -95,7 +95,7 @@ async fn a_settled_side_question_reaches_followers_once_with_its_answer() {
 async fn a_follower_matches_the_settled_fact_to_the_receipt_it_asked_with() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "top", ".");
+    let conversation = root(&runtime, "top", directory.path());
     let mut follower = super::projection_window_tests::connect(&runtime).await;
     write_json_frame(
         &mut follower,

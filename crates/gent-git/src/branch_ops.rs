@@ -1,8 +1,8 @@
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure, WorkspaceGitSequence};
 
 use crate::{
-    history::require_revision, repository::Repository, runner::git, status::sequence,
-    worktrees::require_branch_name,
+    history::require_revision, link_guard::require_unlinked_tree, repository::Repository,
+    runner::git, status::sequence, worktrees::require_branch_name,
 };
 
 pub(crate) fn commit(
@@ -36,6 +36,7 @@ pub(crate) fn checkout_branch(
     branch: &str,
 ) -> Result<(), WorkspaceGitFailure> {
     require_revision(branch)?;
+    require_unlinked_tree(repository, &["HEAD", branch], &[])?;
     if exists(repository, &format!("refs/heads/{branch}"))? {
         return git(["switch", "--no-guess", branch])
             .succeed(repository.root())
@@ -63,6 +64,7 @@ pub(crate) fn checkout_commit(
     commit: &str,
 ) -> Result<(), WorkspaceGitFailure> {
     require_revision(commit)?;
+    require_unlinked_tree(repository, &["HEAD", commit], &[])?;
     git(["switch", "--detach", commit])
         .succeed(repository.root())
         .map(drop)
@@ -77,6 +79,9 @@ pub(crate) fn create_branch(
     require_branch_name(repository, name)?;
     if let Some(start_point) = start_point {
         require_revision(start_point)?;
+    }
+    if checkout {
+        require_unlinked_tree(repository, &["HEAD", start_point.unwrap_or("HEAD")], &[])?;
     }
     let command = if checkout {
         git(["switch", "--create", name])
@@ -102,6 +107,7 @@ pub(crate) fn delete_branch(
 
 pub(crate) fn merge(repository: &Repository, branch: &str) -> Result<(), WorkspaceGitFailure> {
     require_revision(branch)?;
+    require_unlinked_tree(repository, &["HEAD", branch], &[])?;
     git(["merge", "--no-edit", branch])
         .succeed(repository.root())
         .map(drop)
@@ -112,6 +118,7 @@ pub(crate) fn cherry_pick(
     commit: &str,
 ) -> Result<(), WorkspaceGitFailure> {
     require_revision(commit)?;
+    require_unlinked_tree(repository, &["HEAD", commit], &[])?;
     git(["cherry-pick", commit])
         .succeed(repository.root())
         .map(drop)
@@ -124,6 +131,7 @@ pub(crate) fn abort(repository: &Repository) -> Result<(), WorkspaceGitFailure> 
         WorkspaceGitSequence::CherryPick => ["cherry-pick", "--abort"],
         WorkspaceGitSequence::Revert => ["revert", "--abort"],
     };
+    require_unlinked_tree(repository, &["HEAD", "ORIG_HEAD"], &[])?;
     git(command).succeed(repository.root()).map(drop)
 }
 
@@ -134,6 +142,7 @@ pub(crate) fn continue_operation(repository: &Repository) -> Result<(), Workspac
         WorkspaceGitSequence::CherryPick => ["cherry-pick", "--continue"],
         WorkspaceGitSequence::Revert => ["revert", "--continue"],
     };
+    require_unlinked_tree(repository, &["HEAD"], &[])?;
     git(command).succeed(repository.root()).map(drop)
 }
 

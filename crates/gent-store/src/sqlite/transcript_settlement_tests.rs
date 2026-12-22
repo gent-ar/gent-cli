@@ -178,7 +178,11 @@ fn a_final_drops_the_partials_it_supersedes_and_leaves_every_other_committed_fac
     let after = projected(&ledger);
     let kept = without(committed, &["p3"]);
     assert_eq!(&after[..kept.len()], kept.as_slice());
-    assert_eq!(after.len(), kept.len() + 2);
+    assert_eq!(after.len(), kept.len() + 3);
+    assert_eq!(
+        after.iter().filter(|event| event.kind == "summary").count(),
+        1
+    );
 }
 
 #[test]

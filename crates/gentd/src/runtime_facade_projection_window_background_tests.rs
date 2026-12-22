@@ -72,7 +72,7 @@ async fn window(
 async fn a_window_carries_a_settled_turn_while_its_background_subagent_still_runs() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let conversation = root(&runtime, "top", ".");
+    let conversation = root(&runtime, "top", directory.path());
     let first_prompt = running(&runtime, &conversation, "first");
     let (run_id, first_turn) = active_turn(&runtime, &conversation);
     let ledger = runtime.conversation_links().unwrap();

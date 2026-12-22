@@ -76,6 +76,7 @@ impl ModelCatalogSource for LocalModelSource {
                         file_name,
                         fit,
                     }),
+                    ..CatalogModel::default()
                 }
             })
             .collect();

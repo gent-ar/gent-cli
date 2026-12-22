@@ -59,6 +59,13 @@ impl History {
 }
 
 impl ConversationContentReader for History {
+    fn conversation_task_facts(
+        &self,
+        _: &str,
+    ) -> Result<Vec<gent_types::ConversationActivityFact>, LedgerError> {
+        Ok(Vec::new())
+    }
+
     fn conversation_message_ordinal(
         &self,
         _: &str,

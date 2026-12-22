@@ -1,7 +1,7 @@
 use gent_types::{PermissionCategory, PermissionRequest};
 
 pub(crate) fn requires_user_response(tool_name: &str) -> bool {
-    matches!(tool_name, "AskUserQuestion" | "ask_user")
+    PermissionRequest::asks_user(tool_name)
 }
 
 pub(crate) fn requires_human_decision(tool_name: &str) -> bool {

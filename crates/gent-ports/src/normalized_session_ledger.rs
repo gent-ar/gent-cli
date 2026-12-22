@@ -4,7 +4,7 @@ use gent_types::{
 
 use crate::LedgerError;
 
-pub trait NormalizedSessionBatchLedger: Send + Sync {
+pub trait NormalizedSessionBatchLedger: crate::ProviderUsageLedger + Send + Sync {
     fn append_normalized_session_batches(
         &self,
         batches: &[NormalizedSessionBatch],

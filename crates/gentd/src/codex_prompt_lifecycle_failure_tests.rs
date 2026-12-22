@@ -289,3 +289,43 @@ fn codex_compaction_observations_never_fail_the_owned_turn() {
     let settled = host.poll_active(HostEpoch(1)).unwrap();
     assert_eq!((settled.facts, settled.exited_runs), (1, 0));
 }
+
+#[test]
+fn a_reported_rate_limit_is_kept_for_the_meter_and_leaves_the_turn_running() {
+    use gent_ports::ProviderUsageLedger;
+    let directory = tempfile::tempdir().unwrap();
+    let (ledger, runner, mut host) = started_host(directory.path());
+    let mut effects = vec![CodexRunnerEffect::Fact(PublicWireFact::SessionStarted {
+        provider_session_id: "thread-a".into(),
+    })];
+    effects.extend(
+        normalize_public_frame(
+            PublicProvider::Codex,
+            &serde_json::json!({"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                "limitId": "codex",
+                "primary": {"usedPercent": 40, "resetsAt": 4_000_000_000_u64, "windowDurationMins": 300},
+                "secondary": {"usedPercent": 12, "resetsAt": 4_000_600_000_u64, "windowDurationMins": 10_080}
+            }}}),
+        )
+        .into_iter()
+        .map(CodexRunnerEffect::Fact),
+    );
+    runner.state.lock().unwrap().effects.push_back(effects);
+    let batch = host.poll_active(HostEpoch(1)).unwrap();
+    assert_eq!(batch.exited_runs, 0);
+    let usage = ledger.provider_usage().unwrap();
+    let limits = usage[0]
+        .limits
+        .iter()
+        .map(|limit| (limit.window.as_str(), limit.used_percent, limit.exhausted))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        limits,
+        [("primary", Some(40), false), ("secondary", Some(12), false)]
+    );
+    assert!(
+        !ledger.list_run_turns("run-a").unwrap()[0]
+            .phase
+            .is_terminal()
+    );
+}

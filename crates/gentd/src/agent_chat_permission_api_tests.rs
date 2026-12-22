@@ -24,6 +24,9 @@ use crate::{
     ordinary_lifecycle_router::{OrdinaryLifecycleHost, OrdinaryPublicLifecycleRouter},
 };
 
+#[path = "agent_chat_permission_linked_tests.rs"]
+mod linked_tests;
+
 fn pending(
     binding: &PermissionDecisionBinding,
     tool_name: &str,

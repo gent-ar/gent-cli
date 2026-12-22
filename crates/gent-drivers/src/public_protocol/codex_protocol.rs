@@ -6,6 +6,7 @@ use super::{PublicCompactionObservation, PublicWireFact};
 mod failure;
 mod output;
 mod plan;
+mod rate_limits;
 mod stream;
 mod subagent;
 #[path = "codex_protocol_support.rs"]
@@ -38,6 +39,7 @@ pub(super) fn normalize(frame: &Value) -> Vec<PublicWireFact> {
         Some("thread/compacted") => vec![PublicWireFact::Compaction(
             PublicCompactionObservation::Completed,
         )],
+        Some("account/rateLimits/updated") => rate_limits::updated(frame),
         Some("error") => Vec::new(),
         Some(method) if method.ends_with("requestApproval") => attention(),
         Some(method) if housekeeping(method) => Vec::new(),

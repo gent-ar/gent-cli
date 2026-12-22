@@ -65,24 +65,8 @@ impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifac
     ) -> Result<FrozenConversationContext, RuntimeError> {
         match request.context_policy {
             ContextPolicy::Clear => cleared(request),
-            ContextPolicy::Preserve => self.preserved(request, &|_| true, true),
+            ContextPolicy::Preserve => self.preserved(request, &|_| true, None),
         }
-    }
-
-    fn preserved(
-        &self,
-        request: &ConversationContextRequest,
-        keep: &dyn Fn(&ConversationContentEntry) -> bool,
-        imports: bool,
-    ) -> Result<FrozenConversationContext, RuntimeError> {
-        let (entries, exhausted) = if request.context_through_ordinal == 0 {
-            (Vec::new(), true)
-        } else {
-            let (mut entries, exhausted) = self.entries(request, MAX_ENTRIES)?;
-            entries.retain(|entry| keep(entry));
-            (entries, exhausted)
-        };
-        self.artifact(request, entries, imports, None, !exhausted)
     }
 
     fn artifact(
@@ -92,6 +76,7 @@ impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifac
         imports: bool,
         summary: Option<ConversationContextSummary>,
         omitted: bool,
+        task_list: Option<String>,
     ) -> Result<FrozenConversationContext, RuntimeError> {
         let (mut transcript_events, dropped) =
             self.transcript(request, &entries, imports, MAX_TRANSCRIPT_EVENTS)?;
@@ -103,8 +88,7 @@ impl<L: ConversationContentReader + TranscriptLedger> ConversationContextArtifac
         let mut artifact = FrozenConversationContext::cleared(request.conversation_id.clone());
         artifact.context_through_ordinal = request.context_through_ordinal;
         artifact.summary = summary;
-        // The empty artifact accounts for the envelope and summary. Both digests
-        // retain their encoded lengths, and changing false to true saves one byte.
+        artifact.task_list = task_list;
         let envelope_bytes = json_len(&artifact).map_err(context_encoding_error)?;
         let budget = MAX_ENCODED_BYTES
             .checked_sub(envelope_bytes)

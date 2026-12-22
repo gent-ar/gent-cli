@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub const AGENT_CHAT_PERMISSIONS_CAPABILITY: &str = "agent-chat-permissions-v1";
 pub const AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY: &str =
     "agent-chat-permission-command-grants-v1";
+pub const AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY: &str = "agent-chat-linked-permissions-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -28,6 +29,12 @@ pub enum AgentChatPermissionFrame {
     Respond {
         request_id: AgentChatRequestId,
         receipt_id: gent_types::ReceiptId,
+        response: PermissionDecisionResponse,
+    },
+    RespondLinked {
+        request_id: AgentChatRequestId,
+        receipt_id: gent_types::ReceiptId,
+        parent_conversation_id: AgentChatConversationId,
         response: PermissionDecisionResponse,
     },
     Accepted {

@@ -21,6 +21,7 @@ pub(crate) fn history(
     }
     let output = git([
         "log".to_owned(),
+        "--no-show-signature".to_owned(),
         "-z".to_owned(),
         "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ae%x1f%aI".to_owned(),
         format!("--skip={skip}"),

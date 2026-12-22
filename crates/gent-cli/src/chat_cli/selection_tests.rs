@@ -16,6 +16,7 @@ fn model(id: &str, is_default: bool, default_effort: Option<AgentChatEffort>) ->
         efforts: Vec::new(),
         default_effort,
         local: None,
+        ..CatalogModel::default()
     }
 }
 

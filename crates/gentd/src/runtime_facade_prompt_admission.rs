@@ -3,15 +3,17 @@ use gent_protocol::sandbox_unavailable::SandboxUnavailable;
 use gent_types::AgentChatConversationSummary;
 
 use crate::agent_chat_intent_error::AgentChatIntentError;
+use crate::workspace_git_gate::occupancy::{self, Admission};
 
 impl super::RuntimeFacade {
     pub(super) fn require_prompt_admission(
         &self,
         conversation_id: &str,
-    ) -> Result<(), AgentChatIntentError> {
+    ) -> Result<Option<Admission>, AgentChatIntentError> {
         let Some(summary) = self.conversation_summary(conversation_id) else {
-            return Ok(());
+            return Ok(None);
         };
+        let admission = summary.execution_path().map(occupancy::admit);
         require_workspace(&summary)?;
         let provider = summary.selection.provider;
         crate::permission_backend_registry::require(provider, summary.containment).map_err(
@@ -24,7 +26,8 @@ impl super::RuntimeFacade {
                     reason,
                 )
             },
-        )
+        )?;
+        Ok(admission)
     }
 
     fn conversation_summary(&self, conversation_id: &str) -> Option<AgentChatConversationSummary> {
@@ -51,10 +54,9 @@ fn require_workspace(summary: &AgentChatConversationSummary) -> Result<(), Agent
 pub(crate) fn admitted_conversation(frame: &AgentChatIntentFrame) -> Option<&str> {
     match frame {
         AgentChatIntentFrame::WarmProvider(warm) => Some(&warm.conversation_id.0),
-        AgentChatIntentFrame::CreateLinkedConversation {
-            parent_conversation_id,
-            ..
-        } => Some(&parent_conversation_id.0),
+        AgentChatIntentFrame::CreateLinkedConversation(create) => {
+            Some(&create.parent_conversation_id.0)
+        }
         AgentChatIntentFrame::SendPrompt {
             conversation_id, ..
         }
@@ -112,7 +114,7 @@ pub(crate) fn prompt_admission_error(
 
 #[cfg(test)]
 mod tests {
-    use gent_protocol::AgentChatIntentFrame;
+    use gent_protocol::{AgentChatIntentFrame, conversation_links::LinkedConversationCreate};
     use gent_types::{AgentChatConversationId, AgentChatRequestId, ReceiptId};
 
     use super::{admitted_conversation, prompt_admission_error, prompt_intent};
@@ -125,18 +127,15 @@ mod tests {
             conversation_id: AgentChatConversationId("warmed".into()),
             run_id: gent_types::AgentChatRunId("run".into()),
         });
-        let linked = AgentChatIntentFrame::CreateLinkedConversation {
-            request_id: AgentChatRequestId("linked".into()),
-            receipt_id: ReceiptId("linked".into()),
-            parent_conversation_id: AgentChatConversationId("parent".into()),
-            workspace_path: None,
-            provider: None,
-            model: None,
-            label: "child".into(),
+        let linked = AgentChatIntentFrame::CreateLinkedConversation(LinkedConversationCreate {
             prompt: Some("start".into()),
-            origin_tool_use_id: None,
-            wait_seconds: None,
-        };
+            ..LinkedConversationCreate::new(
+                AgentChatRequestId("linked".into()),
+                ReceiptId("linked".into()),
+                AgentChatConversationId("parent".into()),
+                "child".into(),
+            )
+        });
         assert_eq!(admitted_conversation(&warm), Some("warmed"));
         assert_eq!(admitted_conversation(&linked), Some("parent"));
     }

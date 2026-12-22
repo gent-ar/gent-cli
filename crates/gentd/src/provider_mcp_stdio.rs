@@ -135,7 +135,10 @@ impl StdioPeer {
             || !spec.cwd.is_absolute()
             || spec.pins.is_empty()
             || spec.timeout.is_zero()
-            || spec.timeout > Duration::from_secs(300)
+            || spec.timeout
+                > Duration::from_secs(u64::from(
+                    gent_types::internal_tools::CHAT_TOOL_TIMEOUT_SECONDS,
+                ))
             || !spec.authority.path().is_dir()
         {
             return Err(Error::Protocol);

@@ -3,9 +3,11 @@
 use gent_ports::{
     ConversationContentReader, ConversationPromptLedger, ConversationPromptSave, LedgerError,
 };
-use gent_types::{ConversationContentPage, ConversationMessage, ConversationPrompt};
+use gent_types::{
+    ConversationActivityFact, ConversationContentPage, ConversationMessage, ConversationPrompt,
+};
 
-use super::{SqliteLedger, conversation_prompts};
+use super::{SqliteLedger, conversation_prompts, task_facts};
 
 impl ConversationPromptLedger for SqliteLedger {
     fn save_conversation_prompt(
@@ -44,5 +46,12 @@ impl ConversationContentReader for SqliteLedger {
         limit: u16,
     ) -> Result<ConversationContentPage, LedgerError> {
         conversation_prompts::content(self, conversation_id, before_ordinal, limit)
+    }
+
+    fn conversation_task_facts(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<ConversationActivityFact>, LedgerError> {
+        task_facts::current(&*self.lock()?, conversation_id)
     }
 }

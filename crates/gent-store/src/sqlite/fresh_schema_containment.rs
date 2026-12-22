@@ -145,20 +145,56 @@ pub(super) fn ensure_status_indexes(
     add_status_indexes(&transaction)?;
     add_turn_checkpoints(&transaction)?;
     transaction
-        .execute_batch(include_str!("fresh_schema_conversation_worktrees.sql"))
+        .execute_batch(concat!(
+            include_str!("fresh_schema_conversation_worktrees.sql"),
+            include_str!("fresh_schema_conversation_wakes.sql"),
+            include_str!("fresh_schema_task_facts.sql"),
+            include_str!("fresh_schema_restored_turns.sql")
+        ))
         .map_err(storage_error)?;
+    add_conversation_states(&transaction)?;
     transaction.commit().map_err(storage_error)
 }
 
-fn add_turn_checkpoints(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
-    if !has_table(transaction, "agent_chat_file_checkpoints")?
-        || has_column(transaction, "agent_chat_file_checkpoints", "commit_oid")?
+fn add_conversation_states(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    if has_table(transaction, "agent_chat_conversation_states")?
+        || !has_tables(
+            transaction,
+            &[
+                "agent_chat_conversations",
+                "agent_chat_projection_events",
+                "agent_chat_transcript_events",
+                "pending_provider_permissions",
+                "turns",
+            ],
+        )?
     {
         return Ok(());
     }
     transaction
-        .execute_batch(include_str!("fresh_schema_turn_checkpoints.sql"))
+        .execute_batch(include_str!("fresh_schema_conversation_states.sql"))
         .map_err(storage_error)
+}
+
+fn add_turn_checkpoints(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    if !has_table(transaction, "agent_chat_file_checkpoints")? {
+        return Ok(());
+    }
+    for (column, step) in [
+        (
+            "commit_oid",
+            include_str!("fresh_schema_turn_checkpoints.sql"),
+        ),
+        (
+            "before_restore",
+            include_str!("fresh_schema_restore_checkpoints.sql"),
+        ),
+    ] {
+        if !has_column(transaction, "agent_chat_file_checkpoints", column)? {
+            transaction.execute_batch(step).map_err(storage_error)?;
+        }
+    }
+    Ok(())
 }
 
 fn add_status_indexes(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {

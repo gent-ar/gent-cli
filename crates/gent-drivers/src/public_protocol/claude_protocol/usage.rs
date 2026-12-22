@@ -3,12 +3,9 @@ use serde_json::Value;
 
 pub(crate) fn context_usage(event: &Value) -> Option<NormalizedProviderEvent> {
     let usage = token_usage(event.pointer("/message/usage")?)?;
-    let window_tokens = event
-        .pointer("/message/usage/context_window")
-        .and_then(Value::as_u64);
     Some(NormalizedProviderEvent::ContextUsage {
         used_tokens: usage.prompt_tokens(),
-        window_tokens,
+        window_tokens: None,
     })
 }
 

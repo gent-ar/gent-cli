@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use gent_ports::{AgentChatProjectionLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger};
-use gent_protocol::AgentChatIntentFrame;
+use gent_protocol::{AgentChatIntentFrame, conversation_links::LinkedConversationCreate};
 use gent_runtime::{
     AgentChatReadService,
     catalog::{RuntimeCapabilityFeature, RuntimeCapabilityProfile},
@@ -29,6 +29,8 @@ mod interrupt_idle_tests;
 mod projection_window_tests;
 #[path = "runtime_facade_conversation_links_refusal_tests.rs"]
 mod refusal_tests;
+#[path = "runtime_facade_restore_admission_tests.rs"]
+mod restore_admission_tests;
 #[path = "runtime_facade_side_question_answer_tests.rs"]
 mod side_question_answer_tests;
 #[path = "runtime_facade_side_question_busy_tests.rs"]
@@ -133,22 +135,22 @@ pub(super) async fn facade_with(
 pub(super) fn root(
     runtime: &RuntimeFacade,
     key: &str,
-    workspace_path: &str,
+    workspace: impl AsRef<std::path::Path>,
 ) -> AgentChatConversationId {
-    root_with_selection(runtime, key, workspace_path, selection())
+    root_with_selection(runtime, key, workspace, selection())
 }
 
 pub(super) fn root_with_selection(
     runtime: &RuntimeFacade,
     key: &str,
-    workspace_path: &str,
+    workspace: impl AsRef<std::path::Path>,
     selection: AgentChatSelection,
 ) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("create-receipt-{key}")),
-            workspace_path: workspace_path.into(),
+            workspace_path: workspace.as_ref().display().to_string(),
             selection: Some(selection),
         })
         .unwrap();
@@ -166,18 +168,17 @@ fn create_linked(
     parent: &AgentChatConversationId,
     label: &str,
 ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
-    runtime.agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-        request_id: AgentChatRequestId(format!("linked-{key}")),
-        receipt_id: ReceiptId(format!("linked-receipt-{key}")),
-        parent_conversation_id: parent.clone(),
-        workspace_path: None,
-        provider: None,
-        model: None,
-        label: label.into(),
-        prompt: None,
-        origin_tool_use_id: Some(format!("tool-{key}")),
-        wait_seconds: None,
-    })
+    runtime.agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+        LinkedConversationCreate {
+            origin_tool_use_id: Some(format!("tool-{key}")),
+            ..LinkedConversationCreate::new(
+                AgentChatRequestId(format!("linked-{key}")),
+                ReceiptId(format!("linked-receipt-{key}")),
+                parent.clone(),
+                label.into(),
+            )
+        },
+    ))
 }
 
 pub(super) fn child(

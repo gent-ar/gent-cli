@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::{HistoryItem, HistoryWindow, INTERRUPTED_ROLE, timeline};
 
+const TASK_LIST_ROLE: &str = "Task list of the earlier conversation";
 const MIN_INTERRUPTED_REPLY_BYTES: usize = 256;
 
 pub(super) fn bounded_history_prompt(
@@ -14,6 +15,10 @@ pub(super) fn bounded_history_prompt(
 ) -> Option<(String, HistoryWindow)> {
     let tag = history_tag(context);
     let mut items = timeline(context);
+    items.extend(context.task_list.as_ref().map(|list| HistoryItem {
+        role: TASK_LIST_ROLE,
+        text: Cow::Borrowed(list.as_str()),
+    }));
     for item in &mut items {
         truncate(&mut item.text, limit.saturating_sub(user_prompt.len()) / 4);
     }
@@ -72,6 +77,9 @@ fn history_tag(context: &FrozenConversationContext) -> String {
         digest.update(summary.covers_through_ordinal.to_be_bytes());
         digest.update(Sha256::digest(summary.text.as_bytes()));
     }
+    if let Some(list) = &context.task_list {
+        digest.update(Sha256::digest(list.as_bytes()));
+    }
     let digest = digest.finalize();
     hex::encode(digest)[..12].to_owned()
 }
@@ -87,7 +95,7 @@ fn render(
     user_prompt: &str,
 ) -> String {
     let omitted = if earlier_history_omitted {
-        "Earlier history was omitted to fit Gent's limit.\n\n"
+        "Earlier history was omitted to fit Gent's limit. Read it with the gent_chat_history tool when you need it.\n\n"
     } else {
         ""
     };

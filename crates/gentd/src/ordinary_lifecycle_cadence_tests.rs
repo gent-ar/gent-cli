@@ -300,6 +300,7 @@ fn summary(provider: AgentChatProvider) -> AgentChatConversationSummary {
         containment: gent_types::Containment::Unsandboxed,
         live_turn: None,
         worktree: None,
+        state: gent_types::AgentChatConversationState::default(),
     }
 }
 

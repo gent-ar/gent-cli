@@ -7,6 +7,7 @@ use super::{
     mcp_stdio::Spec,
 };
 use crate::contained_claude_mcp::HostMcpConfig;
+use gent_types::internal_tools::{CHAT_SERVER_NAME, CHAT_TOOL_TIMEOUT_SECONDS};
 use std::{collections::BTreeMap, fs::File, path::Path, sync::Arc, time::Duration};
 
 pub struct McpOwner {
@@ -136,7 +137,7 @@ impl McpOwner {
                 cwd: canonical.clone(),
                 pins,
                 secrets,
-                timeout: Duration::from_secs(120),
+                timeout: tool_timeout(name),
             });
             routes.insert(id.clone(), Route::new(name.clone(), peer.clone())?);
             peers.push(peer);
@@ -209,4 +210,12 @@ impl McpOwner {
         }
         Ok(())
     }
+}
+
+fn tool_timeout(server: &str) -> Duration {
+    Duration::from_secs(if server == CHAT_SERVER_NAME {
+        u64::from(CHAT_TOOL_TIMEOUT_SECONDS)
+    } else {
+        120
+    })
 }

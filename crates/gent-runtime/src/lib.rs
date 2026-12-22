@@ -64,9 +64,11 @@ mod runtime_update_planner;
 mod runtime_update_successor;
 mod tool_sources;
 mod turn_follow;
+mod usage_limit_resume;
 mod workspaces;
 pub use agent_chat_dispatch::{
-    AgentChatPromptDispatchAuthority, AgentChatPromptDispatchResult, AgentChatPromptDispatchService,
+    AgentChatPromptDispatchAuthority, AgentChatPromptDispatchResult,
+    AgentChatPromptDispatchService, PromptLaunchObserver,
 };
 pub use agent_chat_prompts::{
     AgentChatPromptAuthority, AgentChatPromptRequest, AgentChatPromptResult, AgentChatPromptService,
@@ -145,6 +147,7 @@ pub use runtime_update_successor::{
     RuntimeUpdateSuccessorResult,
 };
 pub use turn_follow::{TurnFollowRead, TurnFollowRequest, TurnFollowService};
+pub use usage_limit_resume::UsageLimitResumeService;
 #[derive(Clone, Debug)]
 pub struct Coordinator<L> {
     ledger: L,

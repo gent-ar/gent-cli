@@ -28,12 +28,16 @@ fn runtime(directory: &std::path::Path) -> RuntimeFacade {
     .unwrap()
 }
 
-fn conversation(runtime: &RuntimeFacade, key: &str) -> AgentChatConversationId {
+fn conversation(
+    runtime: &RuntimeFacade,
+    key: &str,
+    workspace: &std::path::Path,
+) -> AgentChatConversationId {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("receipt-create-{key}")),
-            workspace_path: ".".into(),
+            workspace_path: workspace.display().to_string(),
             selection: Some(AgentChatSelection {
                 provider: AgentChatProvider::Claude,
                 model: "haiku".into(),
@@ -92,8 +96,8 @@ async fn next_summary(reader: &mut tokio::io::DuplexStream) -> (String, Option<S
 async fn a_title_change_of_any_unfollowed_conversation_reaches_the_summary_follower() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let first = conversation(&runtime, "first");
-    let second = conversation(&runtime, "second");
+    let first = conversation(&runtime, "first", directory.path());
+    let second = conversation(&runtime, "second", directory.path());
     let start = runtime
         .agent_chat_summary_changes(0)
         .unwrap()
@@ -152,8 +156,8 @@ async fn a_title_change_of_any_unfollowed_conversation_reaches_the_summary_follo
 fn an_archived_conversation_is_never_reported_as_a_summary_change() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
-    let kept = conversation(&runtime, "kept");
-    let archived = conversation(&runtime, "archived");
+    let kept = conversation(&runtime, "kept", directory.path());
+    let archived = conversation(&runtime, "archived", directory.path());
     rename(&runtime, &archived, "rename-archived", Some("Gone"));
     runtime
         .agent_chat_intent(AgentChatIntentFrame::ArchiveConversation {
@@ -184,8 +188,8 @@ fn a_summary_lists_only_the_mcp_servers_the_conversations_next_run_gets() {
     let directory = tempfile::tempdir().unwrap();
     let mut runtime = runtime(directory.path());
     runtime.mcp_server_names = vec!["gent-browser".into(), "gent-canvas".into()];
-    let browserless = conversation(&runtime, "browserless");
-    let untouched = conversation(&runtime, "untouched");
+    let browserless = conversation(&runtime, "browserless", directory.path());
+    let untouched = conversation(&runtime, "untouched", directory.path());
     runtime
         .coordinator
         .save_conversation_config(&AgentChatConversationConfigRecord {

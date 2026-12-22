@@ -1,5 +1,5 @@
 use gent_ports::{AgentChatPromptDispatchLedger, ConversationArtifactLedger};
-use gent_protocol::AgentChatIntentFrame;
+use gent_protocol::{AgentChatIntentFrame, conversation_links::LinkedConversationCreate};
 use gent_runtime::conversation_label_title::label_title;
 use gent_types::{AgentChatRequestId, ConversationMessageDelivery, DurableTurnPhase, ReceiptId};
 
@@ -11,7 +11,7 @@ async fn a_child_inherits_its_parents_workspace_and_selection_and_is_told_who_cr
     let directory = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", &workspace.path().display().to_string());
+    let top = root(&runtime, "top", workspace.path());
     let planner = child(&runtime, "planner", &top, "the planner");
     let worker = child(&runtime, "worker", &planner, "the worker");
 
@@ -46,7 +46,7 @@ async fn a_child_inherits_its_parents_workspace_and_selection_and_is_told_who_cr
 async fn addressing_an_idle_conversation_queues_one_prompt_and_names_the_target() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
 
     let delivered = runtime
@@ -83,7 +83,7 @@ async fn addressing_an_idle_conversation_queues_one_prompt_and_names_the_target(
 async fn addressing_a_working_conversation_queues_into_the_turn_without_interrupting_it() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
     running(&runtime, &worker, "worker");
 
@@ -119,7 +119,7 @@ async fn addressing_a_working_conversation_queues_into_the_turn_without_interrup
 async fn a_bounded_wait_reports_an_honest_partial_result_rather_than_failing() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
     running(&runtime, &worker, "worker");
 
@@ -154,7 +154,7 @@ async fn a_bounded_wait_reports_an_honest_partial_result_rather_than_failing() {
 async fn a_settled_conversation_ends_the_wait_and_returns_its_last_reply() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
 
     let settled = runtime
@@ -176,7 +176,7 @@ async fn a_settled_conversation_ends_the_wait_and_returns_its_last_reply() {
 async fn a_wait_ends_when_the_target_settles_rather_than_at_its_timeout() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let worker = child(&runtime, "worker", &top, "the worker");
     let prompt = running(&runtime, &worker, "worker");
     let ledger = runtime.conversation_links().unwrap().clone();
@@ -213,7 +213,7 @@ async fn a_wait_ends_when_the_target_settles_rather_than_at_its_timeout() {
 async fn listing_a_thread_returns_the_parent_and_every_child_with_its_label() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let planner = child(&runtime, "planner", &top, "the planner");
     let worker = child(&runtime, "worker", &planner, "the worker");
     let reviewer = child(&runtime, "reviewer", &planner, "the reviewer");
@@ -247,7 +247,7 @@ async fn listing_a_thread_returns_the_parent_and_every_child_with_its_label() {
 async fn a_child_created_with_a_label_is_titled_with_that_label() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let audit = child(&runtime, "audit", &top, "  Bounds audit  ");
 
     assert_eq!(title(&runtime, &audit).as_deref(), Some("Bounds audit"));
@@ -257,7 +257,7 @@ async fn a_child_created_with_a_label_is_titled_with_that_label() {
 async fn a_conversation_created_without_a_label_has_no_title() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
 
     assert_eq!(title(&runtime, &top), None);
 }
@@ -266,7 +266,7 @@ async fn a_conversation_created_without_a_label_has_no_title() {
 async fn creating_a_child_leaves_the_parents_title_untouched() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     runtime
         .conversation_links()
         .unwrap()
@@ -287,25 +287,25 @@ fn spawn_and_wait(
     parent: &gent_types::AgentChatConversationId,
     wait_seconds: u32,
 ) -> Result<Vec<AgentChatIntentFrame>, crate::agent_chat_intent_error::AgentChatIntentError> {
-    runtime.agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation {
-        request_id: AgentChatRequestId(format!("spawn-{key}")),
-        receipt_id: ReceiptId(format!("spawn-receipt-{key}")),
-        parent_conversation_id: parent.clone(),
-        workspace_path: None,
-        provider: None,
-        model: None,
-        label: key.into(),
-        prompt: Some("do the work".into()),
-        origin_tool_use_id: None,
-        wait_seconds: Some(wait_seconds),
-    })
+    runtime.agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+        LinkedConversationCreate {
+            prompt: Some("do the work".into()),
+            wait_seconds: Some(wait_seconds),
+            ..LinkedConversationCreate::new(
+                AgentChatRequestId(format!("spawn-{key}")),
+                ReceiptId(format!("spawn-receipt-{key}")),
+                parent.clone(),
+                key.into(),
+            )
+        },
+    ))
 }
 
 #[tokio::test]
 async fn a_spawn_that_outlasts_its_timeout_says_so_and_adds_no_wait_row() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
 
     let replies = spawn_and_wait(&runtime, "slow", &top, 0).unwrap();
 
@@ -330,7 +330,7 @@ async fn a_spawn_that_outlasts_its_timeout_says_so_and_adds_no_wait_row() {
 async fn stopping_the_parent_interrupts_every_sub_agent_it_is_waiting_for() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     running(&runtime, &top, "top");
     let run_id = runtime.thread_state(&top).unwrap().run_id;
 
@@ -386,7 +386,7 @@ async fn stopping_the_parent_interrupts_every_sub_agent_it_is_waiting_for() {
 async fn chats_stop_nesting_at_three_levels() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = facade(directory.path()).await;
-    let top = root(&runtime, "top", ".");
+    let top = root(&runtime, "top", directory.path());
     let one = child(&runtime, "one", &top, "one");
     let two = child(&runtime, "two", &one, "two");
     let three = child(&runtime, "three", &two, "three");

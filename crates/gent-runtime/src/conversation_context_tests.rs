@@ -20,6 +20,13 @@ struct Reader {
 }
 
 impl ConversationContentReader for Reader {
+    fn conversation_task_facts(
+        &self,
+        _: &str,
+    ) -> Result<Vec<gent_types::ConversationActivityFact>, LedgerError> {
+        Ok(Vec::new())
+    }
+
     fn conversation_message_ordinal(&self, _: &str, _: &str) -> Result<Option<u64>, LedgerError> {
         unreachable!("this fixture projects an explicit history boundary")
     }

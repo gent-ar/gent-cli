@@ -12,6 +12,8 @@ use tokio::io::AsyncWrite;
 use crate::api::RuntimeApi;
 use crate::transport::write_error;
 
+pub(crate) mod state;
+
 pub(crate) async fn dispatch<S, R>(
     stream: &mut S,
     runtime: &R,

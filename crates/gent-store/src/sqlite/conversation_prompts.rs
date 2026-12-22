@@ -73,12 +73,13 @@ pub(super) fn content(
     limit: u16,
 ) -> Result<ConversationContentPage, LedgerError> {
     let connection = ledger.lock()?;
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(concat!(
         "SELECT m.message_id, m.turn_id, m.run_id, o.ordinal, m.text, m.text_digest_sha256
          FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id
-         WHERE o.conversation_id = ?1 AND (?2 IS NULL OR o.ordinal < ?2)
-         ORDER BY o.ordinal DESC LIMIT ?3",
-    ).map_err(storage_error)?;
+         WHERE o.conversation_id = ?1 AND (?2 IS NULL OR o.ordinal < ?2) AND ",
+        super::hidden_turns::visible_turn!("m.turn_id"),
+        " ORDER BY o.ordinal DESC LIMIT ?3",
+    )).map_err(storage_error)?;
     let requested = usize::from(limit.clamp(1, 100));
     let entries = statement
         .query_map(

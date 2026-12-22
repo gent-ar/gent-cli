@@ -1,6 +1,10 @@
 //! Single catalog for daemon-injected Gent MCP servers and their exact tools.
 use serde_json::{Value, json};
 
+use crate::conversation_delegation::{
+    MAX_CONVERSATION_HISTORY_BYTES, MIN_CONVERSATION_HISTORY_BYTES,
+};
+
 pub const CHAT_SERVER_NAME: &str = "gent-chat";
 
 pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, "gent-goal"];
@@ -15,7 +19,9 @@ gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again. 
 this conversation's provider and model unless you pass provider and model to gent_chat_create; \
 gent_chat_list reports which providers are ready and the models each one offers. When a piece of \
 work should run on another provider or model and you need its answer back, as from a sub-agent, \
-call gent_chat_run: it runs the tasks in parallel and returns each final answer.";
+call gent_chat_run: it runs the tasks in parallel and returns each final answer. Pass mode async \
+to keep working instead: Gent sends you a message when those sub-agents finish. When this \
+conversation's earlier history was omitted from your context, read it with gent_chat_history.";
 
 const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside this one. \
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
@@ -33,7 +39,8 @@ is already working the message is steered into the turn in flight. Returns how i
 const WAIT_DESCRIPTION: &str = "Block until the named Gent chats finish what they are doing, or \
 until timeoutSeconds elapses. This call does not return while they are still working, so do not \
 call it before you have given them something to do. On timeout it returns honestly, reporting \
-each chat's phase and timedOut true, rather than failing. Returns each chat's final phase and the \
+each chat's phase and timedOut true, rather than failing, and Gent sends you a message when a \
+chat you created finishes later, so do not wait again in a loop. Returns each chat's final phase and the \
 last thing it said.";
 
 const LIST_DESCRIPTION: &str = "List the Gent chats in this conversation's thread: the chat that \
@@ -43,16 +50,26 @@ provider a new chat can run on, whether that provider is ready, and the model id
 are the values gent_chat_create accepts for provider and model.";
 
 const RUN_DESCRIPTION: &str = "Delegate work to sub-agents on any provider and model and get \
-their answers back in this tool result. Each task starts its own Gent chat, shown under this one, \
+their answers back in this tool result, or, with mode async, in the background. Each task starts its own Gent chat, shown under this one, \
 and the tasks run in parallel; this call returns when all of them finish or timeoutSeconds \
 elapses. A sub-agent sees only its prompt, so make it self-contained. Stopping this turn stops \
 them. Each result carries the final answer or an error code; one that timed out keeps running and \
-gent_chat_wait can collect it. Take provider and model from gent_chat_list. Chats nest at most \
+Gent sends you a message when it finishes. With mode async this call returns the conversationIds \
+at once and Gent sends you one message when they finish: do not poll, go on with other work or end \
+your turn, then read the answers with gent_chat_wait. At most 8 sub-agents run at once under one \
+root chat, and none gets broader permissions than this chat. Take provider and model from gent_chat_list. Chats nest at most \
 three levels below the first one.";
+
+const HISTORY_DESCRIPTION: &str = "Read this conversation's stored history, newest page first, when \
+earlier history was omitted from your context after a provider switch or a compaction. Entries in \
+a page are oldest first. To go further back, call again with beforeOrdinal set to the page's \
+earlierBeforeOrdinal; a page without it reaches the beginning. It reads this conversation and the \
+chats above it that led to its creation, and nothing else.";
 
 const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
 fn chat_tools() -> Vec<Value> {
+    let isolation = json!({"type": "string", "enum": ["shared", "worktree"], "description": "worktree gives the new chat its own Git worktree and branch from the last commit; uncommitted changes are not in it [default: shared, this conversation's files]"});
     let mut tools = vec![
         json!({
             "name": "gent_chat_create",
@@ -66,7 +83,8 @@ fn chat_tools() -> Vec<Value> {
                     "workspacePath": {"type": "string", "description": "Workspace for the new chat [default: this conversation's workspace]"},
                     "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL, "description": "Provider the new chat runs on, from gent_chat_list [default: this conversation's provider]"},
                     "model": {"type": "string", "description": "Model id the new chat runs on, from gent_chat_list [default: this conversation's model, or the provider's default model when provider differs]"},
-                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                    "mode": {"type": "string", "enum": ["async"], "description": "Gent sends you a message when the opening prompt finishes [default: you are not told]"},
+                    "isolation": isolation
                 }
             }
         }),
@@ -84,11 +102,12 @@ fn chat_tools() -> Vec<Value> {
                             "label": {"type": "string", "description": "Short name the user sees for the sub-agent"},
                             "prompt": {"type": "string", "description": "Self-contained task"},
                             "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL},
-                            "model": {"type": "string"}
+                            "model": {"type": "string"},
+                            "isolation": isolation
                         }
                     }},
                     "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": crate::MAX_CONVERSATION_WAIT_SECONDS},
-                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                    "mode": {"type": "string", "enum": ["wait", "async"], "description": "wait returns the answers; async returns at once and Gent sends you a message when they finish [default: wait]"}
                 }
             }
         }),
@@ -100,8 +119,7 @@ fn chat_tools() -> Vec<Value> {
                 "required": ["targetConversationId", "message"],
                 "properties": {
                     "targetConversationId": {"type": "string"},
-                    "message": {"type": "string"},
-                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                    "message": {"type": "string"}
                 }
             }
         }),
@@ -113,8 +131,7 @@ fn chat_tools() -> Vec<Value> {
                 "required": ["conversationIds"],
                 "properties": {
                     "conversationIds": {"type": "array", "items": {"type": "string"}, "maxItems": 16},
-                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 900},
-                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 900}
                 }
             }
         }),
@@ -123,14 +140,25 @@ fn chat_tools() -> Vec<Value> {
             "description": LIST_DESCRIPTION,
             "inputSchema": {
                 "type": "object",
+                "properties": {}
+            }
+        }),
+        json!({
+            "name": "gent_chat_history",
+            "description": HISTORY_DESCRIPTION,
+            "inputSchema": {
+                "type": "object",
                 "properties": {
-                    "conversationId": {"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"}
+                    "targetConversationId": {"type": "string", "description": "This conversation or a chat above it [default: this conversation]"},
+                    "beforeOrdinal": {"type": "integer", "minimum": 1, "description": "Return entries older than this ordinal [default: the newest entries]"},
+                    "maxBytes": {"type": "integer", "minimum": MIN_CONVERSATION_HISTORY_BYTES, "maximum": MAX_CONVERSATION_HISTORY_BYTES}
                 }
             }
         }),
     ];
     for tool in &mut tools {
         tool["_meta"] = json!({ALWAYS_LOAD: true});
+        tool["inputSchema"]["properties"]["conversationId"] = json!({"type": "string", "description": "Only needed when gentd cannot resolve the calling conversation"});
     }
     tools
 }
@@ -225,7 +253,7 @@ mod tests {
     #[test]
     fn chat_tools_are_never_deferred_behind_tool_search() {
         let chat = tools(Some("chat"));
-        assert_eq!(chat.len(), 5);
+        assert_eq!(chat.len(), 6);
         for tool in chat {
             assert_eq!(tool["_meta"][ALWAYS_LOAD], true, "{}", tool["name"]);
         }
