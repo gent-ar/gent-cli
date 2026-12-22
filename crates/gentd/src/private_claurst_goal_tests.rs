@@ -1,5 +1,3 @@
-//! Private Claurst receives active goals only after Gent resolves durable ownership.
-
 use gent_ports::{
     AgentChatLedger, ClaurstSessionBinding, ClaurstSourceId, ClaurstStartRequest,
     ClaurstSubmitRequest, GoalLedger, Ledger, RunLease,
@@ -17,7 +15,7 @@ use gent_types::{
 use crate::private_claurst_ingress::PrivateClaurstIngress;
 
 #[tokio::test]
-async fn start_and_follow_up_replace_incoming_goals_with_the_active_gent_projection() {
+async fn goal_c8_an_active_goal_never_rewrites_the_prompts_claurst_receives() {
     let ledger = ledger();
     ledger
         .create_goal(None, None, &goal(), HostEpoch(1))
@@ -32,32 +30,8 @@ async fn start_and_follow_up_replace_incoming_goals_with_the_active_gent_project
     );
     let binding = ingress.start(start(), HostEpoch(1)).await.unwrap();
     ingress.submit(submit(binding)).await.unwrap();
-    let starts = bridge.starts();
-    let projected = starts[0].goal.as_ref().unwrap();
-    assert_eq!(projected.goal.goal_id(), "goal-1");
-    assert_eq!(projected.source_id.0, "source-a");
-    let submissions = bridge.submissions();
-    assert_eq!(submissions[0].goal.as_ref(), Some(projected));
-}
-
-#[tokio::test]
-async fn private_claurst_rejects_an_incoming_goal_before_bridge_start() {
-    let ledger = ledger();
-    let bridge = FakePrivateClaurstBridge::default();
-    let mut ingress = PrivateClaurstIngress::new(
-        Coordinator::new(ledger.clone(), CapabilitySet::default()),
-        ledger,
-        bridge.clone(),
-        "daemon-a".into(),
-    );
-    let mut request = start();
-    request.goal = Some(gent_ports::ClaurstGoalProjection {
-        run_id: "run-a".into(),
-        source_id: ClaurstSourceId("source-a".into()),
-        goal: gent_types::GoalProjection::from_active(&goal()).unwrap(),
-    });
-    assert!(ingress.start(request, HostEpoch(1)).await.is_err());
-    assert!(bridge.starts().is_empty());
+    assert_eq!(bridge.starts()[0].prompt, "start");
+    assert_eq!(bridge.submissions()[0].prompt, "continue");
 }
 
 fn ledger() -> SqliteLedger {
@@ -120,7 +94,6 @@ fn start() -> ClaurstStartRequest {
             "conversation-a".into(),
         )),
         attachments: vec![],
-        goal: None,
     }
 }
 
@@ -138,6 +111,5 @@ fn submit(binding: ClaurstSessionBinding) -> ClaurstSubmitRequest {
         turn_id: "turn-b".into(),
         prompt: "continue".into(),
         attachments: vec![],
-        goal: None,
     }
 }

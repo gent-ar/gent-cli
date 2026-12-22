@@ -80,6 +80,9 @@ pub enum GoalRejectionCode {
     GoalNotResumable,
     GoalBudgetExhausted,
     GoalNoActiveTurn,
+    GoalObserverDisabled,
+    GoalConversationMissing,
+    GoalUnavailable,
 }
 
 impl GoalFrame {

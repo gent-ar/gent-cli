@@ -143,7 +143,7 @@ fn run(mode: PermissionMode) {
     runner.start(ClaudeRunStart {
         run_id: run.clone(), message_id: "message".into(), lock,
         prompt: "Read marker.txt using Read, then create proof.txt with identical content using Write. Do not run a shell. Reply with the marker only.".into(),
-        content: vec![], turn_options: options, goal: None, fresh_context: None,
+        content: vec![], turn_options: options, fresh_context: None,
         intent: LaunchIntent::Start, workspace_root: workspace.clone(),
         workspace_access: SandboxWorkspaceAccess::ReadWrite, mcp_config: None,
     }).unwrap();

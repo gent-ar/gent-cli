@@ -1,7 +1,7 @@
 use super::*;
 
 fn ready_after_first_turn() -> CodexTurnDriver {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "first").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -80,12 +80,12 @@ fn a_root_turn_the_client_did_not_start_is_reported_before_its_facts_and_owns_it
             },
         )))
     );
-    assert!(!driver.submit("next", None, &[], None).unwrap().is_empty());
+    assert!(!driver.submit("next", &[], None).unwrap().is_empty());
 }
 
 #[test]
 fn the_client_turn_announcement_is_not_a_provider_turn() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "first").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)
@@ -110,7 +110,7 @@ fn a_usage_limit_failure_carries_the_reset_time_of_the_exhausted_window() {
     driver
         .receive(br#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":40,"resetsAt":1000},"secondary":{"usedPercent":100,"resetsAt":2000}}}}"#)
         .unwrap();
-    driver.submit("again", None, &[], None).unwrap();
+    driver.submit("again", &[], None).unwrap();
     driver
         .receive(br#"{"id":4,"result":{"turn":{"id":"turn-2"}}}"#)
         .unwrap();

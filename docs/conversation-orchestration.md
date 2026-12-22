@@ -147,8 +147,8 @@ instructions, and Claurst, which ignores both, as the `gent` output style beside
 
 The model never learns or states its own conversation id. Gentd launches the chat MCP server for a
 provider process with `--conversation-id <that provider launch's conversation>`, and the tools
-resolve the caller from that binding (`crates/gentd/src/conversation_scoped_mcp.rs`). Of the
-internal servers only `gent-chat` is scoped; `gent-goal` is launched unchanged. The app's
+resolve the caller from that binding (`crates/gentd/src/conversation_scoped_mcp.rs`). Both
+internal servers, `gent-chat` and `gent-goal`, are scoped this way (`docs/goals.md`). The app's
 `gent-browser` and `gent-canvas` servers also get `--conversation-id`, so the browser tabs and
 Canvas they open belong to that conversation's pane. Gentd injects only `gent-chat` and
 `gent-goal`: `gent-automations`, `gent-forge` and every other server in the app's `--mcp-config`

@@ -26,8 +26,7 @@ use crate::public_driver_runtime::PublicDriversRuntime;
 pub(crate) struct Runner(pub(crate) Arc<Mutex<State>>);
 #[derive(Default, Debug)]
 pub(crate) struct State {
-    pending: Option<String>,
-    pub(crate) prepared_goals: Vec<Option<gent_types::GoalProjection>>,
+    pub(crate) pending: Option<String>,
     pub(crate) starts: usize,
     pub(crate) resumes: usize,
     submits: usize,
@@ -75,11 +74,10 @@ impl ClaudePromptExecution for Runner {
     fn prepare_claude_prompt(
         &self,
         run_id: String,
-        prompt: ClaudePromptStart,
+        _: ClaudePromptStart,
     ) -> Result<(), PublicProviderRunError> {
         let mut state = self.0.lock().unwrap();
         state.pending = Some(run_id);
-        state.prepared_goals.push(prompt.goal);
         Ok(())
     }
     fn cancel_claude_prompt(&self, _: &str) {
@@ -109,7 +107,6 @@ impl ClaudePromptExecution for Runner {
         _: &str,
         _: &str,
         _: &str,
-        _: Option<&gent_types::GoalProjection>,
         _: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
         self.0.lock().unwrap().submits += 1;

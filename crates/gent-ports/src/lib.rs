@@ -1,4 +1,3 @@
-mod active_goal_resolver;
 mod agent_chat_checkpoint_ledger;
 mod agent_chat_compaction_ledger;
 mod agent_chat_conversation_config_ledger;
@@ -105,10 +104,10 @@ pub use pending_permission_ledger::PendingPermissionLedger;
 pub use policy_ledger::PolicyLedger;
 pub use private_claurst_bridge::{
     ClaurstCheckpoint, ClaurstDrainBatch, ClaurstDrainRequest, ClaurstFactValue,
-    ClaurstFailureClassification, ClaurstGoalProjection, ClaurstNormalizedFact,
-    ClaurstPermissionReply, ClaurstPermissionRequest, ClaurstPromptAttachment,
-    ClaurstSessionBinding, ClaurstSourceId, ClaurstStartRequest, ClaurstSubmitRequest,
-    ClaurstTerminal, MAX_PRIVATE_CLAURST_DRAIN_FACTS, PrivateClaurstBridge,
+    ClaurstFailureClassification, ClaurstNormalizedFact, ClaurstPermissionReply,
+    ClaurstPermissionRequest, ClaurstPromptAttachment, ClaurstSessionBinding, ClaurstSourceId,
+    ClaurstStartRequest, ClaurstSubmitRequest, ClaurstTerminal, MAX_PRIVATE_CLAURST_DRAIN_FACTS,
+    PrivateClaurstBridge,
 };
 pub use prompt_templates::PromptTemplateLedger;
 pub use provisioned_provider_lock_ledger::{

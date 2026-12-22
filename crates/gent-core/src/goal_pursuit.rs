@@ -1,3 +1,4 @@
+use gent_ports::MAX_GOAL_TURN_OBSERVATIONS;
 use gent_types::{
     DurableTurnPhase, GoalDispatchState, GoalRecord, GoalStatus, GoalStatusReason,
     GoalTurnObservation, ProviderFailureClassification,
@@ -5,7 +6,7 @@ use gent_types::{
 
 use crate::goal::transition;
 
-pub const MAX_CONTINUATIONS_WITHOUT_PROGRESS: u16 = 3;
+pub const MAX_CONTINUATIONS_WITHOUT_PROGRESS: u16 = 20;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GoalPursuitStep {
@@ -19,20 +20,24 @@ pub enum GoalPursuitStep {
 #[must_use]
 pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: u64) -> GoalRecord {
     let mut next = current.clone();
+    let mut cut_short = false;
     for turn in turns {
         if turn.ordinal <= next.accounted_through_ordinal {
             continue;
+        }
+        if !turn.withdrawn {
+            cut_short = false;
         }
         if !turn.phase.is_terminal() {
             break;
         }
         next.accounted_through_ordinal = turn.ordinal;
-        if next.status != GoalStatus::Active {
+        if next.status != GoalStatus::Active || turn.withdrawn {
             continue;
         }
         next.tokens_used = next.tokens_used.saturating_add(turn.tokens);
         match turn.phase {
-            DurableTurnPhase::Completed if continues(&next, turn) && turn.tool_calls == 0 => {
+            DurableTurnPhase::Completed if continues(&next, turn) => {
                 next.turns_without_progress = next.turns_without_progress.saturating_add(1);
             }
             DurableTurnPhase::Completed => next.turns_without_progress = 0,
@@ -41,8 +46,16 @@ pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: 
                 next = transition(&next, status, reason, now);
                 next.revision = current.revision;
             }
-            _ => {}
+            _ => cut_short = true,
         }
+    }
+    if cut_short && turns.len() < MAX_GOAL_TURN_OBSERVATIONS {
+        next = transition(
+            &next,
+            GoalStatus::Paused,
+            GoalStatusReason::TurnInterrupted,
+            now,
+        );
     }
     if next == *current {
         return next;
@@ -56,6 +69,7 @@ pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: 
 pub fn next_pursuit_step(
     current: &GoalRecord,
     turns: &[GoalTurnObservation],
+    busy: bool,
     now: u64,
 ) -> GoalPursuitStep {
     if current.status != GoalStatus::Active {
@@ -78,6 +92,9 @@ pub fn next_pursuit_step(
                 message_id: turn.message_id.clone(),
             };
         }
+        return GoalPursuitStep::Wait;
+    }
+    if busy {
         return GoalPursuitStep::Wait;
     }
     if current.budget_exhausted() {

@@ -136,7 +136,7 @@ fn another_conversation_replaces_only_the_claurst_agent_and_keeps_the_model_load
 }
 
 #[test]
-fn each_conversation_launches_with_its_own_chat_server_and_never_the_previous_one() {
+fn each_conversation_launches_with_its_own_chat_and_goal_servers_and_never_the_previous_one() {
     let directory = tempfile::tempdir().unwrap();
     let config = config(directory.path());
 
@@ -147,7 +147,7 @@ fn each_conversation_launches_with_its_own_chat_server_and_never_the_previous_on
         );
         assert_eq!(
             arguments(&entries, "gent-goal"),
-            serde_json::json!(["mcp", "goal"])
+            serde_json::json!(["mcp", "goal", "--conversation-id", "conversation-1"])
         );
     }
     for entries in launched(&config, "conversation-2", &[]) {

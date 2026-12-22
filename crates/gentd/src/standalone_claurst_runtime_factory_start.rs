@@ -83,7 +83,7 @@ impl StandaloneClaurstRuntimeFactory {
         };
         started
             .bridge
-            .bind_owned_chat_tools(session.owned_chat_tools)
+            .bind_owned_internal_tools(session.owned_internal_tools)
             .map_err(|error| error.to_string())?;
         if let Err(error) = started.bridge.initialize().await {
             started

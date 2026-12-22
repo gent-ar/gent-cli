@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gent_types::{GoalProjection, NormalizedProviderEvent};
+use gent_types::NormalizedProviderEvent;
 use serde_json::Value;
 
 use crate::codex_client_request::{
@@ -11,7 +11,6 @@ use crate::codex_session::{
     CodexAppServerSession, CodexSessionConfig, CodexSessionError, CodexSessionIngress,
     CodexSettingsOutcome, CodexSteerOutcome, CodexTurnOptions,
 };
-use crate::goal_projection::project_prompt;
 use crate::public_protocol::PublicWireFact;
 
 mod commands;
@@ -58,19 +57,17 @@ impl CodexTurnDriver {
     pub fn start(
         config: CodexSessionConfig,
         prompt: &str,
-        goal: Option<&GoalProjection>,
     ) -> Result<(Self, Vec<CodexTurnEffect>), CodexTurnError> {
-        Self::start_with_attachments(config, prompt, Vec::new(), goal, None)
+        Self::start_with_attachments(config, prompt, Vec::new(), None)
     }
 
     pub fn start_with_attachments(
         config: CodexSessionConfig,
         prompt: &str,
         attachments: Vec<Value>,
-        goal: Option<&GoalProjection>,
         interrupted_reply: Option<String>,
     ) -> Result<(Self, Vec<CodexTurnEffect>), CodexTurnError> {
-        let prompt = project_prompt(prompt, goal);
+        let prompt = prompt.to_owned();
         CodexAppServerSession::validate_prompt(&prompt)?;
         let (session, initialize) = CodexAppServerSession::start(config)?;
         Ok((
@@ -204,11 +201,10 @@ impl CodexTurnDriver {
     pub fn submit(
         &mut self,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         attachments: &[Value],
         interrupted_reply: Option<&str>,
     ) -> Result<Vec<CodexTurnEffect>, CodexTurnError> {
-        let prompt = project_prompt(prompt, goal);
+        let prompt = prompt.to_owned();
         if self.session.is_handshaking() {
             CodexAppServerSession::validate_prompt(&prompt)?;
             if self.prompt.is_some() {

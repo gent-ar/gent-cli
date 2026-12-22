@@ -88,7 +88,7 @@ mod tests {
         );
         assert_eq!(
             scoped["gent-goal"]["args"],
-            serde_json::json!(["mcp", "goal"])
+            serde_json::json!(["mcp", "goal", "--conversation-id", "conversation-1"])
         );
         assert_eq!(
             servers(&configured)["gent-chat"]["args"],

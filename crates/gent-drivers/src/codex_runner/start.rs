@@ -24,7 +24,6 @@ where
             start.session,
             &start.prompt,
             start.attachments,
-            start.goal.as_ref(),
             start.interrupted_reply,
         )?;
         self.launch(

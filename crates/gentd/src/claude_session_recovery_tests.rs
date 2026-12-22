@@ -96,7 +96,7 @@ fn a_resume_that_fails_after_spending_api_time_is_a_genuine_failure_and_is_not_r
 }
 
 #[test]
-fn a_real_claude_launch_receives_its_own_conversation_scoped_chat_server() {
+fn a_real_claude_launch_receives_its_own_conversation_scoped_chat_and_goal_servers() {
     let mut daemon = FakeClaudeDaemon::start_with_mcp_servers(Some(
         r#"{"mcpServers":{"gent-chat":{"command":"gent","args":["mcp","chat"]},"gent-goal":{"command":"gent","args":["mcp","goal"]}}}"#,
     ));
@@ -123,6 +123,6 @@ fn a_real_claude_launch_receives_its_own_conversation_scoped_chat_server() {
     );
     assert_eq!(
         servers["mcpServers"]["gent-goal"]["args"],
-        serde_json::json!(["mcp", "goal"])
+        serde_json::json!(["mcp", "goal", "--conversation-id", "conversation-scoped"])
     );
 }

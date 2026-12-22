@@ -144,13 +144,7 @@ where
         None => start.prompt,
     };
     runtime.begin_prompt_launch(&message_id, coordinator_id, host_epoch)?;
-    runner.submit_claude_prompt(
-        &run_id,
-        &message_id,
-        &prompt_text,
-        start.goal.as_ref(),
-        &start.content,
-    )?;
+    runner.submit_claude_prompt(&run_id, &message_id, &prompt_text, &start.content)?;
     if let Err(error) = runtime.confirm_prompt_started(&message_id, coordinator_id, host_epoch) {
         let _ = runner.interrupt(&run_id);
         runtime.mark_prompt_unprovable(&message_id, coordinator_id, host_epoch)?;

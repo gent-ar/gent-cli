@@ -6,7 +6,7 @@ const ENDED: &[u8] = br#"{"method":"item/completed","params":{"item":{"type":"co
 const TURN_ENDED: &[u8] = br#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-1","items":[],"status":"interrupted","error":null}}}"#;
 
 fn open_turn() -> CodexTurnDriver {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
     driver
         .receive(br#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#)

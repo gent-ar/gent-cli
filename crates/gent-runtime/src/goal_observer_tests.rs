@@ -1,4 +1,4 @@
-use gent_ports::{ActiveGoalResolver, GoalLedger, GoalWrite, LedgerError};
+use gent_ports::{GoalLedger, GoalWrite, LedgerError};
 use gent_types::{
     AgentChatConversationId, GoalRecord, GoalReportOutcome, GoalTurnObservation, HostEpoch,
 };
@@ -38,13 +38,13 @@ impl GoalLedger for PanicLedger {
     fn goal_turns(&self, _: &str, _: u64) -> Result<Vec<GoalTurnObservation>, LedgerError> {
         panic!("observer goal read reached the ledger")
     }
-    fn latest_turn_ordinal(&self, _: &str) -> Result<u64, LedgerError> {
+    fn goal_conversation_busy(&self, _: &str) -> Result<bool, LedgerError> {
         panic!("observer goal read reached the ledger")
     }
 }
 
 #[test]
-fn observer_has_no_goal_read_write_or_projection_path() {
+fn observer_has_no_goal_read_or_write_path() {
     let service = GoalService::new(PanicLedger, GoalAuthority::Observer);
     let conversation = AgentChatConversationId("conversation-1".into());
     assert_eq!(
@@ -84,5 +84,4 @@ fn observer_has_no_goal_read_write_or_projection_path() {
         service.current(&conversation).unwrap(),
         GoalResult::DeniedObserver
     );
-    assert_eq!(service.resolve_active_goal("conversation-1").unwrap(), None);
 }

@@ -91,7 +91,6 @@ pub(super) fn run(replies: &[String]) -> (Vec<ClaudeRunnerEffect>, Vec<Vec<u8>>)
                 mode: AgentChatMode::Agent,
             })
             .unwrap(),
-            goal: None,
             fresh_context: None,
             intent: crate::LaunchIntent::Start,
             workspace_root: root.path().to_path_buf(),

@@ -5,7 +5,6 @@ use std::{
 
 use base64::Engine;
 use gent_drivers::conversation_context_input::{HistoryWindow, render_fresh_conversation_input};
-use gent_drivers::goal_projection::project_prompt;
 use gent_ports::{
     ClaurstDrainBatch, ClaurstDrainRequest, ClaurstNormalizedFact, ClaurstPermissionReply,
     ClaurstPermissionRequest, ClaurstPromptAttachment, ClaurstSessionBinding, ClaurstStartRequest,
@@ -46,11 +45,10 @@ pub(super) fn start_blocking<S: ClaurstAcpStdio>(
                 && rendered.window() != HistoryWindow::Truncated
         })
         .map(|session| session.session_id.clone());
-    let input = match continued {
+    let prompt = match continued {
         Some(_) => request.prompt.clone(),
         None => rendered.prompt().to_owned(),
     };
-    let prompt = project_prompt(&input, request.goal.as_ref().map(|goal| &goal.goal));
     let session_id = match continued {
         Some(session_id) => session_id,
         None => state
@@ -154,12 +152,8 @@ pub(super) fn submit_blocking<S: ClaurstAcpStdio>(
     if source.binding != request.binding || source.terminal {
         return Err(invalid("inactive session binding"));
     }
-    let prompt = project_prompt(
-        &request.prompt,
-        request.goal.as_ref().map(|goal| &goal.goal),
-    );
     let content = prompt_content(
-        &prompt,
+        &request.prompt,
         &request.attachments,
         state.transport.supports_images(),
     )

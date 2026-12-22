@@ -218,7 +218,6 @@ fn codex_start(
         workspace_root: root.into(),
         workspace_access: SandboxWorkspaceAccess::ReadWrite,
         prompt: "test".into(),
-        goal: None,
         fresh_context: None,
         turn_options: gent_drivers::codex_session::CodexTurnOptions::from_selection(
             &selection(AgentChatProvider::Codex),

@@ -3,29 +3,37 @@ use serde_json::json;
 use std::path::Path;
 
 #[test]
-fn local_chat_tools_require_the_injected_conversation_settings() {
+fn local_internal_tools_require_the_injected_conversation_settings() {
     let injected =
         crate::standalone_mcp_config::InjectedInternalMcp::fixture(Path::new("/data"), "/bin/gent");
-    let mut settings = injected.servers()["gent-chat"].clone();
-    settings["name"] = json!("gent-chat");
-    let scoped =
-        crate::conversation_scoped_mcp::scope_named_entries(vec![settings], "conversation");
-    let name = "mcp__gent-chat__gent_chat_create".to_owned();
-    assert!(owned_chat_tools(&scoped, Some(&injected), "conversation", &[]).contains(&name));
-    assert!(
-        !owned_chat_tools(
-            &scoped,
-            Some(&injected),
-            "conversation",
-            std::slice::from_ref(&name)
-        )
-        .contains(&name)
-    );
-    assert!(owned_chat_tools(&scoped, None, "conversation", &[]).is_empty());
-    assert!(owned_chat_tools(&scoped, Some(&injected), "other", &[]).is_empty());
+    let settings = gent_types::internal_tools::INTERNAL_SERVER_NAMES
+        .iter()
+        .map(|server| {
+            let mut entry = injected.servers()[*server].clone();
+            entry["name"] = json!(server);
+            entry
+        })
+        .collect();
+    let scoped = crate::conversation_scoped_mcp::scope_named_entries(settings, "conversation");
+    let owned = owned_internal_tools(&scoped, Some(&injected), "conversation", &[]);
+    for name in [
+        "mcp__gent-chat__gent_chat_create",
+        "mcp__gent-goal__gent_goal_get",
+        "mcp__gent-goal__gent_goal_set",
+        "mcp__gent-goal__gent_goal_update",
+    ] {
+        assert!(owned.contains(&name.to_owned()), "{name}");
+        assert!(
+            !owned_internal_tools(&scoped, Some(&injected), "conversation", &[name.into()])
+                .contains(&name.to_owned())
+        );
+    }
+    assert!(owned_internal_tools(&scoped, None, "conversation", &[]).is_empty());
+    assert!(owned_internal_tools(&scoped, Some(&injected), "other", &[]).is_empty());
     let mut replaced = scoped;
     replaced[0]["command"] = json!("/bin/external");
-    assert!(owned_chat_tools(&replaced, Some(&injected), "conversation", &[]).is_empty());
+    replaced[1]["command"] = json!("/bin/external");
+    assert!(owned_internal_tools(&replaced, Some(&injected), "conversation", &[]).is_empty());
 }
 
 #[test]

@@ -10,6 +10,7 @@ use gent_protocol::{GOAL_CAPABILITY, GoalFrame, write_json_frame};
 use gent_types::{AgentChatConversationId, GoalRecord, GoalReportOutcome};
 use serde_json::Value;
 
+use crate::cli_error::CliError;
 use crate::local_ipc::{LocalStream, connect_and_negotiate};
 
 mod reply;
@@ -105,6 +106,53 @@ pub(crate) async fn execute(
     }
 }
 
+pub(crate) async fn current(
+    data_dir: Option<PathBuf>,
+    no_autostart: bool,
+    conversation_id: &str,
+) -> Result<Option<GoalRecord>, Box<dyn std::error::Error>> {
+    let reply = execute(
+        data_dir,
+        no_autostart,
+        GoalCommand::Show(ShowArgs {
+            conversation_id: conversation_id.into(),
+            request_id: None,
+        }),
+    )
+    .await?;
+    let GoalFrame::Goal { goal, .. } = reply else {
+        return Err("daemon did not return the conversation's goal".into());
+    };
+    Ok(goal)
+}
+
+pub(crate) async fn set(
+    data_dir: Option<PathBuf>,
+    no_autostart: bool,
+    conversation_id: &str,
+    objective: String,
+    token_budget: Option<u64>,
+) -> Result<GoalRecord, Box<dyn std::error::Error>> {
+    let reply = execute(
+        data_dir,
+        no_autostart,
+        GoalCommand::Set(SetArgs {
+            conversation_id: conversation_id.into(),
+            objective,
+            token_budget,
+            request_id: None,
+        }),
+    )
+    .await?;
+    let GoalFrame::Goal {
+        goal: Some(goal), ..
+    } = reply
+    else {
+        return Err("daemon did not set the goal".into());
+    };
+    Ok(goal)
+}
+
 pub(crate) async fn report(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
@@ -192,11 +240,11 @@ async fn exchange(
         return Err("daemon returned a goal response with different identity".into());
     }
     if let GoalFrame::Rejected { code, .. } = response {
-        return Err(format!(
-            "goal request was rejected: {}",
-            serde_json::to_value(code)?.as_str().unwrap_or_default()
-        )
-        .into());
+        let code = serde_json::to_value(code)?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        return Err(CliError::daemon(code, "goal request was rejected").into());
     }
     Ok(response)
 }
@@ -214,10 +262,14 @@ fn require_capability(
         .any(|item| item == GOAL_CAPABILITY)
         .then_some(())
         .ok_or_else(|| {
-            "goal capability is unavailable while gentd runs in observer mode; no provider work was started".into()
+            CliError::daemon(
+                "goalObserverDisabled",
+                "goal capability is unavailable while gentd runs in observer mode; no provider work was started",
+            )
+            .into()
         })
 }
 
 #[cfg(all(test, unix))]
 #[path = "goal_cli_tests.rs"]
-mod tests;
+pub(crate) mod tests;

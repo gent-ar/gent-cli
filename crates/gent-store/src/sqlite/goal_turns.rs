@@ -16,6 +16,7 @@ struct ObservedRow {
     dispatch: String,
     origin: Option<gent_types::AgentChatPromptOrigin>,
     held: bool,
+    withdrawn: bool,
 }
 
 pub(super) fn observe(
@@ -27,7 +28,8 @@ pub(super) fn observe(
         .prepare(&format!(
             "SELECT o.ordinal, m.message_id, m.turn_id, m.run_id, COALESCE(r.receipt_id, ''), {}, COALESCE({}, 'settled'), te.origin_json, \
              EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') = 'promptHeld' AND json_extract(f.payload, '$.messageId') = m.message_id) \
-             AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') IN ('promptReleased', 'promptCanceled') AND json_extract(f.payload, '$.messageId') = m.message_id) \
+             AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') IN ('promptReleased', 'promptCanceled') AND json_extract(f.payload, '$.messageId') = m.message_id), \
+             EXISTS (SELECT 1 FROM conversation_activity_facts f WHERE f.conversation_id = m.conversation_id AND f.run_id = m.run_id AND json_extract(f.payload, '$.type') IN ('promptWithdrawn', 'promptCanceled') AND json_extract(f.payload, '$.messageId') = m.message_id) \
              FROM conversation_message_ordinals o \
              JOIN conversation_messages m ON m.message_id = o.message_id \
              JOIN turns t ON t.turn_id = m.turn_id \
@@ -58,6 +60,7 @@ pub(super) fn observe(
                     dispatch: row.get(6)?,
                     origin: super::decode_origin(row.get(7)?)?,
                     held: row.get(8)?,
+                    withdrawn: row.get(9)?,
                 })
             },
         )
@@ -67,10 +70,10 @@ pub(super) fn observe(
     rows.into_iter()
         .map(|row| {
             let phase = parse_phase(&row.phase)?;
-            let (tokens, tool_calls, failure) = if phase.is_terminal() {
+            let (tokens, failure) = if phase.is_terminal() {
                 usage(connection, conversation_id, &row.run_id, &row.turn_id)?
             } else {
-                (0, 0, None)
+                (0, None)
             };
             Ok(GoalTurnObservation {
                 ordinal: row.ordinal,
@@ -86,12 +89,19 @@ pub(super) fn observe(
                 phase,
                 dispatch: parse_dispatch(&row.dispatch),
                 held: row.held,
+                withdrawn: row.withdrawn,
                 tokens,
-                tool_calls,
                 failure,
             })
         })
         .collect()
+}
+
+pub(super) fn busy(connection: &Connection, conversation_id: &str) -> Result<bool, LedgerError> {
+    Ok(
+        super::super::projection_liveness::live_turn(connection, conversation_id)?.is_some()
+            || super::super::projection_liveness::live_child(connection, conversation_id)?,
+    )
 }
 
 fn usage(
@@ -99,15 +109,14 @@ fn usage(
     conversation_id: &str,
     run_id: &str,
     turn_id: &str,
-) -> Result<(u64, u32, Option<ProviderFailureClassification>), LedgerError> {
-    let (tokens, tool_calls) = connection
+) -> Result<(u64, Option<ProviderFailureClassification>), LedgerError> {
+    let tokens = connection
         .query_row(
             "SELECT \
-             COALESCE(SUM(CASE WHEN json_extract(payload, '$.type') = 'tokenUsage' THEN json_extract(payload, '$.usage.inputTokens') + json_extract(payload, '$.usage.outputTokens') + json_extract(payload, '$.usage.cacheReadTokens') + json_extract(payload, '$.usage.cacheCreationTokens') END), 0), \
-             COUNT(DISTINCT CASE WHEN json_extract(payload, '$.type') = 'toolActivity' THEN json_extract(payload, '$.activity.toolUseId') END) \
+             COALESCE(SUM(CASE WHEN json_extract(payload, '$.type') = 'tokenUsage' THEN json_extract(payload, '$.usage.inputTokens') + json_extract(payload, '$.usage.outputTokens') + json_extract(payload, '$.usage.cacheReadTokens') + json_extract(payload, '$.usage.cacheCreationTokens') END), 0) \
              FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3",
             params![conversation_id, run_id, turn_id],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?)),
+            |row| row.get::<_, i64>(0),
         )
         .map_err(storage_error)?;
     let failure = connection
@@ -119,7 +128,6 @@ fn usage(
         .map_err(storage_error)?;
     Ok((
         u64::try_from(tokens).unwrap_or_default(),
-        tool_calls,
         failure.as_deref().map(parse_failure),
     ))
 }

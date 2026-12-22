@@ -73,7 +73,6 @@ fn runner(root: &Path, state: &Arc<State>) -> ClaudeStreamRunner<Launcher, Proce
                 mode: AgentChatMode::Agent,
             })
             .unwrap(),
-            goal: None,
             fresh_context: None,
             intent: gent_drivers::LaunchIntent::Start,
             workspace_root: root.to_path_buf(),

@@ -115,6 +115,16 @@ fn root_phase(
         .map_err(storage_error)
 }
 
+pub(super) fn live_child(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<bool, LedgerError> {
+    let floor = liveness::floor(connection)?;
+    Ok(live_work(connection, conversation_id, floor)?
+        .iter()
+        .any(|work| work.kind == LiveWorkKind::Child))
+}
+
 fn live_work(
     connection: &Connection,
     conversation_id: &str,

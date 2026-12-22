@@ -69,6 +69,7 @@ pub enum GoalStatusReason {
     AdmissionHeld,
     TokenBudgetExhausted,
     NoProgressLimit,
+    TurnInterrupted,
 }
 
 /// Immutable revisioned record representing one concise user goal.
@@ -131,56 +132,6 @@ impl GoalRecord {
     }
 }
 
-/// A validated active goal copied from the ledger into a provider adapter input.
-///
-/// This is deliberately not a client command or provider result. Only Gent may derive it from a
-/// durable active [`GoalRecord`], and adapters may only use it as bounded context for a prompt.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalProjection {
-    #[serde(skip)]
-    conversation_id: AgentChatConversationId,
-    goal_id: String,
-    objective: String,
-    tokens_used: u64,
-    token_budget: Option<u64>,
-}
-
-impl GoalProjection {
-    /// Copies one active, validated ledger goal into a provider-neutral adapter input.
-    ///
-    /// # Errors
-    /// Returns an error if the record is invalid or no longer active.
-    pub fn from_active(goal: &GoalRecord) -> Result<Self, GoalContractError> {
-        goal.validate()?;
-        if goal.status != GoalStatus::Active {
-            return Err(GoalContractError::InactiveGoal);
-        }
-        Ok(Self {
-            conversation_id: goal.binding.conversation_id.clone(),
-            goal_id: goal.binding.goal_id.clone(),
-            objective: goal.objective.clone(),
-            tokens_used: goal.tokens_used,
-            token_budget: goal.token_budget,
-        })
-    }
-
-    #[must_use]
-    pub const fn conversation_id(&self) -> &AgentChatConversationId {
-        &self.conversation_id
-    }
-
-    #[must_use]
-    pub fn goal_id(&self) -> &str {
-        &self.goal_id
-    }
-
-    #[must_use]
-    pub fn objective(&self) -> &str {
-        &self.objective
-    }
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum GoalReportOutcome {
@@ -208,8 +159,8 @@ pub struct GoalTurnObservation {
     pub dispatch: GoalDispatchState,
     pub continuation_of: Option<String>,
     pub held: bool,
+    pub withdrawn: bool,
     pub tokens: u64,
-    pub tool_calls: u32,
     pub failure: Option<ProviderFailureClassification>,
 }
 
@@ -218,8 +169,6 @@ pub struct GoalTurnObservation {
 pub enum GoalContractError {
     #[error("goal metadata is invalid or exceeds its bound")]
     InvalidMetadata,
-    #[error("only an active goal may be projected to a provider adapter")]
-    InactiveGoal,
 }
 
 pub fn valid_goal_id(value: &str) -> bool {

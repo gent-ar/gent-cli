@@ -24,7 +24,6 @@ fn driver() -> CodexTurnDriver {
             mcp_servers: None,
         },
         "hello",
-        None,
     )
     .unwrap()
     .0

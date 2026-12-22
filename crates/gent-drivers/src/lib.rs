@@ -16,7 +16,6 @@ pub mod codex_turn;
 pub mod conversation_context_input;
 pub mod conversation_context_summary;
 pub mod discovery;
-pub mod goal_projection;
 pub mod installer;
 pub mod interrupt;
 pub mod launch_spec;

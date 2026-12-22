@@ -7,9 +7,7 @@ use gent_drivers::claude_turn_options::ClaudeTurnOptions;
 use gent_drivers::launch_spec::LaunchIntent;
 use gent_drivers::supervisor::{ProcessLauncher, ProviderProcess};
 use gent_ports::PublicProviderRunError;
-use gent_types::{
-    FrozenConversationContext, GoalProjection, RunVersionLock, SandboxWorkspaceAccess,
-};
+use gent_types::{FrozenConversationContext, RunVersionLock, SandboxWorkspaceAccess};
 
 #[path = "execution_mcp.rs"]
 mod mcp;
@@ -26,7 +24,6 @@ pub(crate) struct ClaudePromptStart {
     pub(crate) workspace_access: SandboxWorkspaceAccess,
     pub(crate) prompt: String,
     pub(crate) turn_options: ClaudeTurnOptions,
-    pub(crate) goal: Option<GoalProjection>,
     pub(crate) fresh_context: Option<FrozenConversationContext>,
     pub(crate) content: Vec<serde_json::Value>,
     pub(crate) selected_mcp_source_names: Vec<String>,
@@ -147,11 +144,10 @@ where
         run_id: &str,
         message_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         content: &[serde_json::Value],
     ) -> Result<(), PublicProviderRunError> {
         lock(&self.runner)
-            .submit(run_id, message_id, prompt, goal, content)
+            .submit(run_id, message_id, prompt, content)
             .map_err(map_error)
     }
 
@@ -232,7 +228,6 @@ where
             prompt: prompt.prompt,
             content: prompt.content,
             turn_options: prompt.turn_options,
-            goal: prompt.goal,
             fresh_context: prompt.fresh_context,
             mcp_config,
             intent: match resume_session_id {

@@ -30,8 +30,6 @@ pub(crate) struct State {
     pub(crate) poll_failure: bool,
     pub(crate) sessions: std::collections::BTreeSet<String>,
     pub(crate) submitted: Vec<String>,
-    pub(crate) prepared_goals: Vec<Option<gent_types::GoalProjection>>,
-    pub(crate) submitted_goals: Vec<Option<gent_types::GoalProjection>>,
     pub(crate) resumes: usize,
     pub(crate) signals: Vec<ProcessTreeSignal>,
     pub(crate) turn_interrupts: Vec<String>,
@@ -98,7 +96,6 @@ impl CodexPromptExecution for Runner {
         {
             return Err(PublicProviderRunError::Failed("duplicate prompt".into()));
         }
-        state.prepared_goals.push(prompt.goal.clone());
         state.pending = Some((run_id, prompt));
         Ok(())
     }
@@ -173,13 +170,11 @@ impl CodexPromptExecution for Runner {
         &self,
         _: &str,
         prompt: &str,
-        goal: Option<&gent_types::GoalProjection>,
         _: &[serde_json::Value],
         _: Option<&str>,
     ) -> Result<(), PublicProviderRunError> {
         let mut state = self.state.lock().unwrap();
         state.submitted.push(prompt.into());
-        state.submitted_goals.push(goal.cloned());
         Ok(())
     }
 

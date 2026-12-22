@@ -167,7 +167,6 @@ fn exercise(permission: PermissionMode, command_edit: bool) {
         } else {
             format!("Reply with exactly {marker}. Do not use tools or access any files.")
         },
-            goal: None,
             attachments: vec![],
             interrupted_reply: None,
         })

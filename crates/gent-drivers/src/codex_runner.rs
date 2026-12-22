@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gent_types::{GoalProjection, RunVersionLock, SandboxWorkspaceAccess};
+use gent_types::{RunVersionLock, SandboxWorkspaceAccess};
 
 use crate::buffering::BufferPolicy;
 use crate::codex_control::{CodexControlDecision, CodexControlRequest, encode};
@@ -28,7 +28,6 @@ pub struct CodexRunStart {
     pub workspace_root: PathBuf,
     pub workspace_access: SandboxWorkspaceAccess,
     pub prompt: String,
-    pub goal: Option<GoalProjection>,
     pub attachments: Vec<serde_json::Value>,
     pub interrupted_reply: Option<String>,
 }
@@ -141,15 +140,11 @@ where
         &mut self,
         run_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         attachments: &[serde_json::Value],
         interrupted_reply: Option<&str>,
     ) -> Result<(), CodexRunnerError> {
         let run = self.run_mut(run_id)?;
-        for effect in run
-            .turn
-            .submit(prompt, goal, attachments, interrupted_reply)?
-        {
+        for effect in run.turn.submit(prompt, attachments, interrupted_reply)? {
             write(&run.process, effect)?;
         }
         Ok(())

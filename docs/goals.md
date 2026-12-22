@@ -1,0 +1,89 @@
+# Goals
+
+A goal is one durable, revisioned objective per conversation (`conversation_goals`). Gentd keeps
+the agent working on it by admitting a hidden continuation prompt (origin `goalContinuation`)
+after the agent finishes, and stops when the goal leaves `active`. Pure rules live in
+`gent-core` `goal.rs` and `goal_pursuit.rs`; `gent-runtime` `goal_pursuit.rs` reads the ledger
+and admits; `gentd` `goal_pursuit_host.rs` ticks every 500 ms.
+
+## Continuation rule
+
+- GOAL-C1: A continuation is admitted only when the goal is `active` and the conversation is
+  quiescent: no prompt-backed turn is open, pending, held or awaiting readiness, no
+  provider-started turn (Claude continuing on its own after background work) is live, and no
+  background child agent is live. Background shell commands do not hold a goal back: a dev
+  server may run for hours, and its completion wakes the provider itself.
+- GOAL-C2: One continuation per turn end. Its request id is `goal-continuation:<goal>:<ordinal of
+  the accounted turn>`, so repeated ticks after one turn end admit it once.
+- GOAL-C3: A prompt the user sends or queues while a goal is active runs first; the continuation
+  waits until that prompt's turn has ended.
+- GOAL-C4: Only a natural end keeps a goal going. When the latest turn of an active goal ends
+  `interrupted` or `cancelled`, or `failed` without a provable dispatch (a turn cut short by a
+  Gentd restart reads `interrupted`), and no later turn follows it, the goal becomes `paused`
+  with reason `turnInterrupted` and nothing is admitted. A queued prompt withdrawn or cancelled
+  before it ran is not a turn end and neither keeps nor pauses the goal. Restore, follow,
+  reconnect and startup never admit a new continuation by themselves; a continuation admitted
+  before a restart that never started is woken once and keeps its request id. The user resumes the goal to
+  continue. Clients label it "Paused because the turn was interrupted" and offer Resume.
+- GOAL-C5: Stop pauses the goal (`userStopped`). Send now interrupts with a queued prompt that
+  follows, so it never pauses the goal (`docs/agent-chat-turn-steer.md`).
+- GOAL-C6: `paused`, `blocked`, `usageLimited`, `budgetLimited`, `complete` and `cleared` goals
+  are never continued. Provider failures block the goal and a spent token budget limits it.
+- GOAL-C9: Twenty continuation turns in a row without the user block the goal
+  (`blocked`, reason `noProgressLimit`). Only the user proves the goal is still worth pursuing:
+  a completed user prompt turn, a set or a resume resets the count (`turnsWithoutProgress`), and
+  an agent report ends pursuit on its own. Tool calls and tokens do not reset it: a weak model
+  can search forever without moving the goal, and local models report no tokens, so neither
+  signal can stop such a loop. One continuation is a whole agentic turn, so twenty is hours of
+  real Claude or Codex work; the user resumes to grant twenty more. Clients label it "No progress
+  after several turns" and offer Resume.
+- GOAL-C7: Setting or resuming a goal while the conversation is quiescent starts work at once:
+  the set or resume is the user's request to continue.
+- GOAL-C8: The goal reaches the provider only inside the continuation prompt. User prompts are
+  delivered unchanged while a goal is active.
+
+## Completion
+
+- GOAL-D1: A goal is achieved only when the agent says so: `gent_goal_update` with status
+  `complete` during a live turn of the goal's conversation (reason `modelCompleted`). Gentd never
+  infers completion from assistant text. `blocked` (reason `modelBlocked`, with a note) stops
+  pursuit until the user resumes. The user stops pursuit with pause, Stop or clear.
+- GOAL-D2: A report is accepted only while the conversation has a live turn or a live child
+  agent, including a provider-started turn; otherwise it is rejected `goalNoActiveTurn`.
+
+## Agent tools (`gent-goal` MCP server)
+
+`gent mcp goal` serves the goal domain of `gent_types::internal_tools`. Gentd launches it with
+`--conversation-id <launch conversation>` like `gent-chat`, so every call acts on the calling
+conversation's goal; a model cannot name another conversation. Gentd trusts these tools as owned
+internal tools: they run without a permission prompt, like the `gent-chat` tools.
+
+- GOAL-M1: `gent_goal_get` returns the conversation's current goal, or `null`.
+- GOAL-M2: `gent_goal_set {objective, tokenBudget?, replace?}` sets the conversation's goal
+  through the same `GoalService::set` path as `/goal`. It refuses with the tool code
+  `goalAlreadySet` while the conversation has an unfinished goal (any status but `complete` and
+  `cleared`) unless `replace` is `true`, which clears the old goal (`userReplaced`). Set a goal
+  only when the user asked for a persistent objective.
+- GOAL-M3: `gent_goal_update {status: complete|blocked, note?, goalId?}` reports on the
+  conversation's goal. A `goalId` naming any other goal is refused `goalMissing`.
+- GOAL-M4: A refusal is an MCP tool error whose text is a JSON object `{"code", "message"}`.
+  `code` is a `GoalRejectionCode` name, or one of the tool-only codes `goalAlreadySet` and
+  `goalConversationMissing` (the server was launched without a conversation).
+
+## Typed refusals
+
+Every goal request is answered with `goal` or `rejected {requestId, code}`; Gentd never answers
+a well-formed goal request with an untyped error. Codes (`gent-protocol` `GoalRejectionCode`):
+`goalInvalid`, `goalMissing`, `goalRevisionMismatch`, `goalNotActive`, `goalNotResumable`,
+`goalBudgetExhausted`, `goalNoActiveTurn`, and:
+
+- GOAL-E1: `goalObserverDisabled`: Gentd runs as an observer and has no goal authority.
+- GOAL-E2: `goalConversationMissing`: the conversation does not exist or has no run yet.
+- GOAL-E3: `goalUnavailable`: Gentd is shutting down, its epoch moved, or storage failed, is busy
+  or is full. Gentd logs the underlying error to its stderr; retrying later may succeed.
+
+Wire shape: `{"type":"rejected","body":{"requestId":"<id>","code":"<code>"}}`, both on the
+`goal` endpoint and inside a `goalRejected` command error, whose `message` is the code.
+
+A refused `goal` command intent fails with `goalRejected` whose `message` is the same code.
+Agent goal changes reach clients as ordinary `goalUpdated` facts.

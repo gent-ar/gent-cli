@@ -6,7 +6,6 @@ use gent_drivers::codex_runner::CodexRunnerEffect;
 use gent_drivers::interrupt::ProcessTreeSignal;
 use gent_drivers::supervisor::{ProcessLauncher, ProviderProcess};
 use gent_ports::{PublicProviderRunError, PublicProviderRunner};
-use gent_types::GoalProjection;
 
 pub(crate) trait CodexPromptExecution: PublicProviderRunner {
     fn validate_permission_binding(
@@ -55,7 +54,6 @@ pub(crate) trait CodexPromptExecution: PublicProviderRunner {
         &self,
         run_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         attachments: &[serde_json::Value],
         interrupted_reply: Option<&str>,
     ) -> Result<(), PublicProviderRunError>;
@@ -183,11 +181,10 @@ where
         &self,
         run_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         attachments: &[serde_json::Value],
         interrupted_reply: Option<&str>,
     ) -> Result<(), PublicProviderRunError> {
-        self.submit(run_id, prompt, goal, attachments, interrupted_reply)
+        self.submit(run_id, prompt, attachments, interrupted_reply)
     }
 
     fn signal_codex_process(

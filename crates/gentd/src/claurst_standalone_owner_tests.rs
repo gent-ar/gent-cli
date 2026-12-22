@@ -255,7 +255,6 @@ async fn ready_model_starts_llama_then_acp_and_delivers_the_first_durable_prompt
             prompt: "hello".into(),
             context: FrozenConversationContext::cleared(AgentChatConversationId("c-1".into())),
             attachments: vec![],
-            goal: None,
         })
         .await
         .unwrap();
@@ -350,7 +349,6 @@ while IFS= read -r _; do :; done
             prompt: "selected local conversation".into(),
             context: FrozenConversationContext::cleared(AgentChatConversationId("c-system".into())),
             attachments: vec![],
-            goal: None,
         })
         .await
         .unwrap();

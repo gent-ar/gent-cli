@@ -19,7 +19,7 @@ fn live_turn() -> CodexTurnDriver {
         .unwrap(),
         mcp_servers: None,
     };
-    let (mut driver, _) = CodexTurnDriver::start(config, "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config, "first").unwrap();
     for frame in [
         json!({"id": 1, "result": {}}),
         json!({"id": 2, "result": {"thread": {"id": "thread-private"}}}),
@@ -121,7 +121,7 @@ fn a_turn_is_steerable_exactly_while_turn_steer_would_be_written() {
         .unwrap(),
         mcp_servers: None,
     };
-    let (mut driver, _) = CodexTurnDriver::start(config, "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config, "first").unwrap();
     for frame in [
         json!({"id": 1, "result": {}}),
         json!({"id": 2, "result": {"thread": {"id": "thread-private"}}}),
@@ -173,7 +173,7 @@ fn a_rejected_steer_is_reported_without_failing_the_session() {
     driver
         .receive(br#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-1"}}}"#)
         .unwrap();
-    assert!(driver.submit("next", None, &[], None).is_ok());
+    assert!(driver.submit("next", &[], None).is_ok());
 }
 
 #[test]

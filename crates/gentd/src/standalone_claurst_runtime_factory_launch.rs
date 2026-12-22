@@ -17,7 +17,7 @@ struct Session<'a> {
     conversation_id: String,
     run_id: &'a str,
     identity: RuntimeIdentity,
-    owned_chat_tools: Vec<String>,
+    owned_internal_tools: Vec<String>,
 }
 
 impl StandaloneClaurstRuntimeFactory {
@@ -127,7 +127,7 @@ impl StandaloneClaurstRuntimeFactory {
             .mcp_config
             .as_ref()
             .and_then(StandaloneMcpConfig::injection);
-        let owned_chat_tools = crate::internal_mcp_trust::owned_chat_tools(
+        let owned_internal_tools = crate::internal_mcp_trust::owned_internal_tools(
             &request.mcp_servers,
             injection.as_ref(),
             &conversation_id,
@@ -146,7 +146,7 @@ impl StandaloneClaurstRuntimeFactory {
                 conversation_id,
                 run_id,
                 identity,
-                owned_chat_tools,
+                owned_internal_tools,
             },
             request,
             workspace,

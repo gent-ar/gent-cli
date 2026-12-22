@@ -8,9 +8,7 @@ use crate::lock::LockError;
 use crate::output_pump::{OutputPumpError, ProviderOutputPump};
 use crate::public_protocol::{PublicWireFact, claude_protocol::ContextWindow};
 use crate::supervisor::{ProcessLauncher, ProviderProcess, SupervisorError};
-use gent_types::{
-    FrozenConversationContext, GoalProjection, RunVersionLock, SandboxWorkspaceAccess, ToolActivity,
-};
+use gent_types::{FrozenConversationContext, RunVersionLock, SandboxWorkspaceAccess, ToolActivity};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -22,7 +20,6 @@ pub struct ClaudeRunStart {
     pub prompt: String,
     pub content: Vec<serde_json::Value>,
     pub turn_options: ClaudeTurnOptions,
-    pub goal: Option<GoalProjection>,
     pub fresh_context: Option<FrozenConversationContext>,
     pub intent: LaunchIntent,
     pub workspace_root: PathBuf,
@@ -132,7 +129,6 @@ where
         run_id: &str,
         message_id: &str,
         prompt: &str,
-        goal: Option<&GoalProjection>,
         content: &[serde_json::Value],
     ) -> Result<(), ClaudeRunnerError> {
         let run = self
@@ -142,9 +138,9 @@ where
         let identity = run.messages.identity(message_id);
         let input = match run.pending_resume_session.as_deref() {
             Some(session_id) => {
-                input::resumed_first_input_frame(&identity, prompt, goal, content, session_id)?
+                input::resumed_first_input_frame(&identity, prompt, content, session_id)?
             }
-            None => input::follow_up_input_frame(&identity, prompt, goal, content)?,
+            None => input::follow_up_input_frame(&identity, prompt, content)?,
         };
         run.process.write_frame(&input)?;
         run.messages.written(message_id);

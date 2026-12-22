@@ -12,7 +12,7 @@ use tokio::net::UnixListener;
 use super::{ControlArgs, GoalCommand, SetArgs, ShowArgs, execute};
 use crate::{Args, CommandLine};
 
-fn goal(revision: u64, status: GoalStatus) -> GoalRecord {
+pub(crate) fn goal(revision: u64, status: GoalStatus) -> GoalRecord {
     GoalRecord {
         schema_version: GOAL_SCHEMA_VERSION,
         binding: GoalBinding {
@@ -35,7 +35,10 @@ fn goal(revision: u64, status: GoalStatus) -> GoalRecord {
     }
 }
 
-async fn negotiate(listener: &UnixListener, capabilities: CapabilitySet) -> tokio::net::UnixStream {
+pub(crate) async fn negotiate(
+    listener: &UnixListener,
+    capabilities: CapabilitySet,
+) -> tokio::net::UnixStream {
     let (mut stream, _) = listener.accept().await.unwrap();
     assert!(matches!(
         read_frame(&mut stream).await.unwrap(),

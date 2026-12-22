@@ -1,8 +1,7 @@
 use async_trait::async_trait;
 use gent_types::{
-    FrozenConversationContext, GoalContractError, GoalProjection, GoalRecord,
-    NormalizedLifecycleSignal, NormalizedProviderEvent, PermissionCategory, PolicyRecord,
-    SandboxEnforcement,
+    FrozenConversationContext, GoalContractError, NormalizedLifecycleSignal,
+    NormalizedProviderEvent, PermissionCategory, PolicyRecord, SandboxEnforcement,
 };
 
 use crate::PortError;
@@ -27,7 +26,6 @@ pub struct ClaurstStartRequest {
     pub prompt: String,
     pub context: FrozenConversationContext,
     pub attachments: Vec<ClaurstPromptAttachment>,
-    pub goal: Option<ClaurstGoalProjection>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,13 +45,6 @@ impl ClaurstStartRequest {
         {
             return Err(GoalContractError::InvalidMetadata);
         }
-        if let Some(goal) = &self.goal
-            && (goal.run_id != self.run_id
-                || goal.source_id != self.source_id
-                || *goal.goal.conversation_id() != self.context.conversation_id)
-        {
-            return Err(GoalContractError::InvalidMetadata);
-        }
         Ok(())
     }
 }
@@ -64,7 +55,6 @@ pub struct ClaurstSubmitRequest {
     pub turn_id: String,
     pub prompt: String,
     pub attachments: Vec<ClaurstPromptAttachment>,
-    pub goal: Option<ClaurstGoalProjection>,
 }
 
 impl ClaurstSubmitRequest {
@@ -77,37 +67,7 @@ impl ClaurstSubmitRequest {
         {
             return Err(GoalContractError::InvalidMetadata);
         }
-        if let Some(goal) = &self.goal
-            && (goal.run_id != self.binding.run_id || goal.source_id != self.binding.source_id)
-        {
-            return Err(GoalContractError::InvalidMetadata);
-        }
         Ok(())
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClaurstGoalProjection {
-    pub run_id: String,
-    pub source_id: ClaurstSourceId,
-    pub goal: GoalProjection,
-}
-
-impl ClaurstGoalProjection {
-    pub fn from_active_goal(
-        run_id: &str,
-        source_id: ClaurstSourceId,
-        goal: &GoalRecord,
-    ) -> Result<Self, GoalContractError> {
-        if source_id.0.is_empty() || run_id.trim().is_empty() {
-            return Err(GoalContractError::InvalidMetadata);
-        }
-        let goal = GoalProjection::from_active(goal)?;
-        Ok(Self {
-            run_id: run_id.into(),
-            source_id,
-            goal,
-        })
     }
 }
 

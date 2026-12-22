@@ -12,7 +12,7 @@ use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatPromptCreate,
     AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatProvider, AgentChatRequestId,
     AgentChatSelection, ConversationActivityFact, ConversationActivityScope, DurableTurnPhase,
-    GoalRecord, HostEpoch, ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
+    GoalRecord, HostEpoch, ReceiptId, WorkspaceRecord,
 };
 
 pub struct Harness {
@@ -214,40 +214,23 @@ impl Harness {
         saved
     }
 
-    pub fn work(&mut self, saved: &AgentChatPromptSaved, tokens: u64, tool: bool) {
-        let mut scope = || {
-            self.cursor += 1;
-            ConversationActivityScope {
-                conversation_id: self.conversation.0.clone(),
-                run_id: saved.run_id.0.clone(),
-                turn_id: saved.message.turn_id.clone(),
-                host_epoch: self.epoch,
-                cursor: self.cursor,
-            }
-        };
-        let mut facts = vec![ConversationActivityFact::TokenUsage {
-            scope: scope(),
-            usage: gent_types::TokenUsage {
-                input_tokens: tokens,
-                ..gent_types::TokenUsage::default()
-            },
-        }];
-        if tool {
-            facts.push(ConversationActivityFact::ToolActivity {
-                scope: scope(),
-                activity: ToolActivity {
-                    tool_use_id: format!("tool-{}", saved.message.turn_id),
-                    tool_name: "Edit".into(),
-                    phase: ToolPhase::Completed,
-                    output_digest: None,
-                    input: None,
-                    parent_tool_use_id: None,
+    pub fn work(&mut self, saved: &AgentChatPromptSaved, tokens: u64) {
+        self.cursor += 1;
+        self.ledger
+            .append_conversation_activity(&ConversationActivityFact::TokenUsage {
+                scope: ConversationActivityScope {
+                    conversation_id: self.conversation.0.clone(),
+                    run_id: saved.run_id.0.clone(),
+                    turn_id: saved.message.turn_id.clone(),
+                    host_epoch: self.epoch,
+                    cursor: self.cursor,
                 },
-            });
-        }
-        for fact in facts {
-            self.ledger.append_conversation_activity(&fact).unwrap();
-        }
+                usage: gent_types::TokenUsage {
+                    input_tokens: tokens,
+                    ..gent_types::TokenUsage::default()
+                },
+            })
+            .unwrap();
     }
 
     pub fn settle(&self, saved: &AgentChatPromptSaved, phase: DurableTurnPhase) {
@@ -261,9 +244,9 @@ impl Harness {
             .unwrap();
     }
 
-    pub fn complete(&mut self, tokens: u64, tool: bool) -> AgentChatPromptSaved {
+    pub fn complete(&mut self, tokens: u64) -> AgentChatPromptSaved {
         let saved = self.start_next();
-        self.work(&saved, tokens, tool);
+        self.work(&saved, tokens);
         self.settle(&saved, DurableTurnPhase::Completed);
         saved
     }

@@ -40,5 +40,5 @@ pub trait GoalLedger: Send + Sync {
         after_ordinal: u64,
     ) -> Result<Vec<GoalTurnObservation>, LedgerError>;
 
-    fn latest_turn_ordinal(&self, conversation_id: &str) -> Result<u64, LedgerError>;
+    fn goal_conversation_busy(&self, conversation_id: &str) -> Result<bool, LedgerError>;
 }

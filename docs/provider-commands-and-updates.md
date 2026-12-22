@@ -67,8 +67,8 @@ captured snapshot of every pinned provider version.
   `panel_send_message.dart:99`), sends `/compact` as prompt text (`panel_input.dart:383`), and
   Home turns any typed `/x` into a new chat's first prompt (`home_prompt_actions.dart`).
   Remote viewers forward raw text through `gentd-intent` `prompt`. Gentd never inspects a
-  leading `/`. `goal_projection.rs` prepends a goal preamble, so even a supported provider
-  command stops being a command while a goal is active.
+  leading `/`. User prompts reach the provider unchanged while a goal is active; only the
+  continuation prompt carries the goal (`docs/goals.md` GOAL-C8).
 
 ## 1. One command catalog owned by Gentd
 
@@ -87,8 +87,8 @@ availability = { requiresConversation, blockedWhileTurnActive }
   login). The provider never sees the text.
 - `clientAction`: a stable action id the client renders (`conversationPicker`, `help`,
   `attach`, `search`, `thinkingToggle`). A client hides action ids it does not implement.
-- `providerNative`: Gentd delivers `/name args` verbatim as its own provider turn. It skips the
-  goal preamble and history wrapping, because the provider executes it in the mode Gent runs.
+- `providerNative`: Gentd delivers `/name args` verbatim as its own provider turn. It skips
+  history wrapping, because the provider executes it in the mode Gent runs.
 - `unsupported`: typed rejection naming the Gent replacement, when there is one.
 
 ### Gent-owned table (pure data in `gent-core`, one file)

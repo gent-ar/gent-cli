@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-pub(crate) fn owned_chat_tools(
+pub(crate) fn owned_internal_tools(
     settings: &[Value],
     injection: Option<&crate::standalone_mcp_config::InjectedInternalMcp>,
     conversation: &str,
@@ -19,22 +19,15 @@ pub(crate) fn owned_chat_tools(
             })
             .collect(),
     );
-    gent_types::internal_tools::tools(Some("chat"))
+    gent_types::internal_tools::INTERNAL_SERVER_NAMES
         .iter()
-        .filter_map(|tool| {
-            let tool = tool["name"].as_str()?;
-            let name = format!(
-                "mcp__{}__{tool}",
-                crate::standalone_mcp_config::CHAT_SERVER_NAME
-            );
-            permits_expected(
-                &actual,
-                injection.servers(),
-                conversation,
-                &name,
-                disallowed,
-            )
-            .then_some(name)
+        .flat_map(|server| {
+            gent_types::internal_tools::tools(server.strip_prefix("gent-"))
+                .into_iter()
+                .filter_map(move |tool| Some(format!("mcp__{server}__{}", tool["name"].as_str()?)))
+        })
+        .filter(|name| {
+            permits_expected(&actual, injection.servers(), conversation, name, disallowed)
         })
         .collect()
 }

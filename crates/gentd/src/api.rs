@@ -269,8 +269,11 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
     ) -> crate::conversation_transport::state::StateReply {
         Err("conversation state is unavailable for this runtime".into())
     }
-    fn goal(&self, _: GoalFrame) -> Result<GoalFrame, String> {
-        Err("goals are unavailable while gentd is observer-disabled".into())
+    fn goal(&self, frame: GoalFrame) -> GoalFrame {
+        GoalFrame::Rejected {
+            request_id: frame.request_id().to_owned(),
+            code: gent_protocol::GoalRejectionCode::GoalObserverDisabled,
+        }
     }
     fn conversation_status(&self, conversation_id: &str) -> Result<ConversationStatus, String>;
     fn conversations(&self) -> Result<Vec<ConversationListItem>, String> {

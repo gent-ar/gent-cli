@@ -35,7 +35,6 @@ fn request() -> ClaurstStartRequest {
         prompt: "hello".into(),
         context: FrozenConversationContext::cleared(AgentChatConversationId("c-1".into())),
         attachments: vec![],
-        goal: None,
     }
 }
 
@@ -114,7 +113,6 @@ async fn rejects_cross_session_and_overlapping_follow_up_prompts() {
                 turn_id: "turn-2".into(),
                 prompt: "again".into(),
                 attachments: vec![],
-                goal: None
             })
             .await
             .is_err()
@@ -126,7 +124,6 @@ async fn rejects_cross_session_and_overlapping_follow_up_prompts() {
                 turn_id: "turn-2".into(),
                 prompt: "again".into(),
                 attachments: vec![],
-                goal: None
             })
             .await
             .is_err()
@@ -176,61 +173,6 @@ impl ClaurstAcpStdio for Recording {
     fn try_read_frame(&mut self, _: usize) -> Result<Option<Vec<u8>>, String> {
         Ok(self.reads.pop_front())
     }
-}
-
-#[tokio::test]
-async fn a_user_prompt_carries_the_gent_resolved_active_goal_like_claude_and_codex() {
-    let goal = gent_types::GoalRecord {
-        schema_version: gent_types::GOAL_SCHEMA_VERSION,
-        binding: gent_types::GoalBinding {
-            goal_id: "goal-1".into(),
-            conversation_id: AgentChatConversationId("c-1".into()),
-        },
-        revision: 3,
-        status: gent_types::GoalStatus::Active,
-        reason: gent_types::GoalStatusReason::UserSet,
-        objective: "Ship the steer".into(),
-        note: None,
-        time_used_seconds: 0,
-        active_since: Some(1),
-        tokens_used: 0,
-        token_budget: None,
-        turns_without_progress: 0,
-        accounted_through_ordinal: 0,
-        created_at: 1,
-        updated_at: 1,
-    };
-    let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let bridge = ClaurstAcpBridge::new(
-        gent_testkit::host_absolute_path("/workspace"),
-        Recording {
-            writes: std::sync::Arc::clone(&writes),
-            reads: VecDeque::from([
-                frame(serde_json::json!({"id": 1, "result": {}})),
-                frame(serde_json::json!({"id": 2, "result": {"sessionId": "acp-1"}})),
-            ]),
-        },
-        vec![],
-    );
-    let mut start = request();
-    start.goal = Some(gent_ports::ClaurstGoalProjection {
-        run_id: "run-1".into(),
-        source_id: ClaurstSourceId("source-1".into()),
-        goal: gent_types::GoalProjection::from_active(&goal).unwrap(),
-    });
-    bridge.start(start).await.unwrap();
-
-    let prompt = writes
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|frame| serde_json::from_slice::<serde_json::Value>(frame).unwrap())
-        .find(|frame| frame["method"] == "session/prompt")
-        .unwrap();
-    let text = prompt["params"]["prompt"][0]["text"].as_str().unwrap();
-    assert!(text.starts_with("Gent-owned active goal context"));
-    assert!(text.contains("\"goalId\":\"goal-1\"") && text.contains("Ship the steer"));
-    assert!(text.ends_with("User prompt:\nhello"));
 }
 
 #[tokio::test]

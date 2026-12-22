@@ -200,7 +200,6 @@ fn started(
                 mode,
             )
             .unwrap(),
-        goal: None,
         fresh_context: None,
         intent: if resume {
             LaunchIntent::Resume {

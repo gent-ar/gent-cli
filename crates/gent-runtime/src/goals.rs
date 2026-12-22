@@ -4,13 +4,8 @@ use gent_core::{
     GoalDraft, GoalRejection, GoalUserCommand, apply_user_command, create_goal, replaced_goal,
     reported_goal, stopped_goal,
 };
-use gent_ports::{
-    ActiveGoalResolver, GoalLedger, GoalWrite, LedgerError, MAX_GOAL_TURN_OBSERVATIONS,
-};
-use gent_types::{
-    AgentChatConversationId, GoalDispatchState, GoalProjection, GoalRecord, GoalReportOutcome,
-    GoalStatus, HostEpoch,
-};
+use gent_ports::{GoalLedger, GoalWrite, LedgerError, MAX_GOAL_TURN_OBSERVATIONS};
+use gent_types::{AgentChatConversationId, GoalRecord, GoalReportOutcome, GoalStatus, HostEpoch};
 use sha2::{Digest, Sha256};
 
 use crate::RuntimeError;
@@ -157,7 +152,10 @@ impl<L: GoalLedger> GoalService<L> {
             let Some(current) = self.ledger.find_goal(goal_id)? else {
                 return Ok(GoalResult::Rejected(GoalRejection::Missing));
             };
-            if !self.turn_in_flight(&current)? {
+            if !self
+                .ledger
+                .goal_conversation_busy(&current.binding.conversation_id.0)?
+            {
                 return Ok(GoalResult::Rejected(GoalRejection::NoActiveTurn));
             }
             let next = match reported_goal(&current, outcome, note.clone(), now) {
@@ -212,24 +210,6 @@ impl<L: GoalLedger> GoalService<L> {
         ))
     }
 
-    fn turn_in_flight(&self, goal: &GoalRecord) -> Result<bool, RuntimeError> {
-        let mut after = goal.accounted_through_ordinal;
-        loop {
-            let turns = self
-                .ledger
-                .goal_turns(&goal.binding.conversation_id.0, after)?;
-            if turns.iter().any(|turn| {
-                !turn.phase.is_terminal() && turn.dispatch == GoalDispatchState::InFlight
-            }) {
-                return Ok(true);
-            }
-            match turns.last() {
-                Some(last) if turns.len() == MAX_GOAL_TURN_OBSERVATIONS => after = last.ordinal,
-                _ => return Ok(false),
-            }
-        }
-    }
-
     fn settled_prefix(&self, conversation_id: &str, from: u64) -> Result<u64, RuntimeError> {
         let mut settled = from;
         loop {
@@ -244,26 +224,6 @@ impl<L: GoalLedger> GoalService<L> {
                 return Ok(settled);
             }
         }
-    }
-}
-
-impl<L: GoalLedger + std::fmt::Debug> ActiveGoalResolver for GoalService<L> {
-    fn resolve_active_goal(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Option<GoalProjection>, LedgerError> {
-        if self.authority != GoalAuthority::Approved {
-            return Ok(None);
-        }
-        self.ledger
-            .current_goal(conversation_id)?
-            .filter(|goal| goal.status == GoalStatus::Active)
-            .map(|goal| {
-                GoalProjection::from_active(&goal).map_err(|_| {
-                    LedgerError::Invariant("active goal state is unsafe to project".into())
-                })
-            })
-            .transpose()
     }
 }
 
@@ -283,5 +243,5 @@ fn contention() -> RuntimeError {
 }
 
 #[cfg(test)]
-#[path = "goal_projection_tests.rs"]
+#[path = "goal_observer_tests.rs"]
 mod tests;

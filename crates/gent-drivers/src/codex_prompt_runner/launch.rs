@@ -77,7 +77,6 @@ where
             workspace_root: prompt.workspace_root,
             workspace_access: prompt.workspace_access,
             prompt: rendered_prompt,
-            goal: prompt.goal,
             attachments: prompt.attachments,
             interrupted_reply: prompt.interrupted_reply,
         };

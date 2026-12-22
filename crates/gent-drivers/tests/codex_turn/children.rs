@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn settles_only_a_known_child_thread_on_explicit_failure_or_cancellation() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     let launch = driver
         .receive(br#"{"method":"item/completed","params":{"item":{"type":"subAgentActivity","kind":"started","id":"parent-tool-1","agentThreadId":"child-thread-1"}}}"#)
         .unwrap();
@@ -45,7 +45,7 @@ fn settles_only_a_known_child_thread_on_explicit_failure_or_cancellation() {
 
 #[test]
 fn settles_a_known_child_only_when_its_own_turn_explicitly_completes() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver
         .receive(br#"{"method":"item/completed","params":{"item":{"type":"subAgentActivity","kind":"started","id":"parent-tool-1","agentThreadId":"child-thread-1"}}}"#)
         .unwrap();
@@ -86,7 +86,7 @@ fn settles_a_known_child_only_when_its_own_turn_explicitly_completes() {
 
 #[test]
 fn preserves_live_child_statuses_without_settling_the_child() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     driver
         .receive(br#"{"method":"item/completed","params":{"item":{"type":"subAgentActivity","kind":"started","id":"parent-tool-1","agentThreadId":"child-thread-1"}}}"#)
         .unwrap();
@@ -122,7 +122,7 @@ fn settles_a_known_child_on_failed_or_interrupted_turn_completion() {
         ("failed", WorkPhase::Failed),
         ("interrupted", WorkPhase::Interrupted),
     ] {
-        let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+        let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
         driver
             .receive(br#"{"method":"item/completed","params":{"item":{"type":"subAgentActivity","kind":"started","id":"parent-tool-1","agentThreadId":"child-thread-1"}}}"#)
             .unwrap();
@@ -158,7 +158,7 @@ fn child_turn_completion_ignores_statuses_outside_the_codex_schema() {
         "timed_out",
         "timeout",
     ] {
-        let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+        let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
         driver
             .receive(br#"{"method":"item/completed","params":{"item":{"type":"subAgentActivity","kind":"started","id":"parent-tool-1","agentThreadId":"child-thread-1"}}}"#)
             .unwrap();
@@ -191,7 +191,7 @@ fn child_turn_completion_ignores_statuses_outside_the_codex_schema() {
 
 #[test]
 fn a_child_thread_reports_its_work_under_its_spawning_tool_and_never_as_a_root_turn() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     for frame in [
         r#"{"id":1,"result":{}}"#,
         r#"{"id":2,"result":{"thread":{"id":"root-thread"}}}"#,
@@ -269,7 +269,7 @@ fn a_child_thread_reports_its_work_under_its_spawning_tool_and_never_as_a_root_t
 
 #[test]
 fn a_spawned_child_is_announced_once_when_its_spawn_reports_the_thread() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     for frame in [
         r#"{"id":1,"result":{}}"#,
         r#"{"id":2,"result":{"thread":{"id":"root-thread"}}}"#,

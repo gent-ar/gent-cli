@@ -103,7 +103,6 @@ where
                 workspace_root: self.workspace_root.clone(),
                 workspace_access: SandboxWorkspaceAccess::ReadOnly,
                 prompt: prompt.into(),
-                goal: None,
                 attachments: Vec::new(),
                 interrupted_reply: None,
             })

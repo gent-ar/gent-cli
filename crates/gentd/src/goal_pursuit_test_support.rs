@@ -88,6 +88,12 @@ impl GoalDriver {
         self.ledger.goal_turns(&self.conversation.0, 0).unwrap()
     }
 
+    pub(crate) fn busy(&self) -> bool {
+        self.ledger
+            .goal_conversation_busy(&self.conversation.0)
+            .unwrap()
+    }
+
     pub(crate) fn idle(&self) -> bool {
         self.turns().iter().all(|turn| turn.phase.is_terminal())
     }

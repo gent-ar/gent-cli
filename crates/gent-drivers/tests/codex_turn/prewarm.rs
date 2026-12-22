@@ -24,7 +24,7 @@ fn a_warm_session_reaches_its_thread_without_starting_a_turn() {
             provider_session_id: "thread-private".into(),
         }))
     );
-    let turn = frames(&driver.submit("hello", None, &[], None).unwrap());
+    let turn = frames(&driver.submit("hello", &[], None).unwrap());
     assert_eq!(turn[0]["method"], "turn/start");
     assert_eq!(turn[0]["params"]["input"][0]["text"], "hello");
 }
@@ -32,8 +32,8 @@ fn a_warm_session_reaches_its_thread_without_starting_a_turn() {
 #[test]
 fn a_prompt_submitted_during_the_handshake_starts_once_the_thread_is_ready() {
     let (mut driver, _) = CodexTurnDriver::awaiting_prompt(config()).unwrap();
-    assert!(driver.submit("early", None, &[], None).unwrap().is_empty());
-    assert!(driver.submit("twice", None, &[], None).is_err());
+    assert!(driver.submit("early", &[], None).unwrap().is_empty());
+    assert!(driver.submit("twice", &[], None).is_err());
     driver.receive(br#"{"id":1,"result":{}}"#).unwrap();
 
     let ready = frames(

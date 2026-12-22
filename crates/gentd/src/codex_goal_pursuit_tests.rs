@@ -1,6 +1,7 @@
 use gent_runtime::GoalResult;
 use gent_types::{
     AgentChatProvider, DurableTurnPhase, GoalDispatchState, GoalReportOutcome, GoalStatus,
+    GoalStatusReason,
 };
 
 use super::fake_cli::FakeCodexDaemon;
@@ -64,7 +65,7 @@ fn codex_runs_continuations_as_gentd_admitted_turns_and_accepts_a_live_report() 
 }
 
 #[test]
-fn daemon_restart_resumes_codex_pursuit_exactly_once() {
+fn goal_c4_a_daemon_restart_pauses_codex_pursuit_without_a_continuation() {
     let mut daemon = FakeCodexDaemon::start();
     let (conversation, _) = daemon.conversation("restart");
     let driver = GoalDriver::new(&daemon.ledger, &conversation);
@@ -75,18 +76,12 @@ fn daemon_restart_resumes_codex_pursuit_exactly_once() {
     let resumed = GoalDriver::new(&daemon.ledger, &conversation);
     assert_eq!(resumed.turns()[0].phase, DurableTurnPhase::Interrupted);
     assert_eq!(resumed.turns()[0].dispatch, GoalDispatchState::Unprovable);
-    assert_eq!(tick(&mut daemon, &resumed, 2_001), 1);
+    assert_eq!(tick(&mut daemon, &resumed, 2_001), 0);
     assert_eq!(tick(&mut daemon, &resumed, 2_002), 0);
-    daemon.drive_until("resumed continuation starts", |_| in_flight(&resumed));
-    assert_eq!(tick(&mut daemon, &resumed, 2_003), 0);
-    let turns = resumed.turns();
-    assert_eq!(turns.len(), 2);
+    assert_eq!(resumed.turns().len(), 1);
+    let paused = resumed.current();
     assert_eq!(
-        turns
-            .iter()
-            .filter(|turn| !turn.phase.is_terminal())
-            .count(),
-        1
+        (paused.status, paused.reason),
+        (GoalStatus::Paused, GoalStatusReason::TurnInterrupted)
     );
-    assert_eq!(resumed.current().status, GoalStatus::Active);
 }

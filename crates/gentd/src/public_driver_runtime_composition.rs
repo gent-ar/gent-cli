@@ -172,7 +172,6 @@ where
             ),
             reads: AgentChatReadService::new(ledger.clone()),
             contexts: super::context::RunContextProjection::new(ledger),
-            goal_resolver: None,
             attachment_root: None,
             codex_attachment_root: None,
             internal_mcp: None,

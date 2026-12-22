@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn fails_closed_for_server_to_client_requests_without_wedging_the_turn() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     let dynamic_tool = driver
         .receive(br#"{"jsonrpc":"2.0","id":"private-request","method":"item/tool/call","params":{"tool":"private"}}"#)
         .unwrap();
@@ -34,7 +34,7 @@ fn fails_closed_for_server_to_client_requests_without_wedging_the_turn() {
 
 #[test]
 fn answers_every_unrecognized_codex_server_request_with_an_error_so_codex_never_waits() {
-    let (mut driver, _) = CodexTurnDriver::start(config(), "hello", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config(), "hello").unwrap();
     let unknown = driver
         .receive(br#"{"jsonrpc":"2.0","id":41,"method":"item/future/requestDecision","params":{"secret":"private"}}"#)
         .unwrap();

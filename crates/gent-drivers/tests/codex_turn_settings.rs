@@ -27,7 +27,7 @@ fn live_turn() -> CodexTurnDriver {
         turn_options: options("gpt-5.6", AgentChatEffort::Medium),
         mcp_servers: None,
     };
-    let (mut driver, _) = CodexTurnDriver::start(config, "first", None).unwrap();
+    let (mut driver, _) = CodexTurnDriver::start(config, "first").unwrap();
     for frame in [
         json!({"id": 1, "result": {}}),
         json!({"id": 2, "result": {"thread": {"id": "thread-private"}}}),
@@ -123,7 +123,7 @@ fn a_change_while_idle_needs_no_request_and_the_next_turn_starts_with_it() {
             .unwrap()
             .is_none()
     );
-    let effects = driver.submit("next", None, &[], None).unwrap();
+    let effects = driver.submit("next", &[], None).unwrap();
     let frame = written(effects.into_iter().next());
     assert_eq!(frame["method"], json!("turn/start"));
     assert_eq!(frame["params"]["model"], json!("gpt-5.6-luna"));

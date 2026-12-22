@@ -35,7 +35,6 @@ fn claude_actual_preflight_requires_a_live_exact_injected_launch_and_accepts_ear
                     &selection(AgentChatProvider::Claude),
                 )
                 .unwrap(),
-                goal: None,
                 fresh_context: None,
                 content: vec![],
                 selected_mcp_source_names: vec![],

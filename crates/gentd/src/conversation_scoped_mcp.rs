@@ -2,11 +2,18 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use gent_types::internal_tools::GOAL_SERVER_NAME;
+
 use crate::standalone_mcp_config::CHAT_SERVER_NAME;
 
 const CONVERSATION_ARGUMENT: &str = "--conversation-id";
 const CONVERSATION_CONFIG_DIRECTORY: &str = "conversation-mcp";
-const CONVERSATION_SCOPED_SERVERS: [&str; 3] = [CHAT_SERVER_NAME, "gent-browser", "gent-canvas"];
+const CONVERSATION_SCOPED_SERVERS: [&str; 4] = [
+    CHAT_SERVER_NAME,
+    GOAL_SERVER_NAME,
+    "gent-browser",
+    "gent-canvas",
+];
 
 pub(crate) fn server_is_disallowed(name: &str, rules: &[String]) -> bool {
     let all_tools = format!("mcp__{name}__*");
@@ -156,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_chat_browser_and_canvas_servers_learn_the_conversation() {
+    fn only_the_chat_goal_browser_and_canvas_servers_learn_the_conversation() {
         let servers = json!({
             "gent-chat": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "chat"]},
             "gent-goal": {"command": "gent", "args": ["--data-dir", "/data", "mcp", "goal"]},
@@ -176,7 +183,17 @@ mod tests {
                 "conversation-1"
             ])
         );
-        assert_eq!(scoped["gent-goal"], servers["gent-goal"]);
+        assert_eq!(
+            scoped["gent-goal"]["args"],
+            json!([
+                "--data-dir",
+                "/data",
+                "mcp",
+                "goal",
+                "--conversation-id",
+                "conversation-1"
+            ])
+        );
         assert_eq!(
             scoped["gent-browser"]["args"],
             json!(["browser.js", "--conversation-id", "conversation-1"])

@@ -1,6 +1,5 @@
 use super::{ClaudeRunStart, ClaudeRunnerError};
 use crate::conversation_context_input::{fresh_input_limit, render_fresh_conversation_input};
-use crate::goal_projection::project_prompt;
 use crate::launch_spec::LaunchIntent;
 
 pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunnerError> {
@@ -22,7 +21,6 @@ pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunne
         .to_owned(),
         None => start.prompt.clone(),
     };
-    let prompt = project_prompt(&prompt, start.goal.as_ref());
     let content = std::iter::once(serde_json::json!({"type":"text","text":prompt}))
         .chain(start.content.clone())
         .collect::<Vec<_>>();
@@ -38,26 +36,18 @@ pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunne
 pub(super) fn follow_up_input_frame(
     message_id: &str,
     prompt: &str,
-    goal: Option<&gent_types::GoalProjection>,
     content: &[serde_json::Value],
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(prompt, goal, content, &message_uuid(message_id), None)
+    user_frame(prompt, content, &message_uuid(message_id), None)
 }
 
 pub(super) fn resumed_first_input_frame(
     message_id: &str,
     prompt: &str,
-    goal: Option<&gent_types::GoalProjection>,
     content: &[serde_json::Value],
     session_id: &str,
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(
-        prompt,
-        goal,
-        content,
-        &message_uuid(message_id),
-        Some(session_id),
-    )
+    user_frame(prompt, content, &message_uuid(message_id), Some(session_id))
 }
 
 pub(super) fn message_uuid(message_id: &str) -> String {
@@ -79,12 +69,11 @@ pub(super) fn steer_input_frame(
     prompt: &str,
     content: &[serde_json::Value],
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(prompt, None, content, &message_uuid(message_id), None)
+    user_frame(prompt, content, &message_uuid(message_id), None)
 }
 
 fn user_frame(
     prompt: &str,
-    goal: Option<&gent_types::GoalProjection>,
     content: &[serde_json::Value],
     uuid: &str,
     session_id: Option<&str>,
@@ -92,7 +81,6 @@ fn user_frame(
     if prompt.trim().is_empty() {
         return Err(ClaudeRunnerError::InvalidPrompt);
     }
-    let prompt = project_prompt(prompt, goal);
     let content = std::iter::once(serde_json::json!({"type":"text","text":prompt}))
         .chain(content.iter().cloned())
         .collect::<Vec<_>>();

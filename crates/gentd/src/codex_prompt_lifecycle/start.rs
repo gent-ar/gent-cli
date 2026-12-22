@@ -136,7 +136,6 @@ where
 {
     let run_id = prompt.run_id.0.clone();
     let message_id = prompt.message.message_id.clone();
-    let goal = runtime.active_goal_for(&prompt.message.conversation_id)?;
     let (prompt_text, attachments) =
         super::launch::provider_input(runtime, &prompt.message, &run_id)?;
     let fresh_context = if active
@@ -157,7 +156,6 @@ where
     runner.submit_codex_prompt(
         &run_id,
         &prompt_text,
-        goal.as_ref(),
         &attachments,
         interrupted_reply.as_deref(),
     )?;

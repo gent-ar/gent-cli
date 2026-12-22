@@ -60,7 +60,6 @@ fn start(root: &Path, mode: AgentChatMode) -> ClaudeRunStart {
             mode,
         })
         .unwrap(),
-        goal: None,
         fresh_context: None,
         intent: gent_drivers::LaunchIntent::Start,
         workspace_root: root.to_path_buf(),

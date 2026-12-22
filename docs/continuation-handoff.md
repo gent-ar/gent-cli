@@ -46,6 +46,7 @@ The repositories are already heavily dirty. Treat existing changes as user work;
 - Gent release archives already contain `gent`, `gentd`, `runtime/node`, and `runtime/claurst`; native packaging currently stages runtime parts independently and omits `gent`. Internal MCP bootstrap may resolve `gent`, so this is functional as well as distribution work.
 - Current release matrix lacks Windows ARM64 Claurst/llama runtime. v1 plan requires macOS x64/ARM64, Linux x64/ARM64 and Windows x64/ARM64.
 - Fork/resume/checkpoint, general MCP live config/health, session metadata, title/recap streaming, provider readiness/install, and remote proxying lack complete public contracts even where partial internal types exist.
+- Goals follow `docs/goals.md`: a continuation only after a natural turn end while the conversation is quiescent, never a goal preamble on user prompts, typed `GoalRejectionCode` refusals, and `gent-goal` MCP tools (`gent_goal_get`, `gent_goal_set`, `gent_goal_update`) scoped to the calling conversation.
 - Do not reimplement provider behavior in Flutter. Claude/Codex/Claurst remain third-party runtimes; verify Gent-owned admission, context-switch, durable-state and projection behavior.
 
 ## Provider lifecycle, grants and status (uncommitted, 2026-11-16)
