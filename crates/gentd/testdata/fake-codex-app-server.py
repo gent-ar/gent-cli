@@ -94,6 +94,9 @@ def turn_start(request_id, params):
         PENDING[turn_id] = {"thread": thread_id, "text": text, "steers": 0}
     else:
         persist(thread_id, {"id": turn_id, "user": text, "agent": "".join(chunks)})
+        if "LONG" in text:
+            item = {"type": "agentMessage", "id": "message-" + turn_id, "text": "".join(chunks)}
+            emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": turn_id, "item": item}})
         complete(thread_id, turn_id, "completed")
 
 

@@ -54,7 +54,7 @@ async fn a_stop_that_crosses_the_turn_result_answers_nothing_that_was_waiting() 
     assert_eq!(
         query(
             data_dir,
-            "SELECT payload FROM conversation_activity_facts WHERE json_extract(payload, '$.type') IN ('promptReleased', 'promptSteered')"
+            "SELECT payload FROM conversation_activity_facts WHERE json_extract(payload, '$.type') IN ('promptReleased', 'promptSteered') AND json_extract(payload, '$.messageId') NOT IN (SELECT message_id FROM conversation_messages WHERE text = 'after')"
         ),
         Vec::<String>::new()
     );

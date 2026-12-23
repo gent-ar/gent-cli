@@ -249,12 +249,12 @@ def main():
     resumed = ARGV[ARGV.index("--resume") + 1] if "--resume" in ARGV else None
     chosen = ARGV[ARGV.index("--session-id") + 1] if "--session-id" in ARGV else None
     if resumed is not None and os.path.exists(os.path.join(ROOT, "resume-api-error")):
-        read_frame(None)
+        sys.stdin.buffer.readline()
         sys.stderr.write("API Error: 401 authentication_error\n")
         emit({"type": "result", "subtype": "error_during_execution", "duration_ms": 640, "duration_api_ms": 612, "is_error": True, "num_turns": 0, "session_id": resumed, "errors": ["API Error: 401"]})
         sys.exit(1)
     if resumed is not None and not os.path.exists(transcript(resumed)):
-        read_frame(None)
+        sys.stdin.buffer.readline()
         sys.stderr.write("No conversation found with session ID: " + resumed + "\n")
         emit({"type": "result", "subtype": "error_during_execution", "duration_ms": 0, "duration_api_ms": 0, "is_error": True, "num_turns": 0, "session_id": resumed, "errors": ["No conversation found with session ID: " + resumed]})
         sys.exit(1)

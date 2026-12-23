@@ -96,10 +96,12 @@ fn ids(open: &[OpenTurnConversation]) -> Vec<&str> {
 
 #[test]
 fn only_conversations_executing_in_or_under_the_directory_with_an_open_turn_are_listed() {
-    let root = tempfile::tempdir().unwrap();
-    let repository = root.path().join("repository");
-    let tree = root.path().join("trees").join("feature");
-    let sibling = root.path().join("trees").join("feature-2");
+    let temporary = tempfile::tempdir().unwrap();
+    let full = std::fs::canonicalize(temporary.path()).unwrap();
+    let root = Path::new(full.to_str().unwrap().trim_start_matches(r"\\?\"));
+    let repository = root.join("repository");
+    let tree = root.join("trees").join("feature");
+    let sibling = root.join("trees").join("feature-2");
     for directory in [&repository, &tree.join("nested"), &sibling] {
         std::fs::create_dir_all(directory).unwrap();
     }
@@ -137,7 +139,7 @@ fn only_conversations_executing_in_or_under_the_directory_with_an_open_turn_are_
     );
     assert!(
         ledger
-            .open_turn_conversations_within(&root.path().join("missing").to_string_lossy())
+            .open_turn_conversations_within(&root.join("missing").to_string_lossy())
             .unwrap()
             .is_empty()
     );
