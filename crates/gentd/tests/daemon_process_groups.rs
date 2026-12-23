@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gent_drivers::process::{configure_process_tree, groups::ProcessGroups};
+use gent_drivers::process::{Ownership, configure_process_tree, groups::ProcessGroups};
 use support::{Gentd, gentd};
 
 fn start(data_dir: &Path) -> Gentd {
@@ -84,7 +84,7 @@ fn exited(gentd: &mut Gentd) -> Option<ExitStatus> {
 fn record(data_dir: &Path, pid: u32) {
     ProcessGroups::open(&data_dir.join("process-groups"))
         .unwrap()
-        .record(pid, Path::new("sh"))
+        .record(pid, Path::new("sh"), Ownership::Tree)
         .unwrap();
 }
 
