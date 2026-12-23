@@ -4,7 +4,7 @@ A goal is one durable, revisioned objective per conversation (`conversation_goal
 the agent working on it by admitting a hidden continuation prompt (origin `goalContinuation`)
 after the agent finishes, and stops when the goal leaves `active`. Pure rules live in
 `gent-core` `goal.rs` and `goal_pursuit.rs`; `gent-runtime` `goal_pursuit.rs` reads the ledger
-and admits; `gentd` `goal_pursuit_host.rs` ticks every 500 ms.
+and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
 
 ## Continuation rule
 

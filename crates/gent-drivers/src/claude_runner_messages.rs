@@ -1,48 +1,76 @@
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 
 use super::ClaudeRunnerEffect;
 
 #[derive(Debug, Default)]
 pub(super) struct WrittenMessages {
-    written: BTreeMap<String, Written>,
-    writes: BTreeMap<String, u32>,
+    written: Vec<Written>,
+    idle: bool,
 }
 
 #[derive(Debug)]
 struct Written {
+    uuid: String,
     message_id: String,
+    joins: bool,
     started: bool,
     withdrawing: bool,
 }
 
+pub(super) fn fresh_uuid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 impl WrittenMessages {
-    pub(super) fn identity(&self, message_id: &str) -> String {
-        match self.writes.get(message_id) {
-            None => message_id.to_owned(),
-            Some(writes) => format!("{message_id}\0{writes}"),
-        }
+    pub(super) fn written(&mut self, uuid: String, message_id: &str) {
+        self.record(uuid, message_id, false);
     }
 
-    pub(super) fn written(&mut self, message_id: &str) {
-        self.written.insert(
-            super::input::message_uuid(&self.identity(message_id)),
-            Written {
-                message_id: message_id.into(),
-                started: false,
-                withdrawing: false,
-            },
-        );
-        *self.writes.entry(message_id.into()).or_default() += 1;
+    pub(super) fn joined(&mut self, uuid: String, message_id: &str) {
+        self.record(uuid, message_id, true);
+    }
+
+    fn record(&mut self, uuid: String, message_id: &str, joins: bool) {
+        self.written.push(Written {
+            uuid,
+            message_id: message_id.into(),
+            joins,
+            started: false,
+            withdrawing: false,
+        });
     }
 
     pub(super) fn withdraw(&mut self, message_id: &str) -> Option<String> {
-        let (uuid, written) = self.written.iter_mut().find(|(_, written)| {
+        let written = self.written.iter_mut().find(|written| {
             written.message_id == message_id && !written.started && !written.withdrawing
         })?;
         written.withdrawing = true;
-        Some(uuid.clone())
+        Some(written.uuid.clone())
+    }
+
+    pub(super) fn session(&mut self, idle: bool) -> Vec<String> {
+        self.idle = idle;
+        self.written
+            .iter()
+            .filter(|written| idle && written.joins && !written.started)
+            .map(|written| written.uuid.clone())
+            .collect()
+    }
+
+    pub(super) fn withdrawal(&mut self, frame: &Value) -> Option<Vec<ClaudeRunnerEffect>> {
+        if frame.get("type").and_then(Value::as_str) != Some("control_response") {
+            return None;
+        }
+        let uuid = frame
+            .pointer("/response/request_id")
+            .and_then(Value::as_str)?
+            .strip_prefix(super::input::WITHDRAW_REQUEST_PREFIX)?;
+        let returned = frame.pointer("/response/response/cancelled") == Some(&Value::Bool(true));
+        Some(if self.idle && !returned {
+            self.lifecycle(Some(&uuid.into()), "cancelled")
+        } else {
+            Vec::new()
+        })
     }
 
     pub(super) fn lifecycle(
@@ -50,31 +78,27 @@ impl WrittenMessages {
         uuid: Option<&Value>,
         state: &str,
     ) -> Vec<ClaudeRunnerEffect> {
-        let Some(uuid) = uuid.and_then(Value::as_str) else {
-            return Vec::new();
-        };
-        let Some(written) = self
-            .written
-            .get_mut(uuid)
-            .filter(|written| !written.started)
-        else {
+        let Some(index) = uuid.and_then(Value::as_str).and_then(|uuid| {
+            self.written
+                .iter()
+                .position(|written| written.uuid == uuid && !written.started)
+        }) else {
             return Vec::new();
         };
         match state {
-            "started" => {
-                written.started = true;
-                vec![ClaudeRunnerEffect::MessageStarted {
-                    message_id: written.message_id.clone(),
-                }]
-            }
-            "cancelled" => self
-                .written
-                .remove(uuid)
-                .map(|written| ClaudeRunnerEffect::MessageCancelled {
-                    message_id: written.message_id,
+            "started" => self.written[..=index]
+                .iter_mut()
+                .filter(|written| !written.started)
+                .map(|written| {
+                    written.started = true;
+                    ClaudeRunnerEffect::MessageStarted {
+                        message_id: written.message_id.clone(),
+                    }
                 })
-                .into_iter()
                 .collect(),
+            "cancelled" => vec![ClaudeRunnerEffect::MessageCancelled {
+                message_id: self.written.remove(index).message_id,
+            }],
             _ => Vec::new(),
         }
     }
@@ -82,36 +106,34 @@ impl WrittenMessages {
     pub(super) fn turn_started(&self, frame: &Value) -> Vec<ClaudeRunnerEffect> {
         let init = frame.get("type").and_then(Value::as_str) == Some("system")
             && frame.get("subtype").and_then(Value::as_str) == Some("init");
-        if init && !self.written.values().any(|written| written.started) {
+        if init && !self.written.iter().any(|written| written.started) {
             return vec![ClaudeRunnerEffect::ContinuationStarted];
         }
         Vec::new()
     }
 
-    pub(super) fn result(&mut self, frame: &Value) -> ClaudeRunnerEffect {
+    pub(super) fn result(&mut self, frame: &Value) -> Vec<ClaudeRunnerEffect> {
         let listed = frame
             .get("user_message_uuids")
             .and_then(Value::as_array)
             .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+            .flatten();
+        let mut effects = listed
+            .flat_map(|uuid| self.lifecycle(Some(uuid), "started"))
             .collect::<Vec<_>>();
-        let consumed = self
-            .written
-            .iter()
-            .filter(|(uuid, written)| written.started || listed.contains(&uuid.as_str()))
-            .map(|(uuid, _)| uuid.clone())
-            .collect::<Vec<_>>();
-        let message_ids = consumed
-            .iter()
-            .filter_map(|uuid| self.written.remove(uuid))
-            .map(|written| written.message_id)
-            .collect();
-        ClaudeRunnerEffect::TurnResult {
-            message_ids,
+        let (consumed, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.written)
+            .into_iter()
+            .partition(|written| written.started);
+        self.written = waiting;
+        effects.push(ClaudeRunnerEffect::TurnResult {
+            message_ids: consumed
+                .into_iter()
+                .map(|written| written.message_id)
+                .collect(),
             continuation: frame.pointer("/origin/kind").and_then(Value::as_str)
                 == Some("task-notification"),
-        }
+        });
+        effects
     }
 }
 

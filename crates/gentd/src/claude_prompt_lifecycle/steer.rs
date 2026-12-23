@@ -1,7 +1,7 @@
 use gent_ports::{
-    AgentChatPromptDispatchLedger, AgentChatRunContextReader, ConversationActivityLedger,
-    ConversationContentReader, Ledger, NormalizedSessionBatchLedger, PendingPermissionLedger,
-    PolicyLedger, PublicProviderResolver, TranscriptLedger,
+    AgentChatPromptDispatchLedger, AgentChatRunContextReader, AgentChatSteerTaken,
+    ConversationActivityLedger, ConversationContentReader, Ledger, NormalizedSessionBatchLedger,
+    PendingPermissionLedger, PolicyLedger, PublicProviderResolver, TranscriptLedger,
 };
 use gent_runtime::RuntimeError;
 use gent_types::{AgentChatRunId, DurableTurnPhase, HostEpoch};
@@ -53,7 +53,7 @@ where
                 .ok_or_else(missing_binding)?
                 .turn_id()
                 .to_owned();
-            while let Some(prompt) = ledger.claim_steered_agent_chat_prompt_for_turn(
+            while let Some(prompt) = self.runtime.claim_joining_prompt(
                 &self.coordinator_id,
                 host_epoch,
                 &AgentChatRunId(run_id.clone()),
@@ -144,7 +144,7 @@ where
             return self.start_steer_turn(run_id, host_epoch, index);
         }
         let turn_id = binding.turn_id().to_owned();
-        self.runtime.ledger().deliver_steered_agent_chat_prompt(
+        let _ = self.runtime.ledger().deliver_steered_agent_chat_prompt(
             message_id,
             &self.coordinator_id,
             host_epoch,
@@ -156,6 +156,21 @@ where
             .steers
             .remove(index);
         Ok(())
+    }
+
+    pub(super) fn end_steers(
+        &mut self,
+        run_id: &str,
+        host_epoch: HostEpoch,
+    ) -> Result<(), RuntimeError> {
+        let written = self
+            .active
+            .get(run_id)
+            .map(|binding| binding.steers.clone())
+            .unwrap_or_default();
+        written.into_iter().try_for_each(|steer| {
+            self.message_started(run_id, host_epoch, &steer.message.message_id)
+        })
     }
 
     pub(super) fn message_cancelled(
@@ -194,13 +209,17 @@ where
             .message
             .message_id
             .clone();
-        self.runtime.ledger().start_steered_agent_chat_prompt_turn(
+        let taken = self.runtime.ledger().start_steered_agent_chat_prompt_turn(
             &message_id,
             &self.coordinator_id,
             host_epoch,
         )?;
         let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
-        binding.prompt = binding.steers.remove(index);
+        let prompt = binding.steers.remove(index);
+        if taken == AgentChatSteerTaken::Withdrawn {
+            return self.halt_provider_turn(run_id);
+        }
+        binding.prompt = prompt;
         binding.turns.open_prompt();
         Ok(())
     }

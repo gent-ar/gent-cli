@@ -382,26 +382,22 @@ fn send_now_after_a_switch_interrupts_and_runs_first_on_the_new_selection() {
 }
 
 #[test]
-fn targeted_send_now_after_a_switch_interrupts_the_named_turn_and_runs_on_the_new_selection() {
+fn send_now_after_a_switch_interrupts_the_running_turn_and_runs_on_the_new_selection() {
     let (ledger, conversation_id) = conversation();
     let running = running_turn(&ledger, &conversation_id);
     let child = switch(&ledger, &conversation_id, &luna(), ContextPolicy::Preserve);
     let queued = queue(&ledger, &conversation_id, "queued");
     assert_eq!(queued.run_id, child);
-    let target = |receipt: &str, run: &AgentChatRunId, turn: &str| {
-        ledger.steer_queued_agent_chat_prompt_for_turn(
-            &ReceiptId(receipt.into()),
+    let (_, run, turn) = ledger
+        .steer_queued_agent_chat_prompt(
+            &ReceiptId("send-now".into()),
             EPOCH,
             &conversation_id,
             &queued.message.message_id,
-            run,
-            turn,
         )
-    };
-    assert!(target("stale-turn", &running.run_id, "turn-stale").is_err());
-    assert!(target("child-run", &child, &running.message.turn_id).is_err());
-    let (_, run) = target("live-turn", &running.run_id, &running.message.turn_id).unwrap();
+        .unwrap();
     assert_eq!(run, running.run_id);
+    assert_eq!(turn, Some(running.message.turn_id.clone()));
 
     assert_eq!(claim_steer(&ledger, &running), None);
     interrupt(&ledger, &running);
@@ -414,29 +410,24 @@ fn targeted_send_now_after_a_switch_interrupts_the_named_turn_and_runs_on_the_ne
 }
 
 #[test]
-fn a_new_steer_after_a_switch_interrupts_the_named_turn_and_runs_on_the_new_selection() {
+fn a_new_steer_after_a_switch_interrupts_the_running_turn_and_runs_on_the_new_selection() {
     let (ledger, conversation_id) = conversation();
     let running = running_turn(&ledger, &conversation_id);
     let child = switch(&ledger, &conversation_id, &luna(), ContextPolicy::Preserve);
-    let steer = |request: &str, run: &AgentChatRunId, turn: &str| {
-        ledger.save_agent_chat_prompt_for_steer(
-            &AgentChatPromptCreate {
-                request_id: AgentChatRequestId(request.into()),
-                receipt_id: ReceiptId(format!("receipt-{request}")),
-                host_epoch: EPOCH,
-                conversation_id: conversation_id.clone(),
-                disposition: AgentChatPromptDisposition::Queue,
-                text: request.into(),
-                attachment_ids: vec![],
-                tool_source_ids: vec![],
-            },
-            run,
-            turn,
-        )
-    };
-    assert!(steer("stale-turn", &running.run_id, "turn-stale").is_err());
-    assert!(steer("child-run", &child, &running.message.turn_id).is_err());
-    let saved = steer("live-turn", &running.run_id, &running.message.turn_id).unwrap();
+    let (saved, run, turn) = ledger
+        .save_agent_chat_prompt_for_steer(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("steered-text".into()),
+            receipt_id: ReceiptId("receipt-steered-text".into()),
+            host_epoch: EPOCH,
+            conversation_id: conversation_id.clone(),
+            disposition: AgentChatPromptDisposition::Queue,
+            text: "steered text".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap();
+    assert_eq!(run, running.run_id);
+    assert_eq!(turn, Some(running.message.turn_id.clone()));
     release(&ledger, &saved, &saved.run_id);
 
     assert_eq!(claim_steer(&ledger, &running), None);

@@ -33,11 +33,12 @@ fn provider_auth_requires_an_explicit_capability_profile() {
         RuntimeCapabilityFeature::ProviderAuth,
         RuntimeCapabilityFeature::ProviderAuthHandoff,
     ]));
-    assert!(
-        handoff
-            .0
-            .contains(&gent_protocol::PROVIDER_AUTH_HANDOFF_CAPABILITY.into())
-    );
+    for extension in [
+        gent_protocol::PROVIDER_AUTH_HANDOFF_CAPABILITY,
+        gent_protocol::PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY,
+    ] {
+        assert!(handoff.0.contains(&extension.into()));
+    }
 }
 
 #[test]

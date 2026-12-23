@@ -73,7 +73,7 @@ pub(super) fn content(
     before_ordinal: Option<u64>,
     limit: u16,
 ) -> Result<ConversationContentPage, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection.prepare(concat!(
         "SELECT m.message_id, m.turn_id, m.run_id, o.ordinal, m.text, m.text_digest_sha256
          FROM conversation_messages m JOIN conversation_message_ordinals o ON o.message_id = m.message_id
@@ -130,7 +130,7 @@ pub(super) fn find(
     ledger: &SqliteLedger,
     message_id: &str,
 ) -> Result<Option<ConversationMessage>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     find_connection(&connection, message_id)
 }
 
@@ -138,7 +138,7 @@ pub(super) fn list(
     ledger: &SqliteLedger,
     run_id: &str,
 ) -> Result<Vec<ConversationMessage>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection.prepare(
         "SELECT m.message_id, m.turn_id, m.conversation_id, m.run_id, t.sequence, m.text, m.text_digest_sha256 FROM conversation_messages m JOIN turns t ON t.turn_id = m.turn_id WHERE m.run_id = ?1 ORDER BY t.sequence",
     ).map_err(storage_error)?;

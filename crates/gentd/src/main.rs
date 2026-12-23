@@ -100,6 +100,7 @@ mod compatibility_assessment;
 #[cfg(test)]
 mod compatibility_lock_tests;
 mod conversation_scoped_mcp;
+mod conversation_summary_log;
 mod conversation_transport;
 mod daemon_bootstrap;
 mod decision_mapping;
@@ -110,6 +111,7 @@ mod forge_api;
 mod forge_transport;
 #[allow(dead_code)]
 mod fresh_compatibility_authorizer;
+mod git_text_transport;
 mod goal_api;
 mod goal_pursuit_host;
 mod goal_transport;
@@ -247,6 +249,7 @@ mod standalone_provider_provision;
 mod standalone_provider_readiness;
 mod standalone_provider_setup;
 mod startup;
+mod text_only_run;
 mod transport;
 #[allow(dead_code)]
 mod transport_shutdown;

@@ -42,7 +42,7 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         conversation_id: &str,
         run_id: &str,
     ) -> Result<WorkspaceRecord, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         connection
             .query_row(
                 "SELECT w.workspace_id, COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_conversations c JOIN runs r ON r.conversation_id = c.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE c.conversation_id = ?1 AND r.run_id = ?2",

@@ -52,7 +52,6 @@ pub(crate) enum UiRequest {
     SteerQueued {
         conversation_id: String,
         message_ids: Vec<String>,
-        target: gent_types::ConversationRunStatus,
     },
     CancelQueued {
         conversation_id: String,

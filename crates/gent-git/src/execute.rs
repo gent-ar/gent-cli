@@ -139,10 +139,25 @@ fn read(
             scope,
             path,
             commit,
-        } => {
-            let (text, truncated) =
-                diff::diff(repository, *scope, path.as_deref(), commit.as_deref())?;
-            WorkspaceGitResult::Diff { text, truncated }
+            base,
+            include_uncommitted,
+        } => diff::diff(
+            repository,
+            &diff::DiffRead {
+                scope: *scope,
+                path: path.as_deref(),
+                commit: commit.as_deref(),
+                base: base.as_deref(),
+                include_uncommitted: *include_uncommitted,
+            },
+        )?,
+        Operation::WriteText { .. }
+        | Operation::PullRequestState { .. }
+        | Operation::CreatePullRequest { .. } => {
+            return Err(WorkspaceGitFailure::new(
+                WorkspaceGitErrorCode::InvalidRequest,
+                "gentd answers this operation, not Git",
+            ));
         }
         _ => return Ok(None),
     }))
@@ -189,6 +204,9 @@ fn mutate(repository: &Repository, operation: &Operation) -> Result<(), Workspac
         | Operation::Stashes
         | Operation::Worktrees
         | Operation::Diff { .. }
+        | Operation::WriteText { .. }
+        | Operation::PullRequestState { .. }
+        | Operation::CreatePullRequest { .. }
         | Operation::AddWorktree { .. } => Ok(()),
     }
 }

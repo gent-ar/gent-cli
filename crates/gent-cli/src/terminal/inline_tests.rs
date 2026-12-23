@@ -234,10 +234,12 @@ pub(super) fn screen(state: &UiState, width: u16, rows: u16) -> (String, u16, u1
     let items = scroll_items(state, 120);
     let pending = items.iter().filter(|item| !item.done).collect::<Vec<_>>();
     let composition = compose(state, &pending, None, None, width);
-    let height = composition.height(width, rows);
+    let height = composition.height(rows);
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
-        .draw(|frame| composition.draw(frame, state))
+        .draw(|frame| {
+            composition.draw(frame, state);
+        })
         .unwrap();
     let buffer = terminal.backend().buffer();
     let text = (0..height)

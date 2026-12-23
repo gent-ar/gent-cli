@@ -18,6 +18,7 @@ pub(super) async fn load(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
     browse_only: bool,
+    requested: Option<String>,
 ) -> Result<Startup, Box<dyn std::error::Error>> {
     let mut index = conversation_index::request(data_dir.clone(), no_autostart).await?;
     let (_, capabilities) =
@@ -37,11 +38,13 @@ pub(super) async fn load(
     .await;
     by_recency(&mut index, &metadata);
     let workspace = std::env::current_dir()?;
-    let mut selected = if browse_only {
-        index.first().map(|item| item.conversation_id.clone())
-    } else {
-        latest_in_workspace(&index, &metadata, &workspace)
-    };
+    let mut selected = existing(&index, requested).or_else(|| {
+        if browse_only {
+            index.first().map(|item| item.conversation_id.clone())
+        } else {
+            latest_in_workspace(&index, &metadata, &workspace)
+        }
+    });
     if enabled && selected.is_none() {
         let (conversation_id, _) =
             chat_cli::create(data_dir.clone(), no_autostart, None, Some(workspace)).await?;
@@ -133,6 +136,10 @@ pub(super) fn by_recency(
     });
 }
 
+fn existing(index: &[ConversationListItem], requested: Option<String>) -> Option<String> {
+    requested.filter(|id| index.iter().any(|item| item.conversation_id == *id))
+}
+
 pub(super) fn latest_in_workspace(
     index: &[ConversationListItem],
     metadata: &BTreeMap<String, terminal::ConversationMetadata>,
@@ -166,7 +173,7 @@ mod tests {
 
     use gent_types::ConversationListItem;
 
-    use super::{by_recency, latest_in_workspace};
+    use super::{by_recency, existing, latest_in_workspace};
     use crate::terminal::ConversationMetadata;
 
     fn item(id: &str) -> ConversationListItem {
@@ -174,6 +181,17 @@ mod tests {
             conversation_id: id.into(),
             run_count: 1,
         }
+    }
+
+    #[test]
+    fn a_requested_conversation_is_opened_only_while_it_exists() {
+        let index = vec![item("newest"), item("requested")];
+        assert_eq!(
+            existing(&index, Some("requested".into())).as_deref(),
+            Some("requested")
+        );
+        assert_eq!(existing(&index, Some("deleted".into())), None);
+        assert_eq!(existing(&index, None), None);
     }
 
     #[test]

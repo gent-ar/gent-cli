@@ -69,6 +69,7 @@ fn response_must_match_the_exact_pending_run_and_digest() {
         response: PermissionDecisionResponseKind::ApproveOnce,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     response.binding.run_id = AgentChatRunId("old-run".into());
     let rejected = reduce_permission_control(
@@ -96,6 +97,7 @@ fn approval_effects_are_closed_and_derived_from_the_pending_request() {
         response: PermissionDecisionResponseKind::ApproveCategory,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     let resolved = reduce_permission_control(
         pending.0,
@@ -183,6 +185,7 @@ fn pending_requests_are_idempotent_and_responses_cannot_target_another_decision(
         response: PermissionDecisionResponseKind::Deny,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     response.binding.decision_id = AgentChatDecisionId("decision-2".into());
     let rejected = reduce_permission_control(
@@ -220,6 +223,7 @@ fn one_pending_request_blocks_competitors_and_response_types_are_closed() {
         response: PermissionDecisionResponseKind::ApproveExactTool,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     assert_eq!(
         reduce_permission_control(
@@ -266,6 +270,7 @@ fn a_response_without_a_request_and_stale_bindings_fail_closed() {
         response: PermissionDecisionResponseKind::Deny,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     assert_eq!(
         reduce_permission_control(

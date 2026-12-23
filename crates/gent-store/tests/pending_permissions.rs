@@ -201,6 +201,7 @@ fn a_delivered_answer_settles_its_row_and_grant_once_and_is_idempotent() {
                 &pending.binding,
                 Some(&grant),
                 gent_types::DecisionOutcome::Skipped,
+                &[],
             )
             .unwrap();
     }

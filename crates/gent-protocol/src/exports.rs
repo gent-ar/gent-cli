@@ -3,8 +3,8 @@ pub use crate::agent_chat::{
     AgentChatConversationFrame, AgentChatTranscriptFrame,
 };
 pub use crate::agent_chat_checkpoint::{
-    AGENT_CHAT_CHECKPOINT_CAPABILITY, AgentChatCheckpointFrame, CheckpointRejectionFrame,
-    CheckpointRestoreBlocked,
+    AGENT_CHAT_CHECKPOINT_CAPABILITY, AGENT_CHAT_TURN_DIFF_CAPABILITY, AgentChatCheckpointFrame,
+    CheckpointRejectionFrame, CheckpointRestoreBlocked,
 };
 pub use crate::agent_chat_conversation_config::{
     AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_SANDBOX_CAPABILITY,
@@ -16,8 +16,9 @@ pub use crate::agent_chat_intent::{
     HistoricalTranscriptEntry,
 };
 pub use crate::agent_chat_permission::{
-    AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY, AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY,
-    AGENT_CHAT_PERMISSIONS_CAPABILITY, AgentChatPermissionFrame,
+    AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY, AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY,
+    AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY, AGENT_CHAT_PERMISSIONS_CAPABILITY,
+    AgentChatPermissionFrame,
 };
 pub use crate::agent_chat_projection::{
     AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_PROJECTION_CAPABILITY,
@@ -88,8 +89,8 @@ pub use crate::prompt_templates::{PROMPT_TEMPLATES_CAPABILITY, PromptTemplateFra
 pub use crate::provider_accounts::{PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame};
 pub use crate::provider_auth::{
     MAX_PROVIDER_AUTH_FRAME_BYTES, PROVIDER_AUTH_CAPABILITY, PROVIDER_AUTH_HANDOFF_CAPABILITY,
-    PROVIDER_AUTH_LOGOUT_CAPABILITY, ProviderAuthFrame, ProviderAuthFrameError,
-    read_provider_auth_frame, write_provider_auth_frame,
+    PROVIDER_AUTH_LOGOUT_CAPABILITY, PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY, ProviderAuthFrame,
+    ProviderAuthFrameError, read_provider_auth_frame, write_provider_auth_frame,
 };
 pub use crate::provider_install_review::{
     ProviderInstallReview, ProviderPackageReview, provider_install_review_digest,
@@ -115,4 +116,7 @@ pub use crate::workspace_documents::{
     WORKSPACE_DOCUMENTS_CAPABILITY, WorkspaceDocumentGroup, WorkspaceDocumentRecord,
     WorkspaceDocumentsFrame,
 };
-pub use crate::workspace_git::{WORKSPACE_GIT_CAPABILITY, WorkspaceGitFrame};
+pub use crate::workspace_git::{
+    WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY, WORKSPACE_GIT_CAPABILITY,
+    WORKSPACE_GIT_PULL_REQUEST_CAPABILITY, WORKSPACE_GIT_TEXT_CAPABILITY, WorkspaceGitFrame,
+};

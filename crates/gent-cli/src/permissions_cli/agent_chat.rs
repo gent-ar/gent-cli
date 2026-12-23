@@ -76,6 +76,7 @@ pub(crate) async fn respond_decision(
             response: args.decision.into(),
             input: args.answer,
             command_pattern: args.command_pattern,
+            answer_attachments: Vec::new(),
         },
     };
     let reply = exchange(data_dir, no_autostart, request).await?;

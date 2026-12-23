@@ -3,36 +3,13 @@ use gent_types::{
     AgentChatConversationId, AgentChatPromptSaved, AgentChatRejection, AgentChatRunId,
     ConversationActivityFact, ConversationActivityScope, Event, HostEpoch, Receipt, ReceiptId,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
-pub(super) use super::agent_chat_queue_commands::{
-    queue_command, queued_prompt, receipted, steerable_prompt,
-};
+use super::agent_chat_queue_commands::{queue_command, queued_prompt, receipted};
 use super::queries::{append_event, find_event, storage_error};
 use super::{SqliteLedger, conversation_activity_ledger};
 
-pub(super) const STEER_KEY_PREFIX: &str = "agent-chat-steer-queued-prompt:";
-
 impl AgentChatQueuedPromptLedger for SqliteLedger {
-    fn steer_queued_agent_chat_prompt_for_turn(
-        &self,
-        receipt_id: &ReceiptId,
-        host_epoch: HostEpoch,
-        conversation_id: &AgentChatConversationId,
-        message_id: &str,
-        run_id: &AgentChatRunId,
-        turn_id: &str,
-    ) -> Result<(Receipt, AgentChatRunId), LedgerError> {
-        super::agent_chat_steer_target::request(
-            self,
-            receipt_id,
-            host_epoch,
-            conversation_id,
-            message_id,
-            run_id,
-            turn_id,
-        )
-    }
     fn cancel_queued_agent_chat_prompt(
         &self,
         receipt_id: &ReceiptId,
@@ -62,11 +39,8 @@ impl AgentChatQueuedPromptLedger for SqliteLedger {
                 return Ok(());
             }
             let event_id = format!("agent-chat-queue:{message_id}:canceled");
-            let (run_id, turn_id, unconfirmed) =
+            let (run_id, turn_id) =
                 remove_queued_turn(transaction, conversation_id, message_id, host_epoch)?;
-            if unconfirmed && find_event(transaction, &event_id)?.is_some() {
-                return Ok(());
-            }
             append(
                 transaction,
                 event_id,
@@ -92,70 +66,13 @@ impl AgentChatQueuedPromptLedger for SqliteLedger {
         conversation_id: &AgentChatConversationId,
         message_id: &str,
     ) -> Result<(Receipt, AgentChatRunId, Option<String>), LedgerError> {
-        let command = queue_command(
+        super::agent_chat_send_now::request(
+            self,
             receipt_id,
             host_epoch,
             conversation_id,
             message_id,
-            format!("{STEER_KEY_PREFIX}{message_id}"),
-            "agentChatSteerQueuedPrompt",
-        )?;
-        let not_steerable = || LedgerError::Rejected(AgentChatRejection::QueuedPromptNotSteerable);
-        let mut target = None;
-        let receipt = receipted(self, &command, not_steerable(), |transaction| {
-            super::agent_chat_steer_target::settle_stale(transaction, message_id, host_epoch)?;
-            let (run_id, turn_id) = steerable_prompt(transaction, conversation_id, message_id)?
-                .ok_or_else(not_steerable)?;
-            let live = super::agent_chat_steer_target::live_turn(
-                transaction,
-                &conversation_id.0,
-                None,
-                host_epoch,
-            )?;
-            let Some((live_run, live_turn)) = live else {
-                target = Some((run_id.clone(), None));
-                return append(
-                    transaction,
-                    format!("agent-chat-queue:{message_id}:steer-requested"),
-                    receipt_id.clone(),
-                    ConversationActivityFact::PromptSteerRequested {
-                        scope: ConversationActivityScope {
-                            conversation_id: conversation_id.0.clone(),
-                            run_id,
-                            turn_id,
-                            host_epoch,
-                            cursor: 0,
-                        },
-                        message_id: message_id.to_owned(),
-                        receipt_id: receipt_id.0.clone(),
-                    },
-                );
-            };
-            target = Some((live_run.clone(), Some(live_turn.clone())));
-            super::agent_chat_steer_target::bind(
-                transaction,
-                receipt_id,
-                host_epoch,
-                conversation_id,
-                message_id,
-                &AgentChatRunId(live_run),
-                &live_turn,
-            )
-        })?;
-        let (run_id, turn_id) = match target {
-            Some(target) => target,
-            None => (
-                self.lock()?
-                    .query_row(
-                        "SELECT run_id FROM conversation_messages WHERE message_id = ?1",
-                        [message_id],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .map_err(storage_error)?,
-                None,
-            ),
-        };
-        Ok((receipt, AgentChatRunId(run_id), turn_id))
+        )
     }
 
     fn stop_agent_chat_conversation(
@@ -172,32 +89,11 @@ fn remove_queued_turn(
     conversation_id: &AgentChatConversationId,
     message_id: &str,
     host_epoch: HostEpoch,
-) -> Result<(String, String, bool), LedgerError> {
-    let connection: &Connection = transaction;
-    let Some((run_id, turn_id)) = queued_prompt(connection, conversation_id, message_id)? else {
-        return connection
-            .query_row(
-                &format!(
-                    "SELECT m.run_id, m.turn_id FROM conversation_messages m
-                 JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id
-                 JOIN agent_chat_prompt_receipts p ON p.message_id = m.message_id
-                 JOIN agent_chat_steer_targets s ON s.message_id = m.message_id
-                 JOIN turns t ON t.turn_id = m.turn_id
-                 WHERE m.message_id = ?1 AND m.conversation_id = ?2 AND p.disposition = 'queue'
-                   AND {} = 'unprovable' AND s.state = 'rejected' AND NOT {}",
-                    super::liveness::dispatch_state("d"),
-                    super::liveness::turn_open("t")
-                ),
-                params![message_id, conversation_id.0],
-                |row| Ok((row.get(0)?, row.get(1)?, true)),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .ok_or(LedgerError::Rejected(
-                AgentChatRejection::QueuedPromptNotCancelable,
-            ));
-    };
-    connection
+) -> Result<(String, String), LedgerError> {
+    let (run_id, turn_id) = queued_prompt(transaction, conversation_id, message_id)?.ok_or(
+        LedgerError::Rejected(AgentChatRejection::QueuedPromptNotCancelable),
+    )?;
+    transaction
         .execute(
             "UPDATE agent_chat_prompt_dispatches SET state = 'settled', coordinator_id = NULL, host_epoch = NULL WHERE message_id = ?1 AND state IN ('awaiting_readiness', 'pending')",
             [message_id],
@@ -213,7 +109,7 @@ fn remove_queued_turn(
             "queued prompt turn is no longer active".into(),
         ));
     }
-    Ok((run_id, turn_id, false))
+    Ok((run_id, turn_id))
 }
 
 pub(super) fn release(

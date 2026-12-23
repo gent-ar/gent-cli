@@ -8,7 +8,7 @@ use std::{
     sync::OnceLock,
 };
 
-use super::{SystemProcess, signal_process_tree};
+use super::{Ownership, SystemProcess};
 #[cfg(unix)]
 use crate::interrupt::ProcessTreeError;
 use crate::interrupt::ProcessTreeSignal;
@@ -17,6 +17,7 @@ use crate::interrupt::ProcessTreeSignal;
 mod identity;
 use identity::{identity, still_owned};
 
+const PROGRAM: &str = "program";
 static ACTIVE: OnceLock<ProcessGroups> = OnceLock::new();
 
 #[derive(Clone, Debug)]
@@ -35,7 +36,7 @@ impl ProcessGroups {
         })
     }
 
-    pub fn record(&self, pid: u32, executable: &Path) -> io::Result<()> {
+    pub fn record(&self, pid: u32, executable: &Path, ownership: Ownership) -> io::Result<()> {
         let identity = if cfg!(windows) {
             executable
                 .file_name()
@@ -43,11 +44,16 @@ impl ProcessGroups {
         } else {
             identity(pid)
         };
-        fs::write(self.record_path(pid), identity.unwrap_or_default())
+        fs::write(
+            self.record_path(pid, ownership),
+            identity.unwrap_or_default(),
+        )
     }
 
     pub fn forget(&self, pid: u32) {
-        let _ = fs::remove_file(self.record_path(pid));
+        for ownership in [Ownership::Tree, Ownership::Program] {
+            let _ = fs::remove_file(self.record_path(pid, ownership));
+        }
     }
 
     pub fn stop_recorded(&self) -> io::Result<Vec<u32>> {
@@ -55,14 +61,18 @@ impl ProcessGroups {
         for entry in fs::read_dir(&self.directory)? {
             let path = entry?.path();
             let recorded = fs::read_to_string(&path).unwrap_or_default();
+            let ownership = if path.extension().is_some_and(|kind| kind == PROGRAM) {
+                Ownership::Program
+            } else {
+                Ownership::Tree
+            };
             let pid = path
-                .file_name()
+                .file_stem()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.parse::<u32>().ok());
             if let Some(pid) = pid
                 && still_owned(pid, &recorded)
-                && i32::try_from(pid)
-                    .is_ok_and(|group| signal_process_tree(group, ProcessTreeSignal::Kill).is_ok())
+                && ownership.signal(pid, ProcessTreeSignal::Kill).is_ok()
             {
                 stopped.push(pid);
             }
@@ -72,8 +82,11 @@ impl ProcessGroups {
         Ok(stopped)
     }
 
-    fn record_path(&self, pid: u32) -> PathBuf {
-        self.directory.join(pid.to_string())
+    fn record_path(&self, pid: u32, ownership: Ownership) -> PathBuf {
+        self.directory.join(match ownership {
+            Ownership::Tree => pid.to_string(),
+            Ownership::Program => format!("{pid}.{PROGRAM}"),
+        })
     }
 }
 
@@ -98,10 +111,16 @@ pub fn install(directory: &Path) -> io::Result<(StopRecordedOnExit, Vec<u32>)> {
 }
 
 pub fn spawned(child: &std::process::Child, executable: &Path) {
+    spawned_as(child, executable, Ownership::Tree);
+}
+
+pub(super) fn spawned_as(child: &std::process::Child, executable: &Path, ownership: Ownership) {
     #[cfg(windows)]
-    super::windows::bind_to_daemon(child);
+    if ownership == Ownership::Tree {
+        super::windows::bind_to_daemon(child);
+    }
     if let Some(groups) = ACTIVE.get() {
-        let _ = groups.record(child.id(), executable);
+        let _ = groups.record(child.id(), executable, ownership);
     }
 }
 
@@ -114,10 +133,8 @@ pub fn reaped(pid: u32) {
 impl Drop for SystemProcess {
     fn drop(&mut self) {
         let status = self.exit.lock();
-        if status.is_none()
-            && let Ok(group) = i32::try_from(self.pid)
-        {
-            let _ = signal_process_tree(group, ProcessTreeSignal::Kill);
+        if status.is_none() {
+            let _ = self.ownership.signal(self.pid, ProcessTreeSignal::Kill);
         }
         drop(status);
         self.settle_exit();
@@ -126,11 +143,7 @@ impl Drop for SystemProcess {
 
 #[cfg(unix)]
 pub(super) fn signal_tree(group: i32, signal: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
-    let name = match signal {
-        ProcessTreeSignal::Interrupt => "INT",
-        ProcessTreeSignal::Terminate => "TERM",
-        ProcessTreeSignal::Kill => "KILL",
-    };
+    let name = signal_name(signal);
     let escaped = if signal == ProcessTreeSignal::Kill {
         let _ = kill("STOP", &[-group]);
         frozen_escaped_descendants(group)
@@ -142,6 +155,15 @@ pub(super) fn signal_tree(group: i32, signal: ProcessTreeSignal) -> Result<(), P
         let _ = kill(name, &escaped);
     }
     delivered
+}
+
+#[cfg(unix)]
+pub(super) const fn signal_name(signal: ProcessTreeSignal) -> &'static str {
+    match signal {
+        ProcessTreeSignal::Interrupt => "INT",
+        ProcessTreeSignal::Terminate => "TERM",
+        ProcessTreeSignal::Kill => "KILL",
+    }
 }
 
 #[cfg(unix)]
@@ -161,7 +183,7 @@ fn frozen_escaped_descendants(group: i32) -> Vec<i32> {
 }
 
 #[cfg(unix)]
-fn kill(signal: &str, targets: &[i32]) -> Result<(), ProcessTreeError> {
+pub(super) fn kill(signal: &str, targets: &[i32]) -> Result<(), ProcessTreeError> {
     let status = gent_types::hidden_command("/bin/kill")
         .args(["-s", signal, "--"])
         .args(targets.iter().map(ToString::to_string))

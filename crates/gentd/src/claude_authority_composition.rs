@@ -22,7 +22,7 @@ use crate::claude_authority_supervisor::{
 };
 use crate::claude_private_resolver::ClaudeOnlyResolver;
 use crate::claude_prompt_lifecycle::ClaudePromptRunner;
-use crate::claude_summary_runner::{ClaudeSummaryRunner, ClaudeSummarySchedulerHook};
+use crate::claude_summary_runner::ClaudeSummaryRunner;
 use crate::locked_provider_resolver::LockedProviderResolver;
 use crate::private_lifecycle_loop::PrivateLifecycleOwner;
 use crate::public_driver_runtime::{PublicDriversRuntime, PublicDriversRuntimeError};
@@ -149,15 +149,19 @@ where
         None,
     );
     let resolver = ClaudeOnlyResolver::new(LockedProviderResolver::new(state.ledger().clone()));
-    let summary_hook = Arc::new(ClaudeSummarySchedulerHook::new(
+    let summaries = crate::conversation_summary_log::in_background(
+        "claude",
         state.ledger().clone(),
-        ClaudeSummaryRunner::new(
-            Arc::new(ClaudeOnlyResolver::new(LockedProviderResolver::new(
-                state.ledger().clone(),
-            ))),
-            None,
-        ),
-    ));
+        |subject| {
+            ClaudeSummaryRunner::new(
+                Arc::new(ClaudeOnlyResolver::new(LockedProviderResolver::new(
+                    state.ledger().clone(),
+                ))),
+                None,
+            )
+            .about(subject)
+        },
+    );
     let runtime = PublicDriversRuntime::new_with_current_compatibility(
         profile,
         state.coordinator().clone(),
@@ -177,7 +181,7 @@ where
             config.coordinator_id.clone(),
             config.host_epoch,
             MAX_ACTIVE_CLAUDE_RUNS,
-            Some(summary_hook),
+            Some(summaries),
         )),
     })
 }

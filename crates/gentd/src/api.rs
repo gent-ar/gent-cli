@@ -93,6 +93,7 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
     fn workspace_git(
         &self,
         _: WorkspaceGitFrame,
+        _: crate::text_only_run::Requester,
     ) -> Result<WorkspaceGitFrame, crate::agent_chat_intent_error::AgentChatIntentError> {
         Err(crate::workspace_git_api::rejected(
             "workspace git is unavailable for this runtime",

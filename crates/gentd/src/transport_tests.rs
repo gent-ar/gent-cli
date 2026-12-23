@@ -165,6 +165,7 @@ impl RuntimeApi for FakeRuntime {
     fn workspace_git(
         &self,
         frame: WorkspaceGitFrame,
+        _: crate::text_only_run::Requester,
     ) -> Result<WorkspaceGitFrame, crate::agent_chat_intent_error::AgentChatIntentError> {
         let WorkspaceGitFrame::GitRequest {
             request_id,

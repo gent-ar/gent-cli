@@ -14,7 +14,7 @@ impl ConversationHistoryLedger for SqliteLedger {
         before_ordinal: Option<u64>,
         max_bytes: usize,
     ) -> Result<ConversationHistoryPage, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare_cached(&format!(
                 "SELECT e.cursor, json_quote(e.kind), e.text FROM agent_chat_transcript_events e WHERE e.conversation_id = ?1 AND (?2 IS NULL OR e.cursor < ?2) AND e.kind <> 'thinking' AND NOT ({SUPERSEDED_PARTIAL}) AND {} ORDER BY e.cursor DESC",

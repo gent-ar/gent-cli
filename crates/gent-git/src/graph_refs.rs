@@ -1,6 +1,5 @@
 use gent_types::{
-    WorkspaceGitErrorCode, WorkspaceGitFailure, WorkspaceGitGraphRef as Label,
-    WorkspaceGitGraphRefKind as Kind,
+    WorkspaceGitFailure, WorkspaceGitGraphRef as Label, WorkspaceGitGraphRefKind as Kind,
 };
 
 use crate::{graph_cursor::fingerprint, repository::Repository, runner::git};
@@ -14,24 +13,27 @@ pub(crate) const DECORATIONS: &[&str] = &[
 ];
 
 pub fn refs_version(repository: &Repository) -> Result<String, WorkspaceGitFailure> {
-    let (listing, head) = std::thread::scope(|scope| {
-        let head = scope.spawn(|| {
-            git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).run(repository.root())
-        });
-        let listing = git([
-            "for-each-ref",
-            "--format=%(objectname) %(HEAD) %(refname)",
-            "refs/heads",
-            "refs/remotes",
-            "refs/tags",
-        ])
-        .succeed(repository.root());
-        (listing, head.join())
-    });
-    let head = head.map_err(|_| {
-        WorkspaceGitFailure::new(WorkspaceGitErrorCode::GitFailed, "git could not be read")
-    })??;
-    Ok(fingerprint([listing?.text()?, head.text()?.trim()]))
+    let listing = git([
+        "for-each-ref",
+        "--format=%(objectname) %(HEAD) %(refname)",
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    ])
+    .succeed(repository.root())?;
+    let listing = listing.text()?;
+    if let Some(head) = checked_out(listing) {
+        return Ok(fingerprint([listing, head]));
+    }
+    let detached =
+        git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).run(repository.root())?;
+    Ok(fingerprint([listing, detached.text()?.trim()]))
+}
+
+fn checked_out(listing: &str) -> Option<&str> {
+    listing
+        .lines()
+        .find_map(|line| line.split_once(" * ").map(|(object, _)| object))
 }
 
 pub(crate) fn labels(decorations: &str) -> Vec<Label> {
@@ -75,7 +77,15 @@ fn label(decoration: &str) -> Option<Label> {
 mod tests {
     use gent_types::{WorkspaceGitGraphRef as Label, WorkspaceGitGraphRefKind as Kind};
 
-    use super::labels;
+    use super::{checked_out, labels};
+
+    #[test]
+    fn the_checked_out_branch_names_the_head_commit_and_a_detached_head_does_not() {
+        let listing = "a1   refs/heads/a\nb2 * refs/heads/main\nc3   refs/tags/v1\n";
+        assert_eq!(checked_out(listing), Some("b2"));
+        assert_eq!(checked_out("a1   refs/heads/a\n"), None);
+        assert_eq!(checked_out(""), None);
+    }
 
     #[test]
     fn full_decorations_become_sorted_labels_without_remote_head_aliases() {

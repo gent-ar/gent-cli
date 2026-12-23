@@ -26,12 +26,14 @@ pub(super) fn current(
         .transpose()
 }
 
+const AWAITING_REVIEW: &str = concat!(
+    "SELECT t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) FROM agent_chat_run_selections s CROSS JOIN turns t ON t.run_id = s.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ",
+    visible_turn!("t.turn_id"),
+    " AND t.turn_id NOT IN (SELECT a.source_turn_id FROM reviewed_plan_artifacts a) ORDER BY t.rowid ASC LIMIT ?1"
+);
+
 pub(super) fn turns_awaiting_review(connection: &Connection) -> Result<Vec<PlanTurn>, LedgerError> {
-    let mut statement = connection
-        .prepare(
-            concat!("SELECT t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) FROM turns t JOIN agent_chat_run_selections s ON s.run_id = t.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ", visible_turn!("t.turn_id"), " AND NOT EXISTS (SELECT 1 FROM reviewed_plan_artifacts a WHERE a.source_turn_id = t.turn_id) ORDER BY t.rowid ASC LIMIT ?1"),
-        )
-        .map_err(storage_error)?;
+    let mut statement = connection.prepare(AWAITING_REVIEW).map_err(storage_error)?;
     let rows = statement
         .query_map(
             [i64::try_from(MAX_PLAN_PURSUIT_BATCH).unwrap_or(i64::MAX)],
@@ -99,3 +101,7 @@ pub(super) fn stored(
         .map_err(storage_error)?;
     decode(&encoded, &status)
 }
+
+#[cfg(test)]
+#[path = "reviewed_plan_pursuit_plan_tests.rs"]
+mod plan_tests;

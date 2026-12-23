@@ -173,8 +173,7 @@ async fn targeted_claurst_steer_interrupts_the_turn_as_steered_and_runs_next_ahe
         retried.as_slice(),
         [AgentChatIntentFrame::QueuedPromptSteered { receipt, .. }] if receipt.receipt_id.0 == "steer"
     ));
-    assert!(targeted(&h, "steer", &steered, &h.run_id.0, "another-turn").is_err());
-    assert_eq!(h.interrupted().await[0], format!("{}/{turn}", h.run_id.0));
+    assert_eq!(h.interrupted().await, [format!("{}/{turn}", h.run_id.0)]);
     assert_eq!(goal_status(&h).0, GoalStatus::Active);
 
     settle(&h, &active, DurableTurnPhase::Interrupted);
@@ -233,37 +232,146 @@ async fn atomic_claurst_steer_runs_next_even_when_the_turn_ends_before_the_inter
         [message_id.clone(), earlier.message.message_id.clone()]
     );
 
-    let ended = atomic(&h, "after-end", &turn).unwrap_err();
-    assert_eq!(ended.code, "queuedPromptNotSteerable");
-    assert!(next_turns(&h).is_empty());
+    let reply = atomic(&h, "after-end", &turn).unwrap();
+    let [AgentChatIntentFrame::Accepted { message_id, .. }] = reply.as_slice() else {
+        panic!("text steered after the turn ended must be accepted: {reply:?}")
+    };
+    h.ledger
+        .release_agent_chat_prompt_after_readiness(message_id, &h.run_id, HostEpoch(1))
+        .unwrap();
+    assert_eq!(next_turns(&h), std::slice::from_ref(message_id));
+}
+
+fn steer_requests(h: &Harness) -> usize {
+    facts(h)
+        .iter()
+        .filter(|fact| matches!(fact, ConversationActivityFact::PromptSteerRequested { .. }))
+        .count()
+}
+
+fn queued(h: &Harness, key: &str) -> AgentChatPromptSaved {
+    prompt(
+        &h.ledger,
+        &h.conversation_id,
+        key,
+        AgentChatPromptDisposition::Queue,
+    )
 }
 
 #[tokio::test]
-async fn claurst_steer_for_a_wrong_turn_or_run_is_rejected_with_a_typed_code() {
-    let h = harness().await;
-    let active = running(&h.ledger, &h.conversation_id);
-    let turn = active.message.turn_id.clone();
-    let queued = prompt(
-        &h.ledger,
-        &h.conversation_id,
-        "queued",
-        AgentChatPromptDisposition::Queue,
-    );
-
-    for (receipt, run, expected_turn) in [
-        ("wrong-turn", h.run_id.0.as_str(), "not-the-turn"),
-        ("wrong-run", "not-the-run", turn.as_str()),
+async fn a_stale_expected_turn_or_run_still_interrupts_the_turn_that_is_running() {
+    for (run, turn) in [
+        (None, "not-the-turn"),
+        (Some("not-the-run"), "not-the-turn"),
     ] {
-        let error = targeted(&h, receipt, &queued, run, expected_turn).unwrap_err();
-        assert_eq!(error.code, "queuedPromptNotSteerable", "{receipt}");
+        let h = harness().await;
+        let active = running(&h.ledger, &h.conversation_id);
+        let pressed = queued(&h, "pressed");
+        targeted(&h, "steer", &pressed, run.unwrap_or(&h.run_id.0), turn).unwrap();
+        assert_eq!(
+            h.interrupted().await,
+            [format!("{}/{}", h.run_id.0, active.message.turn_id)]
+        );
+        settle(&h, &active, DurableTurnPhase::Interrupted);
+        assert_eq!(
+            next_turns(&h),
+            std::slice::from_ref(&pressed.message.message_id)
+        );
     }
-    let wrong_turn = atomic(&h, "atomic-wrong-turn", "not-the-turn").unwrap_err();
-    assert_eq!(wrong_turn.code, "queuedPromptNotSteerable");
-    assert!(h.interrupts.lock().unwrap().is_empty());
-    settle(&h, &active, DurableTurnPhase::Completed);
+}
+
+#[tokio::test]
+async fn send_now_naming_the_prompts_own_turn_while_nothing_runs_never_interrupts_that_turn() {
+    let h = harness().await;
+    let ended = running(&h.ledger, &h.conversation_id);
+    settle(&h, &ended, DurableTurnPhase::Completed);
+    let earlier = queued(&h, "earlier");
+    let pressed = queued(&h, "pressed");
+
+    let reply = targeted(&h, "steer", &pressed, &h.run_id.0, &pressed.message.turn_id).unwrap();
+    assert!(matches!(
+        reply.as_slice(),
+        [AgentChatIntentFrame::QueuedPromptSteered { message_id, .. }]
+            if message_id == &pressed.message.message_id
+    ));
+    assert_eq!(steer_requests(&h), 1);
     assert_eq!(
         next_turns(&h),
-        std::slice::from_ref(&queued.message.message_id)
+        [&pressed, &earlier].map(|saved| saved.message.message_id.clone())
+    );
+
+    targeted(
+        &h,
+        "steer-again",
+        &pressed,
+        &h.run_id.0,
+        &pressed.message.turn_id,
+    )
+    .unwrap();
+    h.ledger
+        .begin_agent_chat_prompt_launch(&pressed.message.message_id, "daemon", HostEpoch(1))
+        .unwrap();
+    h.ledger
+        .confirm_agent_chat_prompt_started(&pressed.message.message_id, "daemon", HostEpoch(1))
+        .unwrap();
+    settle(&h, &pressed, DurableTurnPhase::Completed);
+    assert!(facts(&h).iter().all(|fact| !matches!(
+        fact,
+        ConversationActivityFact::Terminal { cause: Some(_), .. }
+    )));
+    assert_eq!(steer_requests(&h), 1);
+    assert!(h.interrupts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_repeated_receipt_that_names_another_target_is_answered_again_and_changes_nothing() {
+    let h = harness().await;
+    let active = running(&h.ledger, &h.conversation_id);
+    let pressed = queued(&h, "pressed");
+    let own_turn = pressed.message.turn_id.clone();
+    let press = |run: &str, turn: &str| {
+        let reply = targeted(&h, "steer", &pressed, run, turn).unwrap();
+        let [AgentChatIntentFrame::QueuedPromptSteered { receipt, .. }] = reply.as_slice() else {
+            panic!("send now must be accepted: {reply:?}")
+        };
+        receipt.clone()
+    };
+    let receipt = press(&h.run_id.0, &active.message.turn_id);
+    assert_eq!(press(&h.run_id.0, "newer-turn"), receipt);
+    assert_eq!(press("newer-run", "newer-turn"), receipt);
+    let interrupts = h.interrupted().await;
+    settle(&h, &active, DurableTurnPhase::Interrupted);
+    assert_eq!(press(&h.run_id.0, &own_turn), receipt);
+
+    assert_eq!(
+        interrupts,
+        [format!("{}/{}", h.run_id.0, active.message.turn_id)]
+    );
+    assert_eq!(*h.interrupts.lock().unwrap(), interrupts);
+    assert_eq!(steer_requests(&h), 1);
+    assert_eq!(
+        next_turns(&h),
+        std::slice::from_ref(&pressed.message.message_id)
+    );
+}
+
+#[tokio::test]
+async fn a_repeated_text_steer_that_names_another_turn_returns_the_saved_prompt() {
+    let h = harness().await;
+    let active = running(&h.ledger, &h.conversation_id);
+    let steer = |turn: &str| {
+        let reply = atomic(&h, "atomic", turn).unwrap();
+        let [AgentChatIntentFrame::Accepted { message_id, .. }] = reply.as_slice() else {
+            panic!("text steer must be accepted: {reply:?}")
+        };
+        message_id.clone()
+    };
+    let message_id = steer(&active.message.turn_id);
+    assert_eq!(steer("newer-turn"), message_id);
+    assert_eq!(steer_requests(&h), 1);
+    assert_eq!(
+        h.interrupted().await,
+        [format!("{}/{}", h.run_id.0, active.message.turn_id)]
     );
 }
 

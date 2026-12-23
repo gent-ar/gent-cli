@@ -21,7 +21,7 @@ pub(crate) fn selected_title(state: &UiState) -> String {
         .unwrap_or_else(|| conversation_title(state.selected_transcript()))
 }
 
-pub(super) fn title_for(state: &UiState, conversation_id: &str) -> Option<String> {
+pub(crate) fn title_for(state: &UiState, conversation_id: &str) -> Option<String> {
     let title: Option<String> = state
         .metadata(conversation_id)
         .and_then(|metadata| metadata.title.clone())

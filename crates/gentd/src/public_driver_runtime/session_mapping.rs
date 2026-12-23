@@ -221,6 +221,7 @@ fn activity_for_fact(
                 scope: scope(),
                 decision_id: decision_id.clone(),
                 outcome: None,
+                answer_attachments: Vec::new(),
             })
         }
         _ => None,

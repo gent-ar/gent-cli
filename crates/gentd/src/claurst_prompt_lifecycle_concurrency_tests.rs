@@ -187,6 +187,7 @@ async fn a_conversation_waiting_on_a_permission_never_blocks_another_conversatio
             response: PermissionDecisionResponseKind::ApproveOnce,
             input: None,
             command_pattern: None,
+            answer_attachments: Vec::new(),
         })
         .await
         .unwrap();

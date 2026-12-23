@@ -33,6 +33,12 @@ pub(crate) struct Args {
         help = "Open the terminal client to browse conversations without sending prompts"
     )]
     pub(crate) conversations: bool,
+    #[arg(
+        long,
+        value_name = "CONVERSATION_ID",
+        help = "Open the terminal client on this conversation instead of the newest one of the folder"
+    )]
+    pub(crate) conversation: Option<String>,
     #[command(flatten)]
     pub(crate) direct_prompt: chat_cli::DirectPromptArgs,
     #[command(subcommand)]

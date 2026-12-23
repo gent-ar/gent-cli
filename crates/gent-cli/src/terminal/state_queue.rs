@@ -26,17 +26,9 @@ impl UiState {
             .collect::<Vec<_>>();
         match self.selected().map(|item| item.conversation_id.clone()) {
             Some(conversation_id) if !message_ids.is_empty() => {
-                let Some(target) = self
-                    .selected_status()
-                    .and_then(crate::chat_cli::queue::steer_target)
-                else {
-                    self.notice = Some("No active turn is available to steer.".into());
-                    return UiEffect::Continue;
-                };
                 UiEffect::Request(UiRequest::SteerQueued {
                     conversation_id,
                     message_ids,
-                    target,
                 })
             }
             _ => {

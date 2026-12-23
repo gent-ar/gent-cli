@@ -63,6 +63,7 @@ impl LiveClock {
 }
 
 pub(super) fn live_tick(state: &mut UiState, ports: &mut TerminalPorts<'_>, clock: &mut LiveClock) {
+    (ports.shown)(state.selected().map(|item| item.conversation_id.as_str()));
     poll_workspace_git(state, ports);
     if clock.last.elapsed() < LIVE_REFRESH {
         return;
@@ -151,3 +152,7 @@ pub(super) fn apply_command(
     }
     Ok(false)
 }
+
+#[cfg(test)]
+#[path = "effects_record_tests.rs"]
+mod record_tests;

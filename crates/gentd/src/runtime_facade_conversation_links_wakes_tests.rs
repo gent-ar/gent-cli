@@ -234,3 +234,30 @@ async fn stopping_an_idle_parent_stops_its_delegated_chats_and_nothing_wakes_it(
     runtime.wake_delegators().unwrap();
     assert_eq!(wakes(&runtime, &top), []);
 }
+
+#[tokio::test]
+async fn a_wake_that_was_delivered_or_failed_does_not_wake_the_loop_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let top = root(&runtime, "top", directory.path());
+    let one = delegate(&runtime, "one", &top, None);
+    complete(&runtime, &one);
+    let ledger = runtime.conversation_links().unwrap();
+    let commits = |act: &dyn Fn()| {
+        let before = ledger.commit_count();
+        act();
+        ledger.commit_count() - before
+    };
+    assert!(commits(&|| runtime.wake_delegators().unwrap()) > 0);
+    assert_eq!(commits(&|| runtime.wake_delegators().unwrap()), 0);
+
+    let two = delegate(&runtime, "two", &top, None);
+    complete(&runtime, &two);
+    let other = rusqlite::Connection::open(directory.path().join("gent.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(commits(&|| assert!(runtime.wake_delegators().is_err())), 0);
+    other.execute_batch("ROLLBACK").unwrap();
+    runtime.wake_delegators().unwrap();
+    assert_eq!(wakes(&runtime, &top).len(), 2);
+    assert_eq!(commits(&|| runtime.wake_delegators().unwrap()), 0);
+}

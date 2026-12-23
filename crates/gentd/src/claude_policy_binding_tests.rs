@@ -181,6 +181,7 @@ fn a_category_grant_mid_turn_allows_the_next_request_of_that_category_in_the_sam
         response: PermissionDecisionResponseKind::ApproveCategory,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     let granted =
         crate::agent_chat_permission_api::grant::transition(&current(&ledger), &pending, &response)
@@ -188,7 +189,12 @@ fn a_category_grant_mid_turn_allows_the_next_request_of_that_category_in_the_sam
     host.respond_permission("run-p", "command-1", ClaudePermissionBehavior::Allow, false)
         .unwrap();
     ledger
-        .settle_delivered_permission(&pending.binding, granted.as_ref(), DecisionOutcome::Allowed)
+        .settle_delivered_permission(
+            &pending.binding,
+            granted.as_ref(),
+            DecisionOutcome::Allowed,
+            &[],
+        )
         .unwrap();
     push(&runner, vec![command("command-2")]);
     host.tick().unwrap();
@@ -215,7 +221,7 @@ fn tightening_mid_turn_asks_at_once_and_the_next_prompt_relaunches_under_the_sav
     host.respond_permission("run-p", "write-2", ClaudePermissionBehavior::Allow, false)
         .unwrap();
     ledger
-        .settle_delivered_permission(&pending.binding, None, DecisionOutcome::Allowed)
+        .settle_delivered_permission(&pending.binding, None, DecisionOutcome::Allowed, &[])
         .unwrap();
     push(&runner, ready_reply("done"));
     host.tick().unwrap();

@@ -79,7 +79,19 @@ const RULES: &[(Code, &[&str])] = &[
     ),
 ];
 
+pub(crate) fn outdated(output: &str) -> Option<WorkspaceGitFailure> {
+    (output.starts_with("--path-format") || output.contains("unknown switch `z'")).then(|| {
+        WorkspaceGitFailure::new(
+            Code::GitUnavailable,
+            "Gent needs Git 2.36 or newer; update Git on this device",
+        )
+    })
+}
+
 pub(crate) fn classify(stderr: &str, stdout: &str) -> WorkspaceGitFailure {
+    if let Some(failure) = outdated(stderr) {
+        return failure;
+    }
     let message = if stderr.trim().is_empty() {
         stdout.trim()
     } else {
@@ -100,7 +112,16 @@ pub(crate) fn classify(stderr: &str, stdout: &str) -> WorkspaceGitFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, classify};
+    use super::{Code, classify, outdated};
+
+    #[test]
+    fn a_git_that_is_too_old_is_named_as_the_reason() {
+        let listing = classify("error: unknown switch `z'\nusage: git worktree list", "");
+        assert_eq!(listing.code, Code::GitUnavailable);
+        assert!(listing.message.contains("2.36"));
+        assert!(outdated("--path-format=absolute\n/work/repo\n").is_some());
+        assert!(outdated("/work/repo\n/work/repo/.git\n").is_none());
+    }
 
     #[test]
     fn classifies_the_git_messages_a_client_acts_on() {

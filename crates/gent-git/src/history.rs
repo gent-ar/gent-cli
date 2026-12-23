@@ -16,10 +16,7 @@ pub(crate) fn history(
     let limit = limit.clamp(1, MAX_HISTORY_PAGE);
     let revision = revision.unwrap_or("HEAD");
     require_revision(revision)?;
-    if revision == "HEAD" && !has_commits(repository)? {
-        return Ok((Vec::new(), false));
-    }
-    let output = git([
+    let read = git([
         "log".to_owned(),
         "--no-show-signature".to_owned(),
         "-z".to_owned(),
@@ -29,7 +26,11 @@ pub(crate) fn history(
         revision.to_owned(),
         "--".to_owned(),
     ])
-    .succeed(repository.root())?;
+    .succeed(repository.root());
+    if read.is_err() && revision == "HEAD" && !has_commits(repository)? {
+        return Ok((Vec::new(), false));
+    }
+    let output = read?;
     let mut commits = output
         .text()?
         .split('\0')
@@ -182,13 +183,13 @@ pub(crate) fn commit_message(
 ) -> Result<String, WorkspaceGitFailure> {
     let revision = revision.unwrap_or("HEAD");
     require_revision(revision)?;
-    if revision == "HEAD" && !has_commits(repository)? {
+    let read =
+        git(["show", "--no-patch", "--format=%B", revision, "--"]).succeed(repository.root());
+    if read.is_err() && revision == "HEAD" && !has_commits(repository)? {
         return Err(WorkspaceGitFailure::new(
             WorkspaceGitErrorCode::InvalidRequest,
             "there is no commit yet",
         ));
     }
-    let output =
-        git(["show", "--no-patch", "--format=%B", revision, "--"]).succeed(repository.root())?;
-    Ok(output.text()?.trim_end_matches('\n').to_owned())
+    Ok(read?.text()?.trim_end_matches('\n').to_owned())
 }

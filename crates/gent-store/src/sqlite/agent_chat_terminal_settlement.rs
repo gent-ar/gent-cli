@@ -20,7 +20,7 @@ impl AgentChatTerminalSettlementReader for SqliteLedger {
                 "terminal settlement identity is invalid".into(),
             ));
         }
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let host_epoch = host_ingress(&connection)?.epoch;
         let derived = super::liveness::turn_phase("t");
         connection

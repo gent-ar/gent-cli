@@ -38,7 +38,7 @@ where
                 complete(
                     request,
                     artifact_id.clone(),
-                    &response,
+                    &response.text,
                     supersedes_artifact_id.clone(),
                 )
                 .map_err(crate::RuntimeError::ConversationSummary)
@@ -49,19 +49,17 @@ where
                 Ok(response)
             }
             Err(error) => {
-                let artifact = failed(request, artifact_id, supersedes_artifact_id);
-                self.ledger.create_conversation_artifact(&artifact)?;
+                if supersedes_artifact_id.is_none() {
+                    self.ledger
+                        .create_conversation_artifact(&failed(request, artifact_id))?;
+                }
                 Err(error)
             }
         }
     }
 }
 
-fn failed(
-    request: &ConversationSummaryRequest,
-    artifact_id: String,
-    supersedes_artifact_id: Option<String>,
-) -> ConversationArtifact {
+fn failed(request: &ConversationSummaryRequest, artifact_id: String) -> ConversationArtifact {
     ConversationArtifact {
         artifact_id,
         conversation_id: request.conversation_id.clone(),
@@ -72,7 +70,7 @@ fn failed(
         input_digest: request.input_digest.clone(),
         status: ConversationArtifactStatus::Failed,
         text: None,
-        supersedes_artifact_id,
+        supersedes_artifact_id: None,
     }
 }
 
@@ -114,8 +112,8 @@ mod tests {
             _: Option<&str>,
             _: &str,
             _: &str,
-        ) -> Result<String, PortError> {
-            Ok("invalid".into())
+        ) -> Result<gent_ports::SummaryText, PortError> {
+            Ok(String::from("invalid").into())
         }
     }
 

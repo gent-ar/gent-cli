@@ -27,7 +27,7 @@ impl ConversationActivityLedger for SqliteLedger {
         after_cursor: u64,
         limit: usize,
     ) -> Result<ConversationActivityPage, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         page(&connection, conversation_id, run_id, after_cursor, limit)
     }
 }

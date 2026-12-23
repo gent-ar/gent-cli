@@ -46,7 +46,7 @@ pub(super) fn list(
     ledger: &SqliteLedger,
     run_id: &str,
 ) -> Result<Vec<RunCheckpointRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare(
             "SELECT checkpoint_id, run_id, sequence, event_cursor, state_digest_sha256 FROM run_checkpoints WHERE run_id = ?1 ORDER BY sequence",

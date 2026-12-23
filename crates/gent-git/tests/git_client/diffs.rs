@@ -14,6 +14,8 @@ fn diff(
         scope,
         path: path.map(str::to_owned),
         commit: commit.map(str::to_owned),
+        base: None,
+        include_uncommitted: false,
     }) {
         WorkspaceGitResult::Diff { text, truncated } => (text, truncated),
         other => panic!("expected a diff, got {other:?}"),
@@ -34,6 +36,22 @@ fn an_untracked_file_diffs_as_added_content() {
         whole.contains("+edited") && whole.contains("+fresh line"),
         "{whole}"
     );
+}
+
+#[test]
+fn many_untracked_files_diff_in_order_and_exactly_as_each_one_does_alone() {
+    let fixture = Fixture::committed("many untracked");
+    let names = (10..30)
+        .map(|number| format!("notes/{number} file.txt"))
+        .collect::<Vec<_>>();
+    for name in &names {
+        fixture.write(name, &format!("{name}\n"));
+    }
+    let alone = names
+        .iter()
+        .map(|name| diff(&fixture, Scope::Worktree, Some(name), None).0)
+        .collect::<String>();
+    assert_eq!(diff(&fixture, Scope::Worktree, None, None), (alone, false));
 }
 
 #[test]
@@ -68,6 +86,36 @@ fn a_large_diff_is_truncated_with_a_flag_instead_of_failing() {
     let (text, truncated) = diff(&fixture, Scope::Worktree, Some("huge.txt"), None);
     assert!(truncated);
     assert!(text.len() <= gent_git::MAX_DIFF_BYTES);
+}
+
+#[test]
+fn file_names_stay_readable_whatever_the_user_configured() {
+    let fixture = Fixture::committed("names");
+    fixture.git(&["config", "diff.mnemonicPrefix", "true"]);
+    fixture.write("caf\u{e9}.txt", "one\n");
+    fixture.git(&["add", "."]);
+    let (text, _) = diff(&fixture, Scope::Staged, None, None);
+    assert!(text.contains("+++ b/caf\u{e9}.txt\n"), "{text}");
+    fixture.git(&["config", "diff.noprefix", "true"]);
+    let (text, _) = diff(&fixture, Scope::Staged, None, None);
+    assert!(text.contains("+++ b/caf\u{e9}.txt\n"), "{text}");
+}
+
+#[test]
+fn a_merge_commit_shows_what_it_brought_into_its_branch() {
+    let fixture = Fixture::committed("merge");
+    fixture.git(&["checkout", "--quiet", "-b", "side"]);
+    fixture.write("side.txt", "from side\n");
+    fixture.git(&["add", "."]);
+    fixture.git(&["commit", "--quiet", "-m", "side"]);
+    fixture.git(&["checkout", "--quiet", "main"]);
+    fixture.write("main.txt", "from main\n");
+    fixture.git(&["add", "."]);
+    fixture.git(&["commit", "--quiet", "-m", "main"]);
+    fixture.git(&["merge", "--quiet", "--no-ff", "-m", "merge", "side"]);
+    let (text, _) = diff(&fixture, Scope::Commit, None, Some("HEAD"));
+    assert!(text.contains("+from side"), "{text}");
+    assert!(!text.contains("from main"), "{text}");
 }
 
 #[test]

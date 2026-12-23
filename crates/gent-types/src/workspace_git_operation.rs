@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitGraphRefs, WorkspaceGitGraphRow,
-    WorkspaceGitStashEntry, WorkspaceGitStatus, WorkspaceGitWorktree,
+    AgentChatProvider, WorkspaceGitBranch, WorkspaceGitCommit, WorkspaceGitGraphRefs,
+    WorkspaceGitGraphRow, WorkspaceGitStashEntry, WorkspaceGitStatus, WorkspaceGitText,
+    WorkspaceGitWorktree, WorkspacePullRequest, WorkspacePullRequestCreator,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -11,6 +12,7 @@ pub enum WorkspaceGitDiffScope {
     Worktree,
     Staged,
     Commit,
+    Branch,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -52,6 +54,10 @@ pub enum WorkspaceGitOperation {
         path: Option<String>,
         #[serde(default)]
         commit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_uncommitted: bool,
     },
     Stage {
         paths: Vec<String>,
@@ -124,6 +130,29 @@ pub enum WorkspaceGitOperation {
         #[serde(default)]
         force: bool,
     },
+    WriteText {
+        text: WorkspaceGitText,
+        #[serde(default)]
+        amend: bool,
+        #[serde(default)]
+        base: Option<String>,
+        provider: AgentChatProvider,
+        #[serde(default)]
+        account_id: Option<String>,
+        model: String,
+    },
+    PullRequestState {
+        #[serde(default)]
+        base: Option<String>,
+    },
+    CreatePullRequest {
+        base: String,
+        expected_head: String,
+        title: String,
+        body: String,
+        #[serde(default)]
+        draft: bool,
+    },
 }
 
 impl WorkspaceGitOperation {
@@ -140,6 +169,9 @@ impl WorkspaceGitOperation {
                 | Self::Worktrees
                 | Self::SubRepositories
                 | Self::Diff { .. }
+                | Self::WriteText { .. }
+                | Self::PullRequestState { .. }
+                | Self::CreatePullRequest { .. }
         )
     }
 
@@ -188,6 +220,12 @@ pub enum WorkspaceGitResult {
         text: String,
         truncated: bool,
     },
+    BranchDiff {
+        base: String,
+        merge_base: String,
+        text: String,
+        truncated: bool,
+    },
     Applied {
         status: Option<WorkspaceGitStatus>,
     },
@@ -195,5 +233,29 @@ pub enum WorkspaceGitResult {
         path: String,
         branch: String,
         status: Option<WorkspaceGitStatus>,
+    },
+    TextWritten {
+        title: String,
+        body: String,
+        partial: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_tokens: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_tokens: Option<u64>,
+    },
+    PullRequestState {
+        base: String,
+        head: String,
+        head_commit: String,
+        unpushed: u32,
+        creator: WorkspacePullRequestCreator,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        creator_message: Option<String>,
+        existing: Option<WorkspacePullRequest>,
+        web_url: Option<String>,
+    },
+    PullRequestCreated {
+        number: u64,
+        url: String,
     },
 }

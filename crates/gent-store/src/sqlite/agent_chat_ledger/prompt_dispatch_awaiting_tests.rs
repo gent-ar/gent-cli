@@ -47,8 +47,7 @@ fn save(ledger: &SqliteLedger, id: usize) -> AgentChatPromptSaved {
 #[test]
 fn bounded_pages_keep_original_receipts_messages_and_monotonic_cursor_without_duplicates() {
     let ledger = ledger();
-    let mut originals = (0..130).map(|id| save(&ledger, id)).collect::<Vec<_>>();
-    originals.sort_by(|a, b| a.message.message_id.cmp(&b.message.message_id));
+    let originals = (0..130).map(|id| save(&ledger, id)).collect::<Vec<_>>();
     let first = ledger
         .read_awaiting_agent_chat_prompts(None, "", 128)
         .unwrap();

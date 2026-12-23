@@ -131,7 +131,7 @@ where
             super::permission::decision_for(automatic),
             None,
         )?;
-        ledger.settle_delivered_permission(&pending.binding, None, automatic.outcome())?;
+        ledger.settle_delivered_permission(&pending.binding, None, automatic.outcome(), &[])?;
         Ok(())
     }
 }

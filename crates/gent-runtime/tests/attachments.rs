@@ -2,8 +2,8 @@ use gent_ports::Ledger;
 use gent_runtime::AttachmentService;
 use gent_store::{FileAttachmentBlobs, SqliteLedger};
 use gent_types::{
-    AttachmentMetadata, AttachmentOperation, AttachmentState, AttachmentTransfer, HostEpoch,
-    ReceiptId,
+    AttachmentMetadata, AttachmentOperation, AttachmentState, AttachmentTransfer, Command, Event,
+    HostEpoch, ReceiptId,
 };
 use sha2::{Digest, Sha256};
 
@@ -101,6 +101,89 @@ fn separate_transfers_can_converge_on_one_content_address() {
         );
     }
     assert!(directory.path().join("blobs").join(digest).exists());
+}
+
+#[test]
+fn every_repeated_step_after_a_restart_returns_its_result_and_an_unfinished_one_is_finished() {
+    let directory = tempfile::tempdir().unwrap();
+    let digest = format!("{:x}", Sha256::digest(b"hello"));
+    let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
+    let service = AttachmentService::new(
+        ledger.clone(),
+        FileAttachmentBlobs::open(directory.path()).unwrap(),
+    );
+    let mut transfer = AttachmentTransfer {
+        metadata: AttachmentMetadata {
+            attachment_id: "attachment-1".into(),
+            display_name: "notes.txt".into(),
+            media_type: "text/plain".into(),
+            byte_len: 5,
+            digest_sha256: digest.clone(),
+            storage_key: format!("sha256/{digest}"),
+        },
+        staging_key: "staging/attachment-1".into(),
+        receipt_id: ReceiptId("receipt-1".into()),
+        idempotency_key: "attachment-1".into(),
+        host_epoch: HostEpoch(1),
+        state: AttachmentState::Uploading,
+        received_bytes: 0,
+    };
+    let restart = |transfer: &mut AttachmentTransfer| {
+        ledger.close_ingress(transfer.host_epoch).unwrap();
+        transfer.host_epoch = ledger.fence_and_open(transfer.host_epoch).unwrap().epoch;
+    };
+    service.begin(&transfer).unwrap();
+    service
+        .append(&operation(&transfer, "first"), 0, b"he")
+        .unwrap();
+    restart(&mut transfer);
+    assert_eq!(service.begin(&transfer).unwrap().received_bytes, 2);
+    let first = operation(&transfer, "first");
+    assert_eq!(service.append(&first, 0, b"he").unwrap().received_bytes, 2);
+    assert!(service.append(&first, 0, b"no").is_err());
+    let mut renamed = transfer.clone();
+    renamed.metadata.byte_len = 6;
+    assert!(service.begin(&renamed).is_err());
+    service
+        .append(&operation(&transfer, "second"), 2, b"llo")
+        .unwrap();
+    service.commit(&operation(&transfer, "commit")).unwrap();
+    restart(&mut transfer);
+    let events = ledger.read_event_page(0, 100).unwrap().events.len();
+    let commit = operation(&transfer, "commit");
+    assert_eq!(
+        service.commit(&commit).unwrap().state,
+        AttachmentState::Available
+    );
+    assert!(service.append(&first, 0, b"he").is_err());
+    let first = operation(&transfer, "first");
+    assert_eq!(service.append(&first, 0, b"he").unwrap().received_bytes, 5);
+    assert_eq!(ledger.read_event_page(0, 100).unwrap().events.len(), events);
+    let unfinished = operation(&transfer, "unfinished");
+    let command = Command {
+        receipt_id: unfinished.receipt_id.clone(),
+        idempotency_key: unfinished.idempotency_key.clone(),
+        host_epoch: unfinished.host_epoch,
+        kind: "attachmentCommit".into(),
+        payload: serde_json::json!({ "attachmentId": "attachment-1" }),
+    };
+    let accepted = Event {
+        cursor: 0,
+        event_id: "unfinished:accepted".into(),
+        receipt_id: command.receipt_id.clone(),
+        host_epoch: command.host_epoch,
+        kind: "attachmentAccepted".into(),
+        payload: command.payload.clone(),
+    };
+    ledger.claim_command(&command, &accepted).unwrap();
+    restart(&mut transfer);
+    assert_eq!(
+        service
+            .commit(&operation(&transfer, "unfinished"))
+            .unwrap()
+            .state,
+        AttachmentState::Available
+    );
 }
 
 fn operation(transfer: &AttachmentTransfer, kind: &str) -> AttachmentOperation {

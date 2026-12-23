@@ -16,7 +16,7 @@ use super::{
 
 impl OrchestrationLedger for SqliteLedger {
     fn task_graph(&self, graph_id: &str) -> Result<Option<TaskGraph>, LedgerError> {
-        graph(&*self.lock()?, graph_id)
+        graph(&*self.read()?, graph_id)
     }
 
     fn task_graph_facts(
@@ -25,7 +25,7 @@ impl OrchestrationLedger for SqliteLedger {
         after_cursor: u64,
         limit: u16,
     ) -> Result<gent_types::TaskGraphFactPage, LedgerError> {
-        page(&*self.lock()?, graph_id, after_cursor, limit)
+        page(&*self.read()?, graph_id, after_cursor, limit)
     }
 
     fn apply_fanout(&self, request: &FanoutRequest) -> Result<OrchestrationWrite, LedgerError> {

@@ -46,7 +46,7 @@ impl RuntimeUpdateJournal for SqliteLedger {
         &self,
         attempt_id: &str,
     ) -> Result<Option<RuntimeUpdateRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find(&connection, attempt_id)
     }
 }

@@ -2,6 +2,10 @@ use crate::{ProviderAuthChallenge, ProviderAuthContractError, ProviderAuthStatus
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+#[path = "provider_auth_sign_in_page.rs"]
+mod sign_in_page;
+pub use sign_in_page::{ProviderAuthSignInCode, ProviderAuthSignInPage};
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderAuthHandoffMethod {
@@ -73,6 +77,8 @@ pub struct ProviderAuthHandoffState {
     pub challenge: Option<ProviderAuthChallenge>,
     pub methods: Vec<ProviderAuthHandoffMethod>,
     pub handoff: Option<ProviderAuthHandoff>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_page: Option<ProviderAuthSignInPage>,
 }
 
 impl ProviderAuthHandoffState {
@@ -104,6 +110,16 @@ impl ProviderAuthHandoffState {
                         | crate::ProviderAuthLifecycle::Verifying
                 )
                 || self.methods.is_empty()
+            {
+                return Err(ProviderAuthContractError::InvalidIdentifier);
+            }
+        }
+        if let Some(page) = &self.sign_in_page {
+            page.validate(self.status.provider)?;
+            if self.status.lifecycle != crate::ProviderAuthLifecycle::Verifying
+                || self.status.selected_method != Some(crate::ProviderAuthMethod::AccountBrowser)
+                || self.challenge.is_none()
+                || self.handoff.is_some()
             {
                 return Err(ProviderAuthContractError::InvalidIdentifier);
             }

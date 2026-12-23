@@ -12,7 +12,7 @@ use crate::public_driver_runtime::run_failure::storage_full;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CodexLifecycleTick {
-    pub dispatch: CodexPromptDispatchOutcome,
+    pub dispatch: Option<CodexPromptDispatchOutcome>,
     pub polled_runs: u16,
     pub facts: u16,
     pub exited_runs: u16,
@@ -54,7 +54,8 @@ where
 
     #[must_use]
     pub(crate) fn needs_poll(&self) -> bool {
-        self.storage_blocked.is_some()
+        self.claimed_last
+            || self.storage_blocked.is_some()
             || self.runtime.holds_launches()
             || self
                 .active
@@ -118,9 +119,10 @@ where
         host_epoch: HostEpoch,
     ) -> Result<CodexLifecycleTick, RuntimeError> {
         let batch = self.poll_active(host_epoch)?;
+        self.send_unsent_interrupts();
         self.steer_active(host_epoch)?;
         self.apply_selections(host_epoch)?;
-        let dispatch = self.dispatch_next(host_epoch)?;
+        let dispatch = Some(self.dispatch_next(host_epoch)?);
         Ok(CodexLifecycleTick {
             dispatch,
             polled_runs: batch.polled_runs,

@@ -127,7 +127,7 @@ where
             .respond_permission(state.binding.clone(), &pending.binding.decision_id.0, reply)
             .await?;
         self.ledger
-            .settle_delivered_permission(&pending.binding, None, outcome)?;
+            .settle_delivered_permission(&pending.binding, None, outcome, &[])?;
         Ok(())
     }
 

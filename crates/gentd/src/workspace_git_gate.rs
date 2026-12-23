@@ -18,6 +18,7 @@ type StatusRead = Result<WorkspaceGitStatus, WorkspaceGitFailure>;
 pub(crate) struct RepositoryGate {
     mutations: Mutex<()>,
     transfers: Mutex<()>,
+    pull_requests: Mutex<()>,
     generation: watch::Sender<u64>,
 }
 
@@ -42,6 +43,14 @@ impl RepositoryGate {
         outcome
     }
 
+    pub(crate) fn pull_request<T>(&self, work: impl FnOnce() -> T) -> T {
+        let _serial = self
+            .pull_requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        work()
+    }
+
     pub(crate) fn changes(&self) -> watch::Receiver<u64> {
         self.generation.subscribe()
     }
@@ -59,6 +68,7 @@ pub(crate) fn gate(root: &Path) -> Arc<RepositoryGate> {
         Arc::new(RepositoryGate {
             mutations: Mutex::new(()),
             transfers: Mutex::new(()),
+            pull_requests: Mutex::new(()),
             generation: watch::channel(0).0,
         })
     }))

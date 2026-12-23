@@ -1,15 +1,20 @@
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use gent_ports::{AgentChatPromptDispatchLedger, AgentChatSelectionLedger, Ledger};
 use gent_runtime::AgentChatReadService;
 use gent_store::SqliteLedger;
-use gent_types::{AgentChatPromptSaved, AgentChatProvider, ConversationActivityFact, HostEpoch};
+use gent_types::{
+    AgentChatPromptSaved, AgentChatProvider, ConversationActivityFact, DurableTurnPhase, HostEpoch,
+};
 
 use super::super::{StandalonePromptRelease, StandaloneReadiness};
-use super::install_hold_tests::{held, restored, setup};
+use super::install_hold_tests::{held, queued, restored, setup};
 use crate::{
     ordinary_lifecycle_cadence::{
         OrdinaryLifecycleCadence, OrdinaryPromptIngress, pair_with_readiness,
@@ -23,6 +28,14 @@ struct Ready(bool);
 impl crate::standalone_provider_readiness::StandalonePublicProviderReadiness for Ready {
     fn is_ready(&self, _: AgentChatProvider) -> Result<bool, String> {
         Ok(self.0)
+    }
+}
+
+#[derive(Debug)]
+struct Installed(Arc<AtomicBool>);
+impl crate::standalone_provider_readiness::StandalonePublicProviderReadiness for Installed {
+    fn is_ready(&self, _: AgentChatProvider) -> Result<bool, String> {
+        Ok(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -278,4 +291,58 @@ fn a_switch_carries_a_held_prompt_to_the_new_selection_without_starving_others()
             .len(),
         2
     );
+}
+
+#[test]
+fn an_install_releases_every_prompt_held_for_it_in_the_order_they_were_sent() {
+    let (_directory, ledger, _) = setup();
+    let installed = Arc::new(AtomicBool::new(false));
+    let readiness = StandaloneReadiness::new_with_public_readiness(
+        ledger.clone(),
+        HostEpoch(1),
+        None,
+        Arc::new(Installed(installed.clone())),
+    );
+    let first = held(&ledger, &readiness, "installing");
+    let mut sent = vec![first.receipt.clone()];
+    for name in ["second", "third"] {
+        queued(&ledger, &readiness, &first, name);
+        sent.push(name.into());
+    }
+    let waiting = || {
+        ledger
+            .read_awaiting_agent_chat_prompts(None, "", 128)
+            .unwrap()
+            .len()
+    };
+    assert_eq!(waiting(), 3);
+    let (_, ingress, _cadence, _) = fresh(&ledger, HostEpoch(1), readiness);
+
+    installed.store(true, Ordering::SeqCst);
+    ingress.release_provider_holds();
+
+    assert_eq!(waiting(), 0);
+    let mut started = Vec::new();
+    while let Some(saved) = ledger
+        .claim_agent_chat_prompt_dispatch("owner", HostEpoch(1), AgentChatProvider::Codex)
+        .unwrap()
+    {
+        let message = &saved.message.message_id;
+        ledger
+            .begin_agent_chat_prompt_launch(message, "owner", HostEpoch(1))
+            .unwrap();
+        ledger
+            .confirm_agent_chat_prompt_started(message, "owner", HostEpoch(1))
+            .unwrap();
+        ledger
+            .settle_agent_chat_prompt_terminal(
+                message,
+                "owner",
+                HostEpoch(1),
+                DurableTurnPhase::Completed,
+            )
+            .unwrap();
+        started.push(saved.receipt.receipt_id.0);
+    }
+    assert_eq!(started, sent);
 }

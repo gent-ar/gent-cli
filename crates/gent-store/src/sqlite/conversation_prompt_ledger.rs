@@ -35,7 +35,7 @@ impl ConversationContentReader for SqliteLedger {
         conversation_id: &str,
         message_id: &str,
     ) -> Result<Option<u64>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         conversation_prompts::message_ordinal(&connection, conversation_id, message_id)
     }
 
@@ -52,6 +52,6 @@ impl ConversationContentReader for SqliteLedger {
         &self,
         conversation_id: &str,
     ) -> Result<Vec<ConversationActivityFact>, LedgerError> {
-        task_facts::current(&*self.lock()?, conversation_id)
+        task_facts::current(&*self.read()?, conversation_id)
     }
 }

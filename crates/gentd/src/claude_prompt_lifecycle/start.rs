@@ -84,6 +84,7 @@ where
                         sequence: 0,
                         turns: crate::provider_run_state::RunTurns::prompt_started(),
                         steers: Vec::new(),
+                        halting: false,
                         session_recovery: super::SessionRecovery::NotNeeded,
                         failure_reported_turn: None,
                         last_dispatch: 0,

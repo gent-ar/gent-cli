@@ -22,6 +22,7 @@ mod agent_chat_read_ledger;
 mod agent_chat_run_context_ledger;
 mod agent_chat_runs;
 mod agent_chat_selection_pending;
+mod agent_chat_send_now;
 mod agent_chat_sessions;
 mod agent_chat_steer_interrupt;
 mod agent_chat_steer_target;
@@ -64,6 +65,7 @@ mod hidden_turns;
 mod historical_tool_output;
 mod host_mcp_journal;
 mod leases;
+mod ledger_reader;
 mod liveness;
 mod mcp_connector_ledger;
 mod mcp_connectors;
@@ -114,22 +116,23 @@ mod turn_follow_ledger;
 mod turn_terminal;
 mod usage_limit_resume;
 mod workspace_ledger;
+mod workspace_peers;
 mod workspaces;
 use epoch::require_epoch;
 use queries::{
     append_event, encode_status, find_event, find_lease, find_receipt, find_run,
     find_run_session_binding, find_run_version_lock, host_ingress, insert_receipt,
-    receipt_matches_command, save_run_session_binding, save_run_version_lock, storage_error,
+    receipt_repeats_command, save_run_session_binding, save_run_version_lock, storage_error,
 };
 #[derive(Clone, Debug)]
 pub struct SqliteLedger {
     connection: Arc<Mutex<Connection>>,
-    host_reader: Option<Arc<Mutex<Connection>>>,
+    readers: Option<ledger_reader::ReaderPool>,
     commits: commit_notifier::CommitNotifier,
 }
 impl Ledger for SqliteLedger {
     fn host_ingress(&self) -> Result<HostIngress, LedgerError> {
-        self.read_host_ingress()
+        host_ingress(&*self.read()?)
     }
     fn close_ingress(&self, epoch: HostEpoch) -> Result<HostIngress, LedgerError> {
         epoch::close_ingress(self, epoch)
@@ -150,7 +153,7 @@ impl Ledger for SqliteLedger {
             return Err(LedgerError::IngressClosed { epoch: state.epoch });
         }
         if let Some(receipt) = find_receipt(&transaction, &command.idempotency_key)? {
-            if !receipt_matches_command(&transaction, command)? {
+            if !receipt_repeats_command(&transaction, command)? {
                 return Err(LedgerError::Invariant(
                     "idempotency key is bound to a different command".into(),
                 ));
@@ -220,10 +223,10 @@ impl Ledger for SqliteLedger {
         append_event(&*self.lock()?, event)
     }
     fn find_event(&self, event_id: &str) -> Result<Option<Event>, LedgerError> {
-        find_event(&*self.lock()?, event_id)
+        find_event(&*self.read()?, event_id)
     }
     fn read_event_page(&self, after_cursor: u64, limit: usize) -> Result<EventPage, LedgerError> {
-        event_pages::read(&*self.lock()?, after_cursor, limit)
+        event_pages::read(&*self.read()?, after_cursor, limit)
     }
     fn create_run(&self, run: &RunRecord) -> Result<(), LedgerError> {
         runs::create(self, run)
@@ -244,7 +247,7 @@ impl Ledger for SqliteLedger {
         leases::activate_existing_run_start(self, lock, lease)
     }
     fn find_run(&self, run_id: &str) -> Result<Option<RunRecord>, LedgerError> {
-        find_run(&*self.lock()?, run_id)
+        find_run(&*self.read()?, run_id)
     }
     fn save_run_version_lock(
         &self,
@@ -255,7 +258,7 @@ impl Ledger for SqliteLedger {
         save_run_version_lock(&connection, run_id, lock)
     }
     fn find_run_version_lock(&self, run_id: &str) -> Result<Option<RunVersionLock>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find_run_version_lock(&connection, run_id)
     }
     fn save_run_session_binding(&self, binding: &RunSessionBinding) -> Result<(), LedgerError> {
@@ -276,21 +279,21 @@ impl Ledger for SqliteLedger {
         &self,
         run_id: &str,
     ) -> Result<Option<RunSessionBinding>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find_run_session_binding(&connection, run_id)
     }
     fn claim_run_lease(&self, requested: &RunLease) -> Result<RunLeaseClaim, LedgerError> {
         leases::claim_run(self, requested)
     }
     fn find_run_lease(&self, run_id: &str) -> Result<Option<RunLease>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         queries::find_run_lease(&connection, run_id)
     }
     fn claim_worktree_lease(&self, requested: &WorktreeLease) -> Result<LeaseClaim, LedgerError> {
         leases::claim_worktree(self, requested)
     }
     fn find_worktree_lease(&self, id: &str) -> Result<Option<WorktreeLease>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find_lease(&connection, id)
     }
 }

@@ -21,6 +21,9 @@ pub(super) fn normalize<P: ProviderProcess>(
     if let Some(settled) = selection::settled(&frame) {
         return vec![settled];
     }
+    if let Some(effects) = run.messages.withdrawal(&frame) {
+        return effects;
+    }
     if frame.get("type").and_then(Value::as_str) == Some("control_request") {
         return match run.permissions.accept(&frame) {
             Ok(request) if run.plans_for_review && request.tool_name == "ExitPlanMode" => {
@@ -51,9 +54,19 @@ pub(super) fn normalize<P: ProviderProcess>(
         return run.messages.lifecycle(frame.get("command_uuid"), state);
     }
     if let Some(idle) = session_state(&frame) {
-        return vec![ClaudeRunnerEffect::SessionState {
+        let mut effects = vec![ClaudeRunnerEffect::SessionState {
             idle: idle && run.background_commands.is_empty(),
         }];
+        for uuid in run.messages.session(idle) {
+            if run
+                .process
+                .write_frame(&super::input::withdraw_frame(&uuid))
+                .is_err()
+            {
+                effects.extend(diagnostic("claudeWithdrawalUnwritten"));
+            }
+        }
+        return effects;
     }
     if frame.get("type").and_then(Value::as_str) == Some("user") {
         let facts = claude_tool_results::results(&mut run.started_tools, &frame)
@@ -77,7 +90,7 @@ pub(super) fn normalize<P: ProviderProcess>(
         run.rate_limit_resets_at = Some(resets_at);
     }
     if frame.get("type").and_then(Value::as_str) == Some("result") {
-        effects.push(run.messages.result(&frame));
+        effects.extend(run.messages.result(&frame));
         let rate_limited = std::mem::take(&mut run.rate_limited);
         if std::mem::take(&mut run.authentication_failed) {
             facts = facts

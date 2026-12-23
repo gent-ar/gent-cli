@@ -182,28 +182,28 @@ mod tests {
     }
 
     #[test]
-    fn stale_revision_is_rejected() {
+    fn a_repeated_save_is_accepted_and_a_different_one_at_the_same_revision_is_rejected() {
         let ledger = SqliteLedger::in_memory().unwrap();
         conversation(&ledger, "conversation-1");
         let coordinator = Coordinator::new(ledger, CapabilitySet::default());
-        exchange(
-            &coordinator,
-            None,
-            AgentChatConversationConfigFrame::Save {
-                request_id: "request-1".into(),
-                config: config(1),
-            },
-        )
-        .unwrap();
-        let rejected = exchange(
-            &coordinator,
-            None,
-            AgentChatConversationConfigFrame::Save {
-                request_id: "request-2".into(),
-                config: config(1),
-            },
-        );
-        assert!(rejected.is_err());
+        let save = |config| {
+            exchange(
+                &coordinator,
+                None,
+                AgentChatConversationConfigFrame::Save {
+                    request_id: "request-1".into(),
+                    config,
+                },
+            )
+        };
+        let mut changed = config(1);
+        changed.disallowed_tools.clear();
+        save(config(1)).unwrap();
+        save(config(1)).unwrap();
+        assert!(save(changed.clone()).is_err());
+        changed.revision = 2;
+        save(changed).unwrap();
+        assert!(save(config(1)).is_err());
     }
 
     #[test]

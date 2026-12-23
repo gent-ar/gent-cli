@@ -177,7 +177,9 @@ work or replaces `gentd` in process.
 ## Run standalone chat
 
 `gent` with no arguments opens the terminal client; `gent --conversations` opens it for browsing only (no
-prompts). `gent "PROMPT"` streams one reply: answer text goes to stdout, while tool activity, waiting
+prompts), and `gent --conversation CONVERSATION_ID` opens it on that conversation while it exists. While it
+runs, the client keeps the conversation it shows in `<data dir>/terminals/<pid>.json`. `gent "PROMPT"`
+streams one reply: answer text goes to stdout, while tool activity, waiting
 permissions (with ready-to-run approve/deny commands), model downloads, and failures go to stderr. Add
 `--json` to `gent "PROMPT"`, `chat send`, or `chat resume` for the raw daemon frames. The local provider is
 named `gent`; a provider alone picks that provider's default model.
@@ -192,7 +194,8 @@ gent chat interrupt --conversation-id CONVERSATION_ID
 ```
 
 In the terminal client, Enter during a turn queues, Ctrl+R (`/steer`) delivers queued prompts now, Ctrl+K
-(`/cancel-queued`) removes the newest, Ctrl+C interrupts, Esc clears, End follows, Ctrl+Q quits. Exit codes: 0
+(`/cancel-queued`) removes the newest, Ctrl+C interrupts, Esc clears, End follows, Ctrl+Q quits. The window
+title names the conversation, with `⠂` in front while a turn works without waiting for you. Exit codes: 0
 ok, 1 rejected, 2 usage, 3 gentd unavailable, 4 not found, 5 consent required, 6 turn failed, 7 turn or
 model download interrupted. `gent chat switch` creates a Gent-owned child run that keeps history unless
 `--context clear`; a new model keeps the current effort only if it accepts it, and Gentd rejects an unsupported

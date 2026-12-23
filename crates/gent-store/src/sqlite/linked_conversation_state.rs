@@ -18,6 +18,14 @@ const RECENCY: &str =
 const RESTORE_RECENCY: &str =
     "UPDATE agent_chat_conversations SET updated_at_unix_ms = ?2 WHERE conversation_id = ?1";
 
+pub(super) fn phase_query() -> String {
+    let phase = super::liveness::turn_phase("t");
+    format!(
+        "SELECT {phase} FROM runs r CROSS JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY {phase} NOT IN {} DESC, t.rowid DESC LIMIT 1",
+        super::liveness::TERMINAL
+    )
+}
+
 pub(super) fn report(
     connection: &Connection,
     child_conversation_id: &str,
@@ -36,13 +44,10 @@ pub(super) fn report(
     else {
         return Ok(());
     };
-    let phase = super::liveness::turn_phase("t");
     let Some(phase) = connection
-        .query_row(
-            &format!("SELECT {phase} FROM turns t WHERE t.conversation_id = ?1 ORDER BY {phase} NOT IN ('completed', 'interrupted', 'cancelled', 'failed') DESC, t.rowid DESC LIMIT 1"),
-            [child_conversation_id],
-            |row| super::conversations::decode_phase(&row.get::<_, String>(0)?),
-        )
+        .query_row(&phase_query(), [child_conversation_id], |row| {
+            super::conversations::decode_phase(&row.get::<_, String>(0)?)
+        })
         .optional()
         .map_err(storage_error)?
     else {

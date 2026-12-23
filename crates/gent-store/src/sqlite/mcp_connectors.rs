@@ -52,7 +52,7 @@ pub(super) fn find(
     ledger: &SqliteLedger,
     connector_id: &str,
 ) -> Result<Option<McpConnectorRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     find_connection(&connection, connector_id)
 }
 
@@ -125,7 +125,7 @@ pub(super) fn find_lease(
     ledger: &SqliteLedger,
     tool_source_id: &str,
 ) -> Result<Option<McpConnectorLease>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     find_lease_connection(&connection, tool_source_id)
 }
 

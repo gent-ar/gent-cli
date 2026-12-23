@@ -36,7 +36,7 @@ impl TranscriptLedger for SqliteLedger {
         &self,
         message: &ConversationMessage,
     ) -> Result<Option<String>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let reply = connection
             .prepare_cached(INTERRUPTED_REPLY_BEFORE)
             .map_err(storage_error)?
@@ -98,7 +98,7 @@ pub(super) fn page(
             "transcript page limit is invalid".into(),
         ));
     }
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     if !conversation_exists(&connection, conversation_id)? {
         return Err(LedgerError::Rejected(
             gent_types::AgentChatRejection::ConversationNotFound,

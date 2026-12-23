@@ -33,7 +33,7 @@ where
     D: CodexPromptExecution + Clone,
     R: PublicProviderResolver,
 {
-    pub(crate) fn apply_selections(&mut self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
+    pub(super) fn apply_selections(&mut self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
         let run_ids = self
             .active
             .keys()

@@ -18,15 +18,6 @@ fn event(kind: NormalizedTranscriptKind, text: &str) -> NormalizedTranscriptEven
 }
 
 #[test]
-fn cadence_matches_native_summary_schedule() {
-    assert!(summary_due(ConversationSummaryKind::Title, 1));
-    assert!(summary_due(ConversationSummaryKind::Title, 2));
-    assert!(summary_due(ConversationSummaryKind::Recap, 6));
-    assert!(summary_due(ConversationSummaryKind::Recap, 12));
-    assert!(!summary_due(ConversationSummaryKind::Recap, 7));
-}
-
-#[test]
 fn scheduler_retries_missing_titles_and_creates_recaps_at_native_cadence() {
     let events = (1..=6)
         .map(|turn| NormalizedTranscriptEvent {

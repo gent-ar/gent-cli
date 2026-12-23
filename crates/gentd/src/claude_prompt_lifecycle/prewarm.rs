@@ -11,7 +11,7 @@ use gent_protocol::{ProviderWarmOutcome, PublicRunOutcome};
 use gent_runtime::RuntimeError;
 use gent_types::{AgentChatPromptSaved, HostEpoch};
 
-use super::launch::{LaunchKey, launch_key};
+use super::launch::{LaunchKey, launch_key, named};
 use super::{Binding, ClaudePromptExecution, ClaudePromptLifecycle, SessionRecovery};
 use crate::provider_warm_pool::{WarmPoolRequest, WarmTarget, admission};
 use crate::public_driver_runtime::run_failure::is_daemon_fatal;
@@ -105,10 +105,8 @@ where
         for victim in evicted {
             self.release_owned(&victim)?;
         }
-        if let Err(error) = self
-            .runner
-            .prewarm_claude_prompt(run_id.clone(), key.0.clone())
-        {
+        let start = named(&self.runtime.ledger(), key.0.clone())?;
+        if let Err(error) = self.runner.prewarm_claude_prompt(run_id.clone(), start) {
             self.warm_failures.record(run_id, now);
             return unavailable(run_id, error.into());
         }
@@ -172,6 +170,7 @@ where
                 sequence: 0,
                 turns: crate::provider_run_state::RunTurns::settled(),
                 steers: Vec::new(),
+                halting: false,
                 session_recovery: SessionRecovery::NotNeeded,
                 failure_reported_turn: None,
                 last_dispatch: warm.last_dispatch,

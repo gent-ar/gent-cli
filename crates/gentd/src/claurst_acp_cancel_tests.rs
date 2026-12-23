@@ -241,6 +241,7 @@ async fn claurst_permission_write_failure_cancels_the_run_and_rejects_the_decisi
         response: PermissionDecisionResponseKind::ApproveOnce,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     fail_permission_write.store(true, Ordering::SeqCst);
     for _ in 0..2 {
@@ -350,6 +351,7 @@ async fn claurst_decision_for_a_finished_turn_expires_and_retries_stay_rejected(
         response: PermissionDecisionResponseKind::ApproveOnce,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     for _ in 0..2 {
         let receipt = lifecycle
@@ -484,6 +486,7 @@ async fn interrupt_with_a_pending_permission_cancels_it_and_settles_the_turn() {
                 response: PermissionDecisionResponseKind::ApproveOnce,
                 input: None,
                 command_pattern: None,
+                answer_attachments: Vec::new(),
             },
             ReceiptId("approve-next".into()),
         )
@@ -547,6 +550,7 @@ async fn claurst_retried_accepted_decision_is_written_once_and_then_settles() {
         response: PermissionDecisionResponseKind::ApproveOnce,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     let (command, event) = crate::agent_chat_permission_api::receipt::permission_decision_command(
         &response,

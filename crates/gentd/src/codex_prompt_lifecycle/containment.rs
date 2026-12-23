@@ -114,6 +114,7 @@ where
             self.runtime
                 .end_background_commands(run_id, ToolPhase::Failed),
         )?;
+        tolerate_run_scoped(self.end_steers(run_id, host_epoch))?;
         if self
             .active
             .get(run_id)

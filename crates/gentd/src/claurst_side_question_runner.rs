@@ -2,7 +2,7 @@ use std::{sync::Arc, thread};
 
 use async_trait::async_trait;
 use gent_drivers::conversation_context_summary::SummaryRequest;
-use gent_ports::{ConversationSummaryRunner, PortError};
+use gent_ports::{ConversationSummaryRunner, PortError, SummaryText};
 use gent_types::ContextCompactionFailure;
 
 use crate::claurst_runtime_factory::ContextSummarizer;
@@ -56,7 +56,7 @@ impl ConversationSummaryRunner for ClaurstSideQuestionRunner {
         _account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
-    ) -> Result<String, PortError> {
+    ) -> Result<SummaryText, PortError> {
         if provider != "claurst" || model_version.trim().is_empty() || prompt.trim().is_empty() {
             return Err(PortError::Unavailable(
                 "a Gent local side question needs the selected local model".into(),
@@ -80,7 +80,7 @@ impl ConversationSummaryRunner for ClaurstSideQuestionRunner {
                                 content,
                             })
                             .await
-                            .map(|answer| answer.text)
+                            .map(|answer| answer.text.into())
                             .map_err(failure)
                     })
             })

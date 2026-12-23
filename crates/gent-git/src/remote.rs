@@ -72,18 +72,7 @@ fn config(repository: &Repository, key: &str) -> Result<Option<String>, Workspac
 }
 
 fn publish_remote(repository: &Repository) -> Result<String, WorkspaceGitFailure> {
-    let output = git(["remote"]).succeed(repository.root())?;
-    let remotes = output
-        .text()?
-        .lines()
-        .map(str::trim)
-        .filter(|remote| !remote.is_empty())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    remotes
-        .iter()
-        .find(|remote| *remote == "origin")
-        .or_else(|| remotes.first())
+    default_remote(&remotes(repository)?)
         .cloned()
         .ok_or_else(|| {
             WorkspaceGitFailure::new(
@@ -91,4 +80,22 @@ fn publish_remote(repository: &Repository) -> Result<String, WorkspaceGitFailure
                 "this repository has no remote to publish to",
             )
         })
+}
+
+pub(crate) fn default_remote(remotes: &[String]) -> Option<&String> {
+    remotes
+        .iter()
+        .find(|remote| *remote == "origin")
+        .or_else(|| remotes.first())
+}
+
+pub(crate) fn remotes(repository: &Repository) -> Result<Vec<String>, WorkspaceGitFailure> {
+    let output = git(["remote"]).succeed(repository.root())?;
+    Ok(output
+        .text()?
+        .lines()
+        .map(str::trim)
+        .filter(|remote| !remote.is_empty())
+        .map(str::to_owned)
+        .collect())
 }

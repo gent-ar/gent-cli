@@ -11,6 +11,9 @@ use gent_types::{
     AgentChatConversationId, AgentChatRequestId, ConversationActivityScope,
     ConversationThreadState, HostEpoch, LinkedConversationSummary, LinkedConversations,
     MAX_CONVERSATION_LABEL_BYTES,
+    conversation_names::{
+        MAX_WORKSPACE_PEERS, WorkspacePeer, conversation_name, distinguish_names,
+    },
 };
 
 use super::RuntimeFacade;
@@ -89,22 +92,47 @@ impl RuntimeFacade {
         conversation_id: &AgentChatConversationId,
     ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
         let links = self.conversation_links()?;
-        self.thread_state(conversation_id)?;
-        let parent = links
+        let mut name = name_of(&self.thread_state(conversation_id)?);
+        let mut parent = links
             .read_conversation_parent(&conversation_id.0)
             .map_err(ledger_error)?
             .map(|link| self.summarize(&link.parent_conversation_id, link.label))
             .transpose()?;
-        let children = links
+        let mut children = links
             .read_conversation_children(&conversation_id.0)
             .map_err(ledger_error)?
             .into_iter()
             .map(|link| self.summarize(&link.child_conversation_id, link.label))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut workspace_peers = links
+            .workspace_peers(&conversation_id.0, MAX_WORKSPACE_PEERS)
+            .map_err(ledger_error)?
+            .into_iter()
+            .map(|peer| self.peer(peer))
+            .collect::<Result<Vec<_>, _>>()?;
+        distinguish_names(
+            std::iter::once((conversation_id.0.as_str(), &mut name))
+                .chain(
+                    parent
+                        .iter_mut()
+                        .chain(&mut children)
+                        .map(|chat| (chat.conversation_id.as_str(), &mut chat.name)),
+                )
+                .chain(
+                    workspace_peers
+                        .iter_mut()
+                        .map(|peer| (peer.conversation_id.as_str(), &mut peer.name)),
+                ),
+        );
         Ok(vec![AgentChatIntentFrame::ConversationLinks {
             request_id: request_id.clone(),
             conversation_id: conversation_id.clone(),
-            links: LinkedConversations { parent, children },
+            links: LinkedConversations {
+                name,
+                parent,
+                children,
+                workspace_peers,
+            },
         }])
     }
 
@@ -115,11 +143,22 @@ impl RuntimeFacade {
     ) -> Result<LinkedConversationSummary, AgentChatIntentError> {
         let state = self.thread_state(&AgentChatConversationId(conversation_id.to_owned()))?;
         Ok(LinkedConversationSummary {
+            name: name_of(&state),
             conversation_id: state.conversation_id,
             label,
             phase: state.phase,
             last_activity_unix_seconds: state.last_activity_unix_seconds,
             worktree: state.worktree,
+        })
+    }
+
+    fn peer(&self, conversation_id: String) -> Result<WorkspacePeer, AgentChatIntentError> {
+        let state = self.thread_state(&AgentChatConversationId(conversation_id))?;
+        Ok(WorkspacePeer {
+            name: name_of(&state),
+            conversation_id: state.conversation_id,
+            phase: state.phase,
+            last_activity_unix_seconds: state.last_activity_unix_seconds,
         })
     }
 
@@ -152,6 +191,10 @@ impl RuntimeFacade {
             .map_err(ledger_error)?
             .ok_or_else(|| link_error(ConversationLinkRequestError::UnknownConversation))
     }
+}
+
+fn name_of(state: &ConversationThreadState) -> Option<String> {
+    state.title.as_deref().and_then(conversation_name)
 }
 
 pub(super) fn scope_for(

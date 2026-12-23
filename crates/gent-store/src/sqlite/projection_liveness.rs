@@ -25,7 +25,7 @@ impl SqliteLedger {
         through_cursor: u64,
         carried_cursors: &[u64],
     ) -> Result<ProjectionLiveness, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let owner_epoch = host_ingress(&connection)?.epoch;
         let floor = liveness::floor(&connection)?;
         let opened = page::opened(
@@ -53,13 +53,14 @@ impl SqliteLedger {
     }
 
     pub fn live_turn(&self, conversation_id: &str) -> Result<Option<LiveTurn>, LedgerError> {
-        live_turn(&*self.lock()?, conversation_id)
+        live_turn(&*self.read()?, conversation_id)
     }
 }
 
 fn live_turn_query() -> String {
     format!(
-        "SELECT t.run_id, t.turn_id, t.phase FROM turns t WHERE t.conversation_id = ?1 AND t.phase IN ('active', 'waitingPermission', 'waitingQuestion') AND t.host_epoch = {} AND NOT {} ORDER BY t.rowid DESC LIMIT 1",
+        "SELECT t.run_id, t.turn_id, t.phase FROM turns t WHERE t.conversation_id = ?1 AND t.phase NOT IN {} AND t.phase IN ('active', 'waitingPermission', 'waitingQuestion') AND t.host_epoch = {} AND NOT {} ORDER BY t.rowid DESC LIMIT 1",
+        liveness::TERMINAL,
         liveness::EPOCH,
         super::agent_chat_queue_commands::turn_not_begun()
     )

@@ -78,7 +78,7 @@ impl AttachmentLedger for SqliteLedger {
         &self,
         attachment_id: &str,
     ) -> Result<Option<AttachmentTransfer>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find(&connection, attachment_id)
     }
 
@@ -111,7 +111,7 @@ impl AttachmentLedger for SqliteLedger {
         &self,
         turn_id: &str,
     ) -> Result<Vec<gent_types::AttachmentMetadata>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection.prepare("SELECT a.attachment_id, a.display_name, a.media_type, a.byte_len, a.digest_sha256, a.storage_key FROM turn_attachments t JOIN attachments a ON a.attachment_id = t.attachment_id WHERE t.turn_id = ?1 AND a.state = 'available' ORDER BY a.attachment_id").map_err(storage_error)?;
         statement
             .query_map([turn_id], |row| {
@@ -170,7 +170,6 @@ fn same_identity(left: &AttachmentTransfer, right: &AttachmentTransfer) -> bool 
         && left.receipt_id == right.receipt_id
         && left.staging_key == right.staging_key
         && left.idempotency_key == right.idempotency_key
-        && left.host_epoch == right.host_epoch
 }
 fn valid_transition(expected: &AttachmentTransfer, next: &AttachmentTransfer) -> bool {
     match (expected.state, next.state) {

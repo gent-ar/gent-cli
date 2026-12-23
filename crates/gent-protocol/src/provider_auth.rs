@@ -1,13 +1,6 @@
-//! Capability-gated, secret-free provider authentication exchanges.
-//!
-//! This public endpoint carries only an `askTool` challenge, a method selection, and state.
-//! V1 carries no browser handoff. The separately negotiated handoff extension may expose
-//! bounded public device-verification instructions; private device secrets, browser callbacks,
-//! API keys, access tokens and credential persistence never enter these frames or durable DTOs.
-
 use gent_types::{
     ProviderAuthChallenge, ProviderAuthHandoffMethod, ProviderAuthHandoffState,
-    ProviderAuthMethodSelection, ProviderAuthProvider, ProviderAuthStatus,
+    ProviderAuthMethodSelection, ProviderAuthProvider, ProviderAuthSignInCode, ProviderAuthStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -16,6 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 /// Required before a client may request public Claude or Codex authentication state.
 pub const PROVIDER_AUTH_CAPABILITY: &str = "provider-auth-v1";
 pub const PROVIDER_AUTH_HANDOFF_CAPABILITY: &str = "provider-auth-handoff-v1";
+pub const PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY: &str = "provider-auth-sign-in-page-v1";
 pub const PROVIDER_AUTH_LOGOUT_CAPABILITY: &str = "provider-auth-logout-v1";
 /// Maximum encoded size for a provider-auth endpoint frame.
 pub const MAX_PROVIDER_AUTH_FRAME_BYTES: usize = 8 * 1024;
@@ -43,9 +37,14 @@ pub enum ProviderAuthFrame {
         challenge_id: String,
         method: ProviderAuthHandoffMethod,
     },
+    HandoffSubmitCode {
+        request_id: String,
+        challenge_id: String,
+        code: ProviderAuthSignInCode,
+    },
     HandoffState {
         request_id: String,
-        state: ProviderAuthHandoffState,
+        state: Box<ProviderAuthHandoffState>,
     },
     StatusRequest {
         request_id: String,
@@ -100,6 +99,15 @@ impl ProviderAuthFrame {
             } => {
                 validate_id(request_id)?;
                 validate_id(challenge_id)?;
+            }
+            Self::HandoffSubmitCode {
+                request_id,
+                challenge_id,
+                code,
+            } => {
+                validate_id(request_id)?;
+                validate_id(challenge_id)?;
+                code.validate()?;
             }
             Self::HandoffState { request_id, state } => {
                 validate_id(request_id)?;

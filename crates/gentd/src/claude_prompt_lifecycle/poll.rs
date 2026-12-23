@@ -55,6 +55,9 @@ where
         let mut facts: u16 = promoted.map_or(0, |record| record.facts);
         let mut result = None;
         for effect in effects {
+            if self.belongs_to_halted_turn(run_id, &effect) {
+                continue;
+            }
             match effect {
                 ClaudeRunnerEffect::Fact(fact) => {
                     let provider_failure = matches!(

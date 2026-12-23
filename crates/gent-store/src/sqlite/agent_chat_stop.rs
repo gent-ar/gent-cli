@@ -5,12 +5,16 @@ use gent_types::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::agent_chat_queue_activity::{append, receipted};
+use super::agent_chat_queue_activity::append;
+use super::agent_chat_queue_commands::receipted;
 use super::queries::{find_receipt, insert_receipt, storage_error};
 use super::{SqliteLedger, transcript_attachments, turn_terminal};
 
-const WITHDRAW_ON_RETURN_KEY_PREFIX: &str = "agent-chat-withdraw-on-return:";
-const CANCEL_ON_RETURN_KEY_PREFIX: &str = "agent-chat-cancel-on-return:";
+mod turns;
+pub(super) mod unconfirmed;
+
+pub(super) const WITHDRAW_ON_RETURN_KEY_PREFIX: &str = "agent-chat-withdraw-on-return:";
+pub(super) const CANCEL_ON_RETURN_KEY_PREFIX: &str = "agent-chat-cancel-on-return:";
 const SENT_BY_GENT: &str = "EXISTS(SELECT 1 FROM agent_chat_transcript_events te WHERE te.event_id = 'user:' || d.message_id AND json_extract(te.origin_json, '$.kind') IN ('goalContinuation', 'linkedCompletion'))";
 
 pub(super) fn stop(
@@ -45,58 +49,22 @@ pub(super) fn stop(
         for (message_id, sent_by_gent) in held {
             retire(transaction, &message_id, command.host_epoch, sent_by_gent)?;
         }
-        for (message_id, sent_by_gent) in written {
+        for (message_id, _) in written {
             if super::agent_chat_steer_target::target(transaction, &message_id)?
-                .is_none_or(|(_, _, _, state)| state != "claimed")
+                .is_some_and(|(_, _, _, state)| state == "claimed")
             {
-                continue;
+                mark(
+                    transaction,
+                    OnReturn::Withdraw,
+                    &message_id,
+                    command.host_epoch,
+                )?;
             }
-            mark(
-                transaction,
-                if sent_by_gent {
-                    OnReturn::Cancel
-                } else {
-                    OnReturn::Withdraw
-                },
-                &message_id,
-                command.host_epoch,
-            )?;
         }
+        turns::end_unlaunched(transaction, &conversation_id.0, command.host_epoch)?;
         super::usage_limit_resume::cancel(transaction, &conversation_id.0)?;
-        request_interrupts(transaction, command, conversation_id)
+        turns::request_interrupts(transaction, command, conversation_id)
     })
-}
-
-fn request_interrupts(
-    transaction: &Transaction<'_>,
-    command: &Command,
-    conversation_id: &AgentChatConversationId,
-) -> Result<(), LedgerError> {
-    let mut statement = transaction
-        .prepare(&format!("SELECT t.run_id, t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND {} AND NOT EXISTS(SELECT 1 FROM agent_chat_steer_targets s JOIN conversation_messages m ON m.message_id = s.message_id WHERE m.turn_id = t.turn_id AND s.state = 'claimed') ORDER BY t.rowid", super::liveness::turn_open("t")))
-        .map_err(storage_error)?;
-    let turns = statement
-        .query_map([&conversation_id.0], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(storage_error)?
-        .collect::<Result<Vec<(String, String)>, _>>()
-        .map_err(storage_error)?;
-    for (run_id, turn_id) in turns {
-        append(
-            transaction,
-            format!("agent-chat-interrupt:{}:{turn_id}", command.receipt_id.0),
-            command.receipt_id.clone(),
-            ConversationActivityFact::InterruptRequested {
-                scope: ConversationActivityScope {
-                    conversation_id: conversation_id.0.clone(),
-                    run_id,
-                    turn_id,
-                    host_epoch: command.host_epoch,
-                    cursor: 0,
-                },
-            },
-        )?;
-    }
-    Ok(())
 }
 
 pub(super) fn withdraw_if_marked(
@@ -104,17 +72,31 @@ pub(super) fn withdraw_if_marked(
     message_id: &str,
     host_epoch: HostEpoch,
 ) -> Result<(), LedgerError> {
-    for on_return in [OnReturn::Cancel, OnReturn::Withdraw] {
-        if find_receipt(transaction, &on_return.key(message_id))?.is_some() {
-            return retire(
-                transaction,
-                message_id,
-                host_epoch,
-                on_return == OnReturn::Cancel,
-            );
-        }
+    if find_receipt(transaction, &OnReturn::Cancel.key(message_id))?.is_some() {
+        return retire(transaction, message_id, host_epoch, true);
     }
-    Ok(())
+    withdraw_if_stopped(transaction, message_id, host_epoch).map(|_| ())
+}
+
+pub(super) fn withdraw_if_stopped(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<bool, LedgerError> {
+    if find_receipt(transaction, &OnReturn::Withdraw.key(message_id))?.is_none() {
+        return Ok(false);
+    }
+    let sent_by_gent = transaction
+        .query_row(
+            &format!(
+                "SELECT {SENT_BY_GENT} FROM agent_chat_prompt_dispatches d WHERE d.message_id = ?1"
+            ),
+            [message_id],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)?;
+    retire(transaction, message_id, host_epoch, sent_by_gent)?;
+    Ok(true)
 }
 
 pub(super) fn cancel_when_returned(
@@ -166,12 +148,17 @@ pub(super) fn canceled_written(
     run_id: &str,
 ) -> Result<Vec<String>, LedgerError> {
     let mut statement = connection
-        .prepare_cached("SELECT t.message_id FROM agent_chat_steer_targets t JOIN agent_chat_prompt_dispatches d ON d.message_id = t.message_id WHERE t.run_id = ?1 AND t.state = 'claimed' AND d.host_epoch = (SELECT epoch FROM host_state WHERE singleton = 1) AND EXISTS(SELECT 1 FROM receipts r WHERE r.idempotency_key = ?2 || t.message_id)")
+        .prepare_cached("SELECT t.message_id FROM agent_chat_steer_targets t JOIN agent_chat_prompt_dispatches d ON d.message_id = t.message_id WHERE t.run_id = ?1 AND t.state = 'claimed' AND d.host_epoch = (SELECT epoch FROM host_state WHERE singleton = 1) AND EXISTS(SELECT 1 FROM receipts r WHERE r.idempotency_key IN (?2 || t.message_id, ?3 || t.message_id))")
         .map_err(storage_error)?;
     statement
-        .query_map(params![run_id, CANCEL_ON_RETURN_KEY_PREFIX], |row| {
-            row.get(0)
-        })
+        .query_map(
+            params![
+                run_id,
+                CANCEL_ON_RETURN_KEY_PREFIX,
+                WITHDRAW_ON_RETURN_KEY_PREFIX
+            ],
+            |row| row.get(0),
+        )
         .map_err(storage_error)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(storage_error)

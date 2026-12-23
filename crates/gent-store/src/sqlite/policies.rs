@@ -84,7 +84,7 @@ pub(super) fn current_policy(
     workspace_id: &str,
     scope: PolicyScope,
 ) -> Result<Option<PolicyRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     current(&connection, workspace_id, scope)
 }
 

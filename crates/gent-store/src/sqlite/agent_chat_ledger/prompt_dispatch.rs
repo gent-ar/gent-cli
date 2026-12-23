@@ -1,13 +1,11 @@
 use super::super::SqliteLedger;
-use super::super::epoch::require_epoch;
-use super::super::queries::host_ingress;
+pub(crate) use super::super::epoch::require_open;
 use super::prompt_dispatch_readiness;
-use gent_ports::{AgentChatPromptDispatchLedger, IngressMode, LedgerError};
+use gent_ports::{AgentChatPromptDispatchLedger, LedgerError};
 use gent_types::{
     AgentChatPromptSaved, AgentChatProvider, AgentChatRunId, Command, DurableTurnPhase, Event,
     HostEpoch, ProviderPromptReadinessBinding, ProviderPromptReadinessFailureBinding, Receipt,
 };
-use rusqlite::Transaction;
 
 impl AgentChatPromptDispatchLedger for SqliteLedger {
     fn read_awaiting_agent_chat_prompts(
@@ -163,6 +161,13 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
             failure_code,
         )
     }
+    fn next_steered_agent_chat_prompt_for_turn(
+        &self,
+        run_id: &AgentChatRunId,
+        turn_id: &str,
+    ) -> Result<Option<String>, LedgerError> {
+        steer::next_for_turn(self, run_id, turn_id)
+    }
     fn claim_steered_agent_chat_prompt_for_turn(
         &self,
         coordinator_id: &str,
@@ -176,7 +181,7 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
         &self,
         run_id: &AgentChatRunId,
     ) -> Result<Vec<String>, LedgerError> {
-        super::super::agent_chat_stop::canceled_written(&*self.lock()?, &run_id.0)
+        super::super::agent_chat_stop::canceled_written(&*self.read()?, &run_id.0)
     }
     fn settle_agent_chat_selection(
         &self,
@@ -199,7 +204,7 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
         coordinator_id: &str,
         host_epoch: HostEpoch,
         turn_id: &str,
-    ) -> Result<(), LedgerError> {
+    ) -> Result<gent_ports::AgentChatSteerTaken, LedgerError> {
         steer::deliver(self, message_id, coordinator_id, host_epoch, turn_id)
     }
     fn start_steered_agent_chat_prompt_turn(
@@ -207,7 +212,7 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
         message_id: &str,
         coordinator_id: &str,
         host_epoch: HostEpoch,
-    ) -> Result<(), LedgerError> {
+    ) -> Result<gent_ports::AgentChatSteerTaken, LedgerError> {
         steer::start_turn(self, message_id, coordinator_id, host_epoch)
     }
     fn reject_steered_agent_chat_prompt_delivery(
@@ -281,18 +286,7 @@ mod awaiting;
 mod failure_notice;
 #[path = "prompt_steer.rs"]
 mod steer;
+#[path = "prompt_steer_cut.rs"]
+pub(in crate::sqlite) mod steer_cut;
 #[path = "prompt_dispatch_terminal.rs"]
 mod terminal;
-pub(crate) fn require_open(
-    transaction: &Transaction<'_>,
-    host_epoch: HostEpoch,
-) -> Result<(), LedgerError> {
-    let ingress = host_ingress(transaction)?;
-    require_epoch(host_epoch, ingress.epoch)?;
-    if ingress.mode == IngressMode::Closed {
-        return Err(LedgerError::IngressClosed {
-            epoch: ingress.epoch,
-        });
-    }
-    Ok(())
-}

@@ -1,4 +1,6 @@
+mod branch_diffs;
 mod branching;
+mod change_texts;
 mod diffs;
 mod graph_layouts;
 mod graph_pages;
@@ -8,6 +10,7 @@ mod links;
 mod links_sequences;
 mod links_support;
 mod links_worktrees;
+mod pull_request_branches;
 mod regressions;
 mod remotes;
 mod staging;

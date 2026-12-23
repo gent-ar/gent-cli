@@ -88,6 +88,7 @@ where
                     facts = facts.saturating_add(1);
                 }
                 CodexRunnerEffect::Exited { code } => {
+                    self.end_steers(run_id, host_epoch)?;
                     if let Some(message_id) = self
                         .active
                         .get(run_id)
@@ -127,8 +128,8 @@ where
             self.settle_if_open(run_id, host_epoch, phase)?;
             if phase == DurableTurnPhase::Completed {
                 if let Some(binding) = self.active.get(run_id) {
-                    if let Some(hook) = &self.summary_hook {
-                        let _ = hook.schedule(&binding.prompt.message.conversation_id);
+                    if let Some(summaries) = &self.summaries {
+                        summaries.add(binding.prompt.message.conversation_id.clone());
                     }
                 }
             }

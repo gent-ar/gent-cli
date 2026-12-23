@@ -45,7 +45,7 @@ impl PublicProviderResolver for SequenceResolver {
 
 #[derive(Debug)]
 struct RecordingRunner {
-    changed_starts: AtomicUsize,
+    changed_starts: usize,
     starts: Starts,
 }
 
@@ -54,7 +54,7 @@ impl RecordingRunner {
         let starts = Arc::new(Mutex::new(Vec::new()));
         (
             Self {
-                changed_starts: AtomicUsize::new(changed_starts),
+                changed_starts,
                 starts: Arc::clone(&starts),
             },
             starts,
@@ -64,16 +64,9 @@ impl RecordingRunner {
 
 impl PublicProviderRunner for RecordingRunner {
     fn start(&self, run_id: &str, lock: &RunVersionLock) -> Result<(), PublicProviderRunError> {
-        self.starts
-            .lock()
-            .unwrap()
-            .push((run_id.into(), lock.clone()));
-        let changed =
-            self.changed_starts
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-                    count.checked_sub(1)
-                });
-        if changed.is_ok() {
+        let mut starts = self.starts.lock().unwrap();
+        starts.push((run_id.into(), lock.clone()));
+        if starts.len() <= self.changed_starts {
             Err(PublicProviderRunError::ProviderChanged)
         } else {
             Ok(())

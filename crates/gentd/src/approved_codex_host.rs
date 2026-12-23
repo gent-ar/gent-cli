@@ -6,27 +6,9 @@ use gent_ports::{
 };
 use gent_runtime::RuntimeError;
 use gent_types::HostEpoch;
-use std::sync::Arc;
 
-use crate::codex_prompt_lifecycle::{
-    CodexPromptDispatchOutcome, CodexPromptLifecycle, CodexSummaryHook,
-};
+use crate::codex_prompt_lifecycle::{CodexLifecycleTick, CodexPollBatch, CodexPromptLifecycle};
 use crate::public_driver_runtime::PublicDriversRuntime;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ApprovedCodexTick {
-    pub dispatch: Option<CodexPromptDispatchOutcome>,
-    pub polled_runs: u16,
-    pub facts: u16,
-    pub exited_runs: u16,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ApprovedCodexDrain {
-    pub polled_runs: u16,
-    pub facts: u16,
-    pub exited_runs: u16,
-}
 
 #[derive(Debug)]
 pub(crate) struct ApprovedCodexHost<L, D, R> {
@@ -69,8 +51,11 @@ where
         }
     }
 
-    pub(crate) fn with_summary_hook(mut self, hook: Arc<dyn CodexSummaryHook>) -> Self {
-        self.lifecycle = self.lifecycle.with_summary_hook(hook);
+    pub(crate) fn with_summaries(
+        mut self,
+        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+    ) -> Self {
+        self.lifecycle = self.lifecycle.with_summaries(summaries);
         self
     }
 
@@ -99,7 +84,11 @@ where
         self.lifecycle.tend_warm_pool(request, self.host_epoch)
     }
 
-    pub(crate) fn interrupt_turn(&self, run_id: &str, turn_id: &str) -> Result<(), RuntimeError> {
+    pub(crate) fn interrupt_turn(
+        &mut self,
+        run_id: &str,
+        turn_id: &str,
+    ) -> Result<(), RuntimeError> {
         self.lifecycle.interrupt_turn(run_id, turn_id)
     }
 
@@ -114,25 +103,11 @@ where
             .respond_permission(run_id, request_id, decision, answers)
     }
 
-    pub(crate) fn drain(&mut self) -> Result<ApprovedCodexDrain, RuntimeError> {
-        let batch = self.lifecycle.poll_active(self.host_epoch)?;
-        Ok(ApprovedCodexDrain {
-            polled_runs: batch.polled_runs,
-            facts: batch.facts,
-            exited_runs: batch.exited_runs,
-        })
+    pub(crate) fn drain(&mut self) -> Result<CodexPollBatch, RuntimeError> {
+        self.lifecycle.poll_active(self.host_epoch)
     }
 
-    pub(crate) fn tick(&mut self) -> Result<ApprovedCodexTick, RuntimeError> {
-        let batch = self.lifecycle.poll_active(self.host_epoch)?;
-        self.lifecycle.steer_active(self.host_epoch)?;
-        self.lifecycle.apply_selections(self.host_epoch)?;
-        let dispatch = Some(self.lifecycle.dispatch_next(self.host_epoch)?);
-        Ok(ApprovedCodexTick {
-            dispatch,
-            polled_runs: batch.polled_runs,
-            facts: batch.facts,
-            exited_runs: batch.exited_runs,
-        })
+    pub(crate) fn tick(&mut self) -> Result<CodexLifecycleTick, RuntimeError> {
+        self.lifecycle.tick(self.host_epoch)
     }
 }

@@ -6,7 +6,7 @@ use gent_ports::{
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationId, AgentChatPromptDisposition as Disposition, AgentChatPromptSaved,
-    AgentChatRunId, ConversationActivityFact, DurableTurnPhase, HostEpoch, ReceiptId,
+    ConversationActivityFact, DurableTurnPhase, HostEpoch, ReceiptId,
 };
 use support::*;
 
@@ -14,19 +14,26 @@ fn request(
     ledger: &SqliteLedger,
     conversation: &AgentChatConversationId,
     queued: &AgentChatPromptSaved,
-    active: &AgentChatPromptSaved,
     receipt: &str,
 ) -> Result<gent_types::Receipt, gent_ports::LedgerError> {
     ledger
-        .steer_queued_agent_chat_prompt_for_turn(
+        .steer_queued_agent_chat_prompt(
             &ReceiptId(receipt.into()),
             HostEpoch(1),
             conversation,
             &queued.message.message_id,
-            &active.run_id,
-            &active.message.turn_id,
         )
-        .map(|(r, _)| r)
+        .map(|(receipt, _, _)| receipt)
+}
+
+fn steer_requests(ledger: &SqliteLedger, conversation: &AgentChatConversationId) -> usize {
+    ledger
+        .read_conversation_activity_page(&conversation.0, "run-1", 0, 50)
+        .unwrap()
+        .facts
+        .iter()
+        .filter(|fact| matches!(fact, ConversationActivityFact::PromptSteerRequested { .. }))
+        .count()
 }
 
 fn claim(ledger: &SqliteLedger, active: &AgentChatPromptSaved) -> Option<AgentChatPromptSaved> {
@@ -58,51 +65,36 @@ fn finish(ledger: &SqliteLedger, active: &AgentChatPromptSaved) {
 }
 
 #[test]
-fn rejects_stale_owner_turn_run_and_conversation_without_consuming_queue() {
+fn send_now_refuses_only_a_message_that_is_not_in_the_conversation() {
     let (ledger, conversation) = ledger();
     let current = active(&ledger, &conversation);
     let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
-    for (conversation, run, turn) in [
-        (
-            conversation.clone(),
-            current.run_id.clone(),
-            "stale-turn".into(),
-        ),
-        (
-            conversation.clone(),
-            AgentChatRunId("other-run".into()),
-            current.message.turn_id.clone(),
-        ),
-        (
-            AgentChatConversationId("other-conversation".into()),
-            current.run_id.clone(),
-            current.message.turn_id.clone(),
-        ),
-    ] {
-        assert!(
-            ledger
-                .steer_queued_agent_chat_prompt_for_turn(
-                    &ReceiptId(format!("rejected-{run:?}-{turn}-{conversation:?}")),
-                    HostEpoch(1),
-                    &conversation,
-                    &queued.message.message_id,
-                    &run,
-                    &turn
-                )
-                .is_err()
-        );
-    }
-    assert!(request(&ledger, &conversation, &queued, &current, "valid").is_ok());
-    let (_, run, turn) = ledger
-        .steer_queued_agent_chat_prompt(
-            &ReceiptId("legacy-targetless".into()),
+    let steer = |receipt: &str, conversation: &AgentChatConversationId, message: &str| {
+        ledger.steer_queued_agent_chat_prompt(
+            &ReceiptId(receipt.into()),
             HostEpoch(1),
-            &conversation,
-            &queued.message.message_id,
+            conversation,
+            message,
         )
-        .unwrap();
+    };
+    let elsewhere = AgentChatConversationId("other-conversation".into());
+    for refused in [
+        steer("elsewhere", &elsewhere, &queued.message.message_id),
+        steer("unknown", &conversation, "unknown-message"),
+    ] {
+        assert!(matches!(
+            refused,
+            Err(gent_ports::LedgerError::Rejected(
+                gent_types::AgentChatRejection::QueuedPromptNotSteerable
+            ))
+        ));
+    }
+    let (_, run, turn) = steer("first", &conversation, &queued.message.message_id).unwrap();
     assert_eq!(run, current.run_id);
     assert_eq!(turn.as_deref(), Some(current.message.turn_id.as_str()));
+    let (_, _, turn) = steer("second", &conversation, &queued.message.message_id).unwrap();
+    assert_eq!(turn, None);
+    assert_eq!(steer_requests(&ledger, &conversation), 1);
     assert!(claim(&ledger, &current).is_none());
     ledger
         .settle_agent_chat_prompt_terminal(
@@ -127,23 +119,15 @@ fn terminal_after_acceptance_before_claim_runs_the_prompt_next_without_a_rejecti
     let (ledger, conversation) = ledger();
     let current = active(&ledger, &conversation);
     let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
-    let receipt = request(&ledger, &conversation, &queued, &current, "accepted").unwrap();
+    let receipt = request(&ledger, &conversation, &queued, "accepted").unwrap();
     finish(&ledger, &current);
     assert!(claim(&ledger, &current).is_none());
     assert_eq!(
-        request(&ledger, &conversation, &queued, &current, "accepted").unwrap(),
+        request(&ledger, &conversation, &queued, "accepted").unwrap(),
         receipt
     );
-    assert!(
-        request(
-            &ledger,
-            &conversation,
-            &queued,
-            &current,
-            "new-stale-request"
-        )
-        .is_err()
-    );
+    assert!(request(&ledger, &conversation, &queued, "pressed-again").is_ok());
+    assert_eq!(steer_requests(&ledger, &conversation), 1);
     let facts = ledger
         .read_conversation_activity_page(&conversation.0, &current.run_id.0, 0, 50)
         .unwrap()
@@ -173,18 +157,9 @@ fn send_now_keeps_prompts_out_of_the_turn_it_interrupts_only() {
     let (ledger, conversation) = ledger();
     let current = active(&ledger, &conversation);
     let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
-    request(&ledger, &conversation, &queued, &current, "accepted").unwrap();
+    request(&ledger, &conversation, &queued, "accepted").unwrap();
     assert!(claim(&ledger, &current).is_none());
-    assert!(
-        request(
-            &ledger,
-            &conversation,
-            &queued,
-            &current,
-            "explicit-second-click"
-        )
-        .is_ok()
-    );
+    assert!(request(&ledger, &conversation, &queued, "explicit-second-click").is_ok());
     assert!(claim(&ledger, &current).is_none());
     assert_eq!(
         ledger
@@ -257,22 +232,22 @@ fn a_joined_prompt_whose_turn_ended_starts_as_its_own_turn() {
 }
 
 #[test]
-fn immutable_receipt_and_target_survive_reopen_and_duplicate_ack() {
+fn the_receipt_and_the_interrupted_turn_survive_reopen_and_duplicate_ack() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ledger.db");
     let (ledger, conversation) = populate(SqliteLedger::open(&path).unwrap());
     let current = active(&ledger, &conversation);
     let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
-    let receipt = request(&ledger, &conversation, &queued, &current, "accepted").unwrap();
+    let receipt = request(&ledger, &conversation, &queued, "accepted").unwrap();
     drop(ledger);
     let ledger = SqliteLedger::open(&path).unwrap();
     assert_eq!(
-        request(&ledger, &conversation, &queued, &current, "accepted").unwrap(),
+        request(&ledger, &conversation, &queued, "accepted").unwrap(),
         receipt
     );
-    let mut wrong = current.clone();
-    wrong.message.turn_id = "wrong-turn".into();
-    assert!(request(&ledger, &conversation, &queued, &wrong, "accepted").is_err());
+    let other = prompt(&ledger, &conversation, "other", Disposition::Queue);
+    assert!(request(&ledger, &conversation, &other, "accepted").is_err());
+    assert_eq!(steer_requests(&ledger, &conversation), 1);
     assert!(claim(&ledger, &current).is_none());
     drop(ledger);
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -304,7 +279,7 @@ fn a_joined_prompt_can_be_sent_now_and_waits_for_the_next_turn_once_returned() {
     let current = active(&ledger, &conversation);
     let queued = prompt(&ledger, &conversation, "queued", Disposition::Queue);
     claim(&ledger, &current).unwrap();
-    request(&ledger, &conversation, &queued, &current, "joined-send-now").unwrap();
+    request(&ledger, &conversation, &queued, "joined-send-now").unwrap();
     ledger
         .release_agent_chat_prompt_unstarted_launch(
             &queued.message.message_id,

@@ -1,7 +1,7 @@
 use gent_ports::LedgerError;
 use gent_types::{
     AgentChatPromptOrigin, AgentChatPromptSaved, AgentChatRunId, Command, ConversationActivityFact,
-    ConversationActivityScope, PlanArtifact, Receipt, StartImplementationRequest,
+    ConversationActivityScope, HostEpoch, PlanArtifact, Receipt, StartImplementationRequest,
     StartImplementationResult,
 };
 use rusqlite::Transaction;
@@ -21,7 +21,7 @@ pub(super) fn implementation_prompt(
     let origin = AgentChatPromptOrigin::User {
         client_request_id: Some(prompt.request_id.0.clone()),
     };
-    save_prompt_in(tx, &prompt, Some(run_id), &origin, None, None)
+    save_prompt_in(tx, &prompt, Some(run_id), &origin, false, None)
 }
 
 pub(super) fn release(
@@ -74,7 +74,16 @@ pub(super) fn command(request: &StartImplementationRequest) -> Command {
         idempotency_key: request.idempotency_key.clone(),
         host_epoch: request.host_epoch,
         kind: "reviewedPlanApprove".into(),
-        payload: json!({ "request": request }),
+        payload: json!({ "request": in_epoch(request, HostEpoch(0)) }),
+    }
+}
+pub(super) fn in_epoch(
+    request: &StartImplementationRequest,
+    host_epoch: HostEpoch,
+) -> StartImplementationRequest {
+    StartImplementationRequest {
+        host_epoch,
+        ..request.clone()
     }
 }
 pub(super) fn result(

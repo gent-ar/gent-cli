@@ -47,6 +47,7 @@ impl RuntimeFacade {
                     crate::agent_chat_permission_api::StandaloneAgentChatPermissionPort::new(
                         state.ledger().clone(),
                         prompt_ingress.clone(),
+                        state.data_dir().join("attachments"),
                     ),
                 )
                     as std::sync::Arc<dyn crate::agent_chat_permission_api::AgentChatPermissionPort>
@@ -65,6 +66,29 @@ impl RuntimeFacade {
             Arc::new(selection_gate),
             agent_chat_side_question_runners,
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn answering_with(
+        state: DaemonCompositionState,
+        port: Arc<dyn crate::agent_chat_permission_api::AgentChatPermissionPort>,
+    ) -> Self {
+        let gate =
+            ProviderModeSelectionGate::new([AgentChatProvider::Codex], [AgentChatMode::Agent]);
+        Self::from_state_inner(
+            state,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            Some(port),
+            Arc::new(gate),
+            None,
+        )
+        .unwrap()
     }
 }
 

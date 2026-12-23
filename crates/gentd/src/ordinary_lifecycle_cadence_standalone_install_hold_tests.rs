@@ -82,18 +82,56 @@ fn send(
     conversation: &str,
     receipt: &str,
 ) -> gent_types::AgentChatPromptSaved {
+    save(
+        ledger,
+        conversation,
+        receipt,
+        AgentChatPromptDisposition::Send,
+    )
+}
+
+fn save(
+    ledger: &SqliteLedger,
+    conversation: &str,
+    receipt: &str,
+    disposition: AgentChatPromptDisposition,
+) -> gent_types::AgentChatPromptSaved {
     ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {
             request_id: AgentChatRequestId(format!("request-{receipt}")),
             receipt_id: ReceiptId(receipt.into()),
             host_epoch: HostEpoch(1),
             conversation_id: AgentChatConversationId(conversation.into()),
-            disposition: AgentChatPromptDisposition::Send,
+            disposition,
             text: "install then answer".into(),
             attachment_ids: vec![],
             tool_source_ids: vec![],
         })
         .unwrap()
+}
+
+pub(super) fn queued(
+    ledger: &SqliteLedger,
+    readiness: &StandaloneReadiness,
+    behind: &Held,
+    receipt: &str,
+) {
+    save(
+        ledger,
+        &behind.conversation,
+        receipt,
+        AgentChatPromptDisposition::Queue,
+    );
+    assert_eq!(
+        readiness
+            .release(&PromptWake {
+                receipt_id: ReceiptId(receipt.into()),
+                disposition: AgentChatPromptDisposition::Queue,
+                ..wake(behind)
+            })
+            .unwrap(),
+        StandalonePromptReleaseOutcome::Held
+    );
 }
 
 fn wake(held: &Held) -> PromptWake {

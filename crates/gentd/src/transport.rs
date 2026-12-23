@@ -176,6 +176,12 @@ where
             drop(operation);
             return follow.serve(stream, runtime).await;
         }
+        if let Some(text) = crate::git_text_transport::TextWriting::requested(&extensions.0, &raw) {
+            if text.serve(&mut stream, &runtime).await? {
+                continue;
+            }
+            return Ok(());
+        }
         if dispatch_extension(&mut stream, &runtime, &extensions, &raw).await? {
             continue;
         }

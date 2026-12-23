@@ -1,11 +1,13 @@
 use gent_ports::{
-    AgentChatPromptDispatchLedger, ConversationStateLedger, Ledger, RunLifecycleFactLedger,
-    TranscriptLedger, UsageLimitResumeLedger,
+    AgentChatPromptDispatchLedger, AgentChatPromptLedger, ConversationActivityLedger,
+    ConversationStateLedger, Ledger, RunLifecycleFactLedger, TranscriptLedger,
+    UsageLimitResumeLedger,
 };
 use gent_protocol::AgentChatIntentFrame;
 use gent_types::{
     AgentChatConversationId, AgentChatConversationStateChange, AgentChatFailureCode,
-    AgentChatRequestId, AgentChatRunId, DurableTurnPhase, HostEpoch, NormalizedProviderEvent,
+    AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider, AgentChatRequestId,
+    AgentChatRunId, ConversationActivityFact, DurableTurnPhase, HostEpoch, NormalizedProviderEvent,
     NormalizedTranscriptAppend, NormalizedTranscriptKind, ProviderFailureClassification, ReceiptId,
     RunLifecycleFact,
 };
@@ -178,4 +180,67 @@ async fn stopping_a_usage_limited_turn_that_already_ended_cancels_its_resume() {
     interrupt_wire(&runtime, &conversation, &run_id, &turn_id).await;
 
     assert_eq!(ledger.next_conversation_deadline().unwrap(), None);
+}
+
+#[tokio::test]
+async fn stopping_a_turn_that_just_ended_returns_the_prompts_queued_behind_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = facade(directory.path()).await;
+    let conversation = root(&runtime, "top", directory.path());
+    let prompt = running(&runtime, &conversation, "top");
+    let (run_id, turn_id) = status_turn(&runtime, &conversation);
+    let ledger = runtime.conversation_links().unwrap();
+    let queued = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("behind".into()),
+            receipt_id: ReceiptId("behind-receipt".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation.clone(),
+            disposition: AgentChatPromptDisposition::Queue,
+            text: "then this".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap();
+    crate::readiness_test_support::release(ledger, &queued);
+    ledger
+        .settle_agent_chat_prompt_terminal(
+            &prompt,
+            "daemon",
+            HostEpoch(1),
+            DurableTurnPhase::Completed,
+        )
+        .unwrap();
+
+    let stopped = runtime
+        .agent_chat_intent(AgentChatIntentFrame::Interrupt {
+            request_id: AgentChatRequestId("late-stop".into()),
+            receipt_id: ReceiptId("late-stop-receipt".into()),
+            conversation_id: conversation.clone(),
+            run_id: AgentChatRunId(run_id.clone()),
+            expected_turn_id: Some(turn_id),
+        })
+        .unwrap();
+
+    assert!(matches!(
+        stopped.as_slice(),
+        [AgentChatIntentFrame::Interrupted { .. }]
+    ));
+    let returned = ledger
+        .read_conversation_activity_page(&conversation.0, &run_id, 0, 50)
+        .unwrap()
+        .facts
+        .into_iter()
+        .filter(|fact| {
+            matches!(fact, ConversationActivityFact::PromptWithdrawn { message_id, .. }
+                if *message_id == queued.message.message_id)
+        })
+        .count();
+    assert_eq!(returned, 1);
+    assert!(
+        ledger
+            .claim_agent_chat_prompt_dispatch("daemon", HostEpoch(1), AgentChatProvider::Claurst)
+            .unwrap()
+            .is_none()
+    );
 }

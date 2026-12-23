@@ -27,7 +27,7 @@ mod render_text;
 pub(super) use render_chips::{operational_chips, operational_context};
 use render_index::widget as index_widget;
 use render_text::clip;
-pub(super) use render_text::selected_title;
+pub(super) use render_text::{selected_title, title_for};
 pub(crate) fn render(frame: &mut Frame, state: &UiState) {
     let [header, body] =
         Layout::vertical([Constraint::Length(5), Constraint::Min(8)]).areas(frame.area());

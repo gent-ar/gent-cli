@@ -32,7 +32,7 @@ impl OpenTurnLedger for SqliteLedger {
 
 impl SqliteLedger {
     fn execution_paths(&self) -> Result<Vec<(String, String)>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection.prepare(EXECUTION_PATHS).map_err(storage_error)?;
         statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))

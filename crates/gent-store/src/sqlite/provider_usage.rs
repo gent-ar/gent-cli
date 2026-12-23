@@ -58,7 +58,7 @@ impl ProviderUsageLedger for SqliteLedger {
     }
 
     fn provider_usage(&self) -> Result<Vec<ProviderUsage>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare_cached(&format!(
                 "{COLUMNS}, provider, updated_at_unix_ms, NULLIF(account_id, 'default') AS account FROM provider_account_rate_limits WHERE resets_at IS NULL OR resets_at > unixepoch() ORDER BY provider, account, window_minutes, limit_window"

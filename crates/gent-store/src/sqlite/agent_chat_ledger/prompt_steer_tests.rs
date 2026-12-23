@@ -160,18 +160,15 @@ fn send_now_stops_further_prompts_from_joining_the_turn_it_interrupts() {
     let root = root_turn(&ledger);
     let pressed = queued(&ledger, "pressed");
     let (_, run, turn) = ledger
-        .steer_queued_agent_chat_prompt_for_turn(
+        .steer_queued_agent_chat_prompt(
             &ReceiptId("send-now".into()),
             EPOCH,
             &AgentChatConversationId("conversation-1".into()),
             &pressed.message.message_id,
-            &root.run_id,
-            &root.message.turn_id,
         )
-        .map(|(receipt, run)| (receipt, run, root.message.turn_id.clone()))
         .unwrap();
     assert_eq!(run, root.run_id);
-    assert_eq!(turn, root.message.turn_id);
+    assert_eq!(turn, Some(root.message.turn_id.clone()));
     queued(&ledger, "later");
     assert_eq!(claim(&ledger, &root), None);
 }

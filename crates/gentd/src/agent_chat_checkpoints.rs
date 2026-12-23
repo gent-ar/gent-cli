@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use gent_git::checkpoints;
 use gent_git::workspace_changes::changes_between;
@@ -111,7 +112,7 @@ pub(crate) fn record_turn_end(
 }
 
 pub(crate) fn discard_all(ledger: &SqliteLedger, conversation_id: &str) {
-    let _recording = recording();
+    let _recording = recording(conversation_id);
     let discarded = ledger
         .checkpoint_repository_paths(conversation_id)
         .and_then(|paths| Ok((paths, ledger.list_file_checkpoints(conversation_id)?)));
@@ -156,7 +157,7 @@ fn record_boundary(
     boundary: &TurnBoundary<'_>,
     captured: &Captured,
 ) -> Captured {
-    let _recording = recording();
+    let _recording = recording(boundary.conversation_id);
     let text = |error: LedgerError| error.to_string();
     let checkpoint_id = checkpoint_id(boundary.turn_id, boundary.boundary);
     if let Some(recorded) = ledger.checkpoint_commit(&checkpoint_id).map_err(text)? {
@@ -246,9 +247,31 @@ fn discard(workspace: &Path, checkpoint_id: &str) {
     }
 }
 
-pub(crate) fn recording() -> std::sync::MutexGuard<'static, ()> {
-    static RECORDING: Mutex<()> = Mutex::new(());
-    RECORDING.lock().unwrap_or_else(PoisonError::into_inner)
+pub(crate) struct Recording(String);
+
+pub(crate) fn recording(conversation_id: &str) -> Recording {
+    let mut busy = recorded();
+    while !busy.insert(conversation_id.to_owned()) {
+        busy = RECORDING
+            .1
+            .wait(busy)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+    Recording(conversation_id.to_owned())
+}
+
+static RECORDING: (Mutex<BTreeSet<String>>, Condvar) =
+    (Mutex::new(BTreeSet::new()), Condvar::new());
+
+fn recorded() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    RECORDING.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        recorded().remove(&self.0);
+        RECORDING.1.notify_all();
+    }
 }
 
 pub(crate) fn checkpoint_id(scope: &str, boundary: AgentChatCheckpointBoundary) -> String {

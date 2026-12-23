@@ -21,11 +21,16 @@ pub(crate) async fn execute(args: Args) -> Result<(), Box<dyn std::error::Error>
         data_dir,
         no_autostart,
         conversations,
+        conversation: requested,
         direct_prompt,
         command,
     } = args;
-    if conversations && (command.is_some() || direct_prompt.prompt.is_some()) {
-        return Err("--conversations cannot be combined with a command or prompt".into());
+    if (conversations || requested.is_some())
+        && (command.is_some() || direct_prompt.prompt.is_some())
+    {
+        return Err(
+            "--conversations and --conversation cannot be combined with a command or prompt".into(),
+        );
     }
     if crate::direct_prompt_execution::execute(data_dir.clone(), no_autostart, direct_prompt)
         .await?
@@ -33,7 +38,7 @@ pub(crate) async fn execute(args: Args) -> Result<(), Box<dyn std::error::Error>
         return Ok(());
     }
     if conversations || command.is_none() {
-        return terminal_browser::open(data_dir, no_autostart, conversations).await;
+        return terminal_browser::open(data_dir, no_autostart, conversations, requested).await;
     }
     let command = command.expect("conversation browser handles no-subcommand invocation");
     match command {

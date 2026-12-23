@@ -7,14 +7,19 @@ use gent_types::{
 
 use crate::LedgerError;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PromptAdmission {
+    Held,
+    Installing,
+    Admitted,
+}
+
 /// Persists a user prompt, its receipt, turn, message, and transcript ordinal in one transaction.
 pub trait AgentChatPromptLedger: Send + Sync {
     fn save_agent_chat_prompt_for_steer(
         &self,
         _: &AgentChatPromptCreate,
-        _: &AgentChatRunId,
-        _: &str,
-    ) -> Result<AgentChatPromptSaved, LedgerError> {
+    ) -> Result<(AgentChatPromptSaved, AgentChatRunId, Option<String>), LedgerError> {
         Err(LedgerError::Invariant(
             "atomic steer enqueue is unavailable".into(),
         ))
@@ -72,20 +77,6 @@ pub trait AgentChatPromptLedger: Send + Sync {
 }
 
 pub trait AgentChatQueuedPromptLedger: Send + Sync {
-    fn steer_queued_agent_chat_prompt_for_turn(
-        &self,
-        _: &ReceiptId,
-        _: HostEpoch,
-        _: &AgentChatConversationId,
-        _: &str,
-        _: &AgentChatRunId,
-        _: &str,
-    ) -> Result<(Receipt, AgentChatRunId), LedgerError> {
-        Err(LedgerError::Invariant(
-            "targeted steering is unavailable".into(),
-        ))
-    }
-
     fn cancel_queued_agent_chat_prompt(
         &self,
         receipt_id: &ReceiptId,

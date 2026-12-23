@@ -6,7 +6,8 @@ use gent_ports::{
 };
 use gent_runtime::RuntimeError;
 
-use crate::approved_codex_host::{ApprovedCodexDrain, ApprovedCodexHost, ApprovedCodexTick};
+use crate::approved_codex_host::ApprovedCodexHost;
+use crate::codex_prompt_lifecycle::{CodexLifecycleTick, CodexPollBatch};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PrivateCodexSupervisorState {
@@ -24,8 +25,8 @@ pub(crate) enum PrivateCodexSupervisorState {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PrivateCodexWake {
-    Tick(ApprovedCodexTick),
-    Drain(ApprovedCodexDrain),
+    Tick(CodexLifecycleTick),
+    Drain(CodexPollBatch),
     Stopped,
     ShutdownRefused { active_runs: u16 },
 }

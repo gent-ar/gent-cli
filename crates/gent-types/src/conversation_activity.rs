@@ -6,16 +6,14 @@ use crate::{
     PlanArtifact, PromptHoldReason, RootActivity, TokenUsage, ToolActivity, TurnPhase, WorkPhase,
 };
 
-pub const CONVERSATION_ACTIVITY_SCHEMA_VERSION: u16 = 1;
-
 #[path = "conversation_activity_scope.rs"]
 mod scope;
 pub use scope::{ConversationActivityPage, ConversationActivityScope};
 #[path = "conversation_activity_turn.rs"]
 mod turn;
 pub use turn::{
-    ActivityWorkKind, ContextClearCommand, ConversationCheckpointRestored, ModelDownloadPhase,
-    TurnTerminalCause, WorkspaceFileChange,
+    ActivityWorkKind, CONVERSATION_ACTIVITY_SCHEMA_VERSION, ContextClearCommand,
+    ConversationCheckpointRestored, ModelDownloadPhase, TurnTerminalCause, WorkspaceFileChange,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -101,6 +99,8 @@ pub enum ConversationActivityFact {
         decision_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outcome: Option<crate::DecisionOutcome>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        answer_attachments: Vec<crate::AnsweredFiles>,
     },
     PromptQueued {
         #[serde(flatten)]

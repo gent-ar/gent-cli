@@ -197,6 +197,7 @@ mod tests {
         let cases = [
             ("", "attachment id"),
             ("a/b", "display name"),
+            ("no\r\ntes.txt", "display name"),
             ("notes.txt", "media type"),
         ];
         for (display_name, expected) in cases {

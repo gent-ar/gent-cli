@@ -47,6 +47,26 @@ fn default_and_conversations_flag_select_the_terminal_browser() {
 }
 
 #[test]
+fn terminal_client_accepts_the_conversation_to_open() {
+    let args = Args::try_parse_from([
+        "gent",
+        "--conversation",
+        "conversation-1",
+        "--data-dir",
+        "data",
+        "--no-autostart",
+        "--conversations",
+    ])
+    .unwrap();
+    assert_eq!(args.conversation.as_deref(), Some("conversation-1"));
+    assert_eq!(args.data_dir.as_deref(), Some(std::path::Path::new("data")));
+    assert!(args.no_autostart);
+    assert!(args.conversations);
+    assert!(args.command.is_none());
+    assert!(Args::try_parse_from(["gent", "--conversation"]).is_err());
+}
+
+#[test]
 fn positional_prompt_selects_the_typed_prompt_first_flow() {
     let args = Args::try_parse_from([
         "gent",

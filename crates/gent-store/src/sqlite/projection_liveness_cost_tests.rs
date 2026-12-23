@@ -14,10 +14,12 @@ use rusqlite::{StatementStatus, params};
 
 use super::super::epoch::FENCE;
 use super::super::run_live_status::WORK_FACTS;
+use super::super::{linked_conversation_state::phase_query, provider_turn::NEXT_SEQUENCE};
 use super::{RECENT_ACTIVITY, live_turn_query};
 use crate::SqliteLedger;
 
 const TARGET: &str = "target";
+const IDLE: &str = "old-0";
 
 fn conversation(ledger: &SqliteLedger, name: &str) {
     ledger
@@ -180,6 +182,12 @@ fn costs(ledger: &SqliteLedger) -> Vec<(&'static str, i32)> {
     vec![
         ("fence", fence),
         ("liveTurn", steps(ledger, &live_turn_query(), [TARGET])),
+        ("noLiveTurn", steps(ledger, &live_turn_query(), [IDLE])),
+        (
+            "nextSequence",
+            steps(ledger, NEXT_SEQUENCE, [IDLE, "run-old-0"]),
+        ),
+        ("linkedPhase", steps(ledger, &phase_query(), [IDLE])),
         (
             "recentActivity",
             steps(

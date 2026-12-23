@@ -1,6 +1,9 @@
 use super::RuntimeFacade;
+use crate::agent_chat_api::{PromptCommitWake, PromptWake};
 use crate::agent_chat_intent_error::AgentChatIntentError;
+use crate::ordinary_lifecycle_cadence::OrdinaryPromptIngress;
 use gent_protocol::AgentChatIntentFrame;
+use gent_store::SqliteLedger;
 use gent_types::{AgentChatConversationId, AgentChatProvider, AgentChatRunId, HostEpoch};
 
 impl RuntimeFacade {
@@ -12,14 +15,19 @@ impl RuntimeFacade {
         if let AgentChatIntentFrame::SteerPromptForTurn(input) = frame {
             return self.atomic_steer_prompt(epoch, input).map(Some);
         }
-        let AgentChatIntentFrame::SteerQueuedPromptForTurn {
+        let (AgentChatIntentFrame::SteerQueuedPrompt {
             request_id,
             receipt_id,
             conversation_id,
             message_id,
-            expected_run_id,
-            expected_turn_id,
-        } = frame
+        }
+        | AgentChatIntentFrame::SteerQueuedPromptForTurn {
+            request_id,
+            receipt_id,
+            conversation_id,
+            message_id,
+            ..
+        }) = frame
         else {
             return Ok(None);
         };
@@ -27,33 +35,44 @@ impl RuntimeFacade {
             .ordinary_prompt_ingress
             .as_ref()
             .ok_or("agent-chat provider lifecycle is not configured")?;
-        let (receipt, run_id) = self
+        let (receipt, run_id, turn_id) = self
             .agent_chat_prompts
-            .steer_queued_for_turn(
-                receipt_id,
-                epoch,
-                conversation_id,
-                message_id,
-                expected_run_id,
-                expected_turn_id,
-            )?
+            .steer_queued(receipt_id, epoch, conversation_id, message_id)?
             .ok_or("agent-chat authority is disabled")?;
-        ingress.steer_run(
-            self.run_provider(conversation_id, &run_id)?,
-            crate::agent_chat_api::PromptWake {
+        self.send_now(
+            ingress,
+            PromptWake {
                 conversation_id: conversation_id.clone(),
                 run_id,
                 receipt_id: receipt.receipt_id.clone(),
                 disposition: gent_types::AgentChatPromptDisposition::Queue,
             },
-            Some(expected_turn_id),
-        )?;
+            turn_id.as_deref(),
+        );
         Ok(Some(AgentChatIntentFrame::QueuedPromptSteered {
             request_id: request_id.clone(),
             receipt,
             conversation_id: conversation_id.clone(),
             message_id: message_id.clone(),
         }))
+    }
+
+    fn send_now(
+        &self,
+        ingress: &OrdinaryPromptIngress<SqliteLedger>,
+        prompt: PromptWake,
+        interrupt: Option<&str>,
+    ) {
+        match self.run_provider(&prompt.conversation_id, &prompt.run_id) {
+            Ok(provider) => ingress.steer_run(provider, prompt, interrupt),
+            Err(error) => {
+                eprintln!(
+                    "send now could not read run {}: {}",
+                    prompt.run_id.0, error.message
+                );
+                ingress.notify_providers();
+            }
+        }
     }
 
     fn run_provider(
@@ -74,7 +93,6 @@ impl RuntimeFacade {
         epoch: HostEpoch,
         input: &gent_protocol::AgentChatSteerPrompt,
     ) -> Result<AgentChatIntentFrame, AgentChatIntentError> {
-        use crate::agent_chat_api::{PromptCommitWake, PromptWake};
         let ingress = self
             .ordinary_prompt_ingress
             .as_ref()
@@ -82,8 +100,9 @@ impl RuntimeFacade {
         let _permit = ingress
             .acquire_prompt()
             .map_err(super::prompt_admission::prompt_admission_error)?;
-        let result = self.agent_chat_prompts.submit_for_steer(
-            &gent_runtime::AgentChatPromptRequest {
+        let (saved, run_id, turn_id) = self
+            .agent_chat_prompts
+            .submit_for_steer(&gent_runtime::AgentChatPromptRequest {
                 request_id: input.request_id.clone(),
                 receipt_id: input.receipt_id.clone(),
                 host_epoch: epoch,
@@ -92,14 +111,8 @@ impl RuntimeFacade {
                 text: input.text.clone(),
                 attachment_ids: input.attachment_ids.clone(),
                 tool_source_ids: input.tool_source_ids.clone(),
-            },
-            &input.expected_run_id,
-            &input.expected_turn_id,
-        )?;
-        let gent_runtime::AgentChatPromptResult::Saved(saved) = result else {
-            return Err("agent-chat authority is disabled".into());
-        };
-        let provider = self.run_provider(&input.conversation_id, &input.expected_run_id)?;
+            })?
+            .ok_or("agent-chat authority is disabled")?;
         let wake = PromptWake {
             conversation_id: input.conversation_id.clone(),
             run_id: saved.run_id.clone(),
@@ -107,14 +120,7 @@ impl RuntimeFacade {
             disposition: saved.disposition,
         };
         let _ = ingress.clone().wake_after_prompt_commit(wake.clone());
-        let _ = ingress.steer_run(
-            provider,
-            PromptWake {
-                run_id: input.expected_run_id.clone(),
-                ..wake
-            },
-            Some(&input.expected_turn_id),
-        );
+        self.send_now(ingress, PromptWake { run_id, ..wake }, turn_id.as_deref());
         Ok(AgentChatIntentFrame::Accepted {
             request_id: input.request_id.clone(),
             receipt: saved.receipt.clone(),

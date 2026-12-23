@@ -8,6 +8,7 @@ use gent_types::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClaudeTurnOptions {
     model: String,
+    session_name: Option<String>,
     mode: ClaudeTurnMode,
     instruction: Option<&'static str>,
     system_prompt: Option<String>,
@@ -55,6 +56,7 @@ impl ClaudeTurnOptions {
         };
         Ok(Self {
             model: selection.model.clone(),
+            session_name: None,
             mode: ClaudeTurnMode::Chat(permission_mode, selection.effort),
             instruction: mode_instruction(selection.mode),
             system_prompt: None,
@@ -78,6 +80,7 @@ impl ClaudeTurnOptions {
         (!model.trim().is_empty() && !model.contains('\0'))
             .then_some(Self {
                 model,
+                session_name: None,
                 mode: ClaudeTurnMode::Summary,
                 instruction: None,
                 system_prompt: None,
@@ -113,6 +116,12 @@ impl ClaudeTurnOptions {
     #[must_use]
     pub fn with_thinking_enabled(mut self, enabled: Option<bool>) -> Self {
         self.thinking_enabled = enabled;
+        self
+    }
+
+    #[must_use]
+    pub fn with_session_name(mut self, name: Option<String>) -> Self {
+        self.session_name = name;
         self
     }
 
@@ -175,6 +184,9 @@ impl ClaudeTurnOptions {
             ]);
         }
         arguments.extend(["--model".into(), self.model.clone()]);
+        if let Some(name) = &self.session_name {
+            arguments.extend(["--name".into(), name.clone()]);
+        }
         match self.mode {
             ClaudeTurnMode::Chat(permission_mode, effort) => arguments.extend([
                 "--effort".into(),

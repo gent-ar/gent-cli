@@ -212,6 +212,45 @@ fn an_upgraded_ledger_purges_stream_fragments_in_resumable_steps_without_changin
 }
 
 #[test]
+fn a_step_reads_only_its_own_rows_however_large_the_ledger_is() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let connection = ledger.lock().unwrap();
+    for query in [super::LIFECYCLE_WINDOW, super::partials_window().as_str()] {
+        let plan = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+            .unwrap()
+            .query_map([1, 2], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            plan[0], "SEARCH e USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)",
+            "{plan:?}"
+        );
+        assert!(
+            plan.iter().all(|step| !step.starts_with("SCAN")),
+            "{plan:?}"
+        );
+    }
+}
+
+#[test]
+fn an_event_this_version_cannot_read_is_kept_and_does_not_stop_the_purge() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("gent.db");
+    let turn_id = legacy_ledger(&path);
+    let connection = Connection::open(&path).unwrap();
+    lifecycle_event(&connection, "unreadable", &turn_id, &json!({"type": 1}));
+    drop(connection);
+    let ledger = SqliteLedger::open(&path).unwrap();
+    while ledger.purge_stream_fragments().unwrap() {}
+    assert_eq!(
+        kept_events(&ledger),
+        ["tool-output-only-source", "final-output", "unreadable"]
+    );
+}
+
+#[test]
 fn a_fresh_ledger_has_nothing_to_purge() {
     let ledger = SqliteLedger::in_memory().unwrap();
     assert!(!ledger.purge_stream_fragments().unwrap());

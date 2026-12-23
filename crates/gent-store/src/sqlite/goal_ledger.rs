@@ -18,11 +18,11 @@ const COLUMNS: &str = "SELECT record_json FROM conversation_goals";
 
 impl GoalLedger for SqliteLedger {
     fn current_goal(&self, conversation_id: &str) -> Result<Option<GoalRecord>, LedgerError> {
-        current(&*self.lock()?, conversation_id)
+        current(&*self.read()?, conversation_id)
     }
 
     fn find_goal(&self, goal_id: &str) -> Result<Option<GoalRecord>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(&format!("{COLUMNS} WHERE goal_id = ?1"), [goal_id], |row| {
                 row.get::<_, String>(0)
             })
@@ -33,7 +33,7 @@ impl GoalLedger for SqliteLedger {
     }
 
     fn active_goals(&self) -> Result<Vec<GoalRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
                 "{COLUMNS} WHERE status = 'active' ORDER BY creation_order ASC LIMIT 256"
@@ -106,11 +106,11 @@ impl GoalLedger for SqliteLedger {
         conversation_id: &str,
         after_ordinal: u64,
     ) -> Result<Vec<GoalTurnObservation>, LedgerError> {
-        turns::observe(&*self.lock()?, conversation_id, after_ordinal)
+        turns::observe(&*self.read()?, conversation_id, after_ordinal)
     }
 
     fn goal_conversation_busy(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        turns::busy(&*self.lock()?, conversation_id)
+        turns::busy(&*self.read()?, conversation_id)
     }
 }
 

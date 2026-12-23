@@ -31,5 +31,5 @@ fn v25_upgrade_is_additive_and_preserves_immutable_history() {
     );
     drop(db);
     assert_eq!(claim(&ledger, &current).unwrap().message, queued.message);
-    request(&ledger, &conversation, &queued, &current, "after-upgrade").unwrap();
+    request(&ledger, &conversation, &queued, "after-upgrade").unwrap();
 }

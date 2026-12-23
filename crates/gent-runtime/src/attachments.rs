@@ -82,20 +82,21 @@ where
         offset: u64,
         bytes: &[u8],
     ) -> Result<AttachmentTransfer, RuntimeError> {
-        let current = self
-            .ledger
-            .find_attachment(&operation.attachment_id)?
-            .ok_or_else(|| {
-                gent_ports::LedgerError::Invariant("attachment does not exist".into())
-            })?;
-        Self::require_operation(&current, operation)?;
+        let current = self.owned(operation)?;
         let payload = serde_json::json!({
             "attachmentId": operation.attachment_id,
             "offset": offset,
             "bytesSha256": format!("{:x}", Sha256::digest(bytes)),
         });
         if current.state == AttachmentState::Available {
-            return self.settle_available_operation(operation, "attachmentAppend", payload);
+            let refused =
+                gent_ports::LedgerError::Invariant("attachment is already available".into());
+            return self.settle_available_operation(
+                operation,
+                "attachmentAppend",
+                payload,
+                Err(refused.into()),
+            );
         }
         self.ensure_ingress(&current)?;
         let byte_len = u64::try_from(bytes.len())
@@ -153,16 +154,15 @@ where
         &self,
         operation: &AttachmentOperation,
     ) -> Result<AttachmentTransfer, RuntimeError> {
-        let current = self
-            .ledger
-            .find_attachment(&operation.attachment_id)?
-            .ok_or_else(|| {
-                gent_ports::LedgerError::Invariant("attachment does not exist".into())
-            })?;
-        Self::require_operation(&current, operation)?;
+        let current = self.owned(operation)?;
         let payload = serde_json::json!({ "attachmentId": operation.attachment_id });
         if current.state == AttachmentState::Available {
-            return self.settle_available_operation(operation, "attachmentCommit", payload);
+            return self.settle_available_operation(
+                operation,
+                "attachmentCommit",
+                payload,
+                Ok(current),
+            );
         }
         self.ensure_ingress(&current)?;
         let prepared = self
@@ -236,21 +236,20 @@ where
         Ok(())
     }
 
-    fn require_operation(
-        transfer: &AttachmentTransfer,
-        operation: &AttachmentOperation,
-    ) -> Result<(), RuntimeError> {
-        if operation.attachment_id != transfer.metadata.attachment_id
-            || operation.transfer_receipt_id != transfer.receipt_id
+    fn owned(&self, operation: &AttachmentOperation) -> Result<AttachmentTransfer, RuntimeError> {
+        let transfer = self.resume(&operation.attachment_id)?;
+        if operation.transfer_receipt_id != transfer.receipt_id
             || operation.transfer_idempotency_key != transfer.idempotency_key
-            || operation.host_epoch != transfer.host_epoch
         {
             return Err(gent_ports::LedgerError::Invariant(
                 "attachment operation does not own this transfer".into(),
             )
             .into());
         }
-        Ok(())
+        Ok(AttachmentTransfer {
+            host_epoch: operation.host_epoch,
+            ..transfer
+        })
     }
 
     fn settle_available_operation(
@@ -258,6 +257,7 @@ where
         operation: &AttachmentOperation,
         kind: &str,
         payload: serde_json::Value,
+        result: Result<AttachmentTransfer, RuntimeError>,
     ) -> Result<AttachmentTransfer, RuntimeError> {
         if !claim_receipt(
             &self.ledger,
@@ -275,9 +275,7 @@ where
             &operation.idempotency_key,
             operation.host_epoch,
             kind,
-            Err(
-                gent_ports::LedgerError::Invariant("attachment is already available".into()).into(),
-            ),
+            result,
         )
     }
 }

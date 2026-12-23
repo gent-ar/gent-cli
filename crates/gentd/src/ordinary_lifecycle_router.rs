@@ -92,20 +92,24 @@ impl<L> OrdinaryPublicLifecycleRouter<L> {
         self.finished.contains(&true)
     }
 
-    pub(crate) fn wake_idle_hosts(&mut self) {
+    pub(crate) fn wake_idle_hosts(&mut self, claurst_finished: bool) {
+        let finishers = self.finished.iter().filter(|finished| **finished).count()
+            + usize::from(claurst_finished);
         for ((host, peer_woken), finished) in self
             .hosts
             .iter_mut()
             .zip(&mut self.peer_woken)
             .zip(&mut self.finished)
         {
-            if !std::mem::take(finished) && !host.needs_drive() {
+            let peers_finished = finishers > usize::from(std::mem::take(finished));
+            if peers_finished && !host.needs_drive() {
                 *peer_woken = host.wake().is_ok();
             }
         }
     }
 
     pub(crate) fn activate_recovery(&mut self) -> Result<(), OrdinaryLifecycleRouterError> {
+        self.peer_woken.fill(true);
         for host in &mut self.hosts {
             host.arm_authority_recovery()
                 .map_err(|()| OrdinaryLifecycleRouterError::HostUnavailable(host.provider()))?;

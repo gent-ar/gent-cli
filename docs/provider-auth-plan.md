@@ -59,6 +59,25 @@ ordinary `loginRequest` (or `handoffLoginRequest`); no separate frame exists.
 The terminal exposes it as `gent auth logout <claude|codex>` and
 `gent auth login <claude|codex> --again`.
 
+## Sign-in page when no browser opens
+
+With `provider-auth-sign-in-page-v1` (declared together with
+`provider-auth-handoff-v1`), `handoffState.state` carries
+`signInPage {url, acceptsCode}` while an `accountBrowser` sign-in is verifying
+and the vendor CLI has printed its link. The link is read from the login
+process's own output, must be `https`, at most 2048 bytes and on a host of that
+provider, and is never stored. The CLI still opens the browser itself.
+`handoffSubmitCode {requestId, challengeId, code}` writes the one-time code to
+the Claude login's stdin and answers `handoffState`; Codex takes no code because
+its page calls back to the agent device. The code is never logged, stored or
+echoed. A sign-in that printed no usable link within 15 seconds is replaced by
+the next login request instead of staying `verifying`.
+
+Gent ends only the login program, never what it started: a browser the program
+opened keeps running after success, cancel, timeout and daemon shutdown. If
+Gentd is killed, Windows ends the login program at once; Linux and macOS end it
+at the next Gentd start.
+
 ## Process and secret boundary
 
 - The daemon rechecks executable path, canonical identity, version, and digest

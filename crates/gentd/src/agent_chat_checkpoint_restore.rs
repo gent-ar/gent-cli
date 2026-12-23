@@ -128,7 +128,7 @@ fn keep_current_files(
     workspace: &Path,
     plan: &RestorePlan,
 ) -> Result<String, String> {
-    let _recording = recording();
+    let _recording = recording(&restore.conversation_id.0);
     let id = checkpoint_id(
         &format!(
             "{}:{}:{}",

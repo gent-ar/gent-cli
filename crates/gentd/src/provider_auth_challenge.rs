@@ -1,12 +1,13 @@
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
 
 use gent_core::{ProviderAuthEffect, ProviderAuthEvent, reduce_provider_auth};
 use gent_drivers::lock::rechecked_identity;
 use gent_protocol::ProviderAuthFrame;
 use gent_types::ProviderAuthLifecycle;
 
-use super::provider_auth_process::{launch, login_arguments, now};
-use super::provider_auth_session::{LoginProcess, monitor_login};
+use super::provider_auth_browser::LoginProcess;
+use super::provider_auth_process::{launch_login, now};
+use super::provider_auth_session::monitor_login;
 use super::{StandaloneProviderAuthPort, recover};
 
 impl StandaloneProviderAuthPort {
@@ -39,19 +40,14 @@ impl StandaloneProviderAuthPort {
             {
                 session.settle(ProviderAuthLifecycle::ProviderChanged);
             }
-            ProviderAuthEffect::BeginLogin { .. } => match launch(
+            ProviderAuthEffect::BeginLogin { .. } => match launch_login(
                 session.provider,
                 &session.lock,
-                login_arguments(session.provider),
                 &session.home,
                 self.control()?,
             ) {
                 Ok(process) => {
-                    session.login = Some(LoginProcess {
-                        process,
-                        deadline: Instant::now() + self.login_timeout,
-                        next_auth_check: Instant::now(),
-                    });
+                    session.login = Some(LoginProcess::new(process, self.login_timeout));
                     monitor_login(
                         Arc::clone(&self.sessions),
                         session.provider,

@@ -28,6 +28,8 @@ pub(crate) const STATUS_SETTLE_BOUND: Duration =
 #[path = "provider_auth_process.rs"]
 mod provider_auth_process;
 
+#[path = "provider_auth_browser.rs"]
+mod provider_auth_browser;
 #[path = "provider_auth_session.rs"]
 mod provider_auth_session;
 
@@ -147,8 +149,7 @@ impl StandaloneProviderAuthPort {
         let mut sessions = recover(&self.sessions);
         if let Some(index) = sessions.iter().position(|item| item.provider == provider) {
             refresh(&mut sessions[index], self.probe_timeout);
-            if sessions[index].login.is_some()
-                || sessions[index].device_login.is_some()
+            if sessions[index].signing_in()
                 || sessions[index].status().lifecycle == ProviderAuthLifecycle::Authenticated
             {
                 return Ok(ProviderAuthFrame::Status {
@@ -233,6 +234,11 @@ impl ProviderAuthPort for StandaloneProviderAuthPort {
                 challenge_id,
                 method,
             } => self.select_handoff(request_id, challenge_id, method),
+            ProviderAuthFrame::HandoffSubmitCode {
+                request_id,
+                challenge_id,
+                code,
+            } => self.submit_code(request_id, &challenge_id, &code),
             ProviderAuthFrame::StatusRequest {
                 request_id,
                 provider,

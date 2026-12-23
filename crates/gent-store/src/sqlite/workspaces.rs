@@ -63,7 +63,7 @@ pub(super) fn find_workspace(
     ledger: &SqliteLedger,
     workspace_id: &str,
 ) -> Result<Option<WorkspaceRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     connection
         .query_row(
             "SELECT workspace_id, canonical_path FROM workspaces WHERE workspace_id = ?1",
@@ -83,7 +83,7 @@ pub(super) fn list_repositories(
     ledger: &SqliteLedger,
     workspace_id: &str,
 ) -> Result<Vec<RepositoryRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare("SELECT repository_id, workspace_id, canonical_path FROM repositories WHERE workspace_id = ?1 ORDER BY rowid")
         .map_err(storage_error)?;
@@ -103,7 +103,7 @@ pub(super) fn list_worktrees(
     ledger: &SqliteLedger,
     repository_id: &str,
 ) -> Result<Vec<WorktreeRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare("SELECT worktree_id, repository_id, canonical_path FROM worktrees WHERE repository_id = ?1 ORDER BY rowid")
         .map_err(storage_error)?;

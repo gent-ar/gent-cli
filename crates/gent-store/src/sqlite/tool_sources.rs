@@ -37,7 +37,7 @@ pub(super) fn list(
     ledger: &SqliteLedger,
     workspace_id: &str,
 ) -> Result<Vec<ToolSourceRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare(
             "SELECT tool_source_id, workspace_id, kind, source_name, declared_tools FROM tool_sources WHERE workspace_id = ?1 ORDER BY rowid",
@@ -54,7 +54,7 @@ pub(super) fn find(
     tool_source_id: &str,
 ) -> Result<Option<ToolSourceRecord>, LedgerError> {
     ledger
-        .lock()?
+        .read()?
         .query_row(
             "SELECT tool_source_id, workspace_id, kind, source_name, declared_tools FROM tool_sources WHERE tool_source_id = ?1",
             [tool_source_id],

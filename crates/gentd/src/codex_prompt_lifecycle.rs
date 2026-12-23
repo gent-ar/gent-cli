@@ -8,7 +8,6 @@ use gent_ports::{
 use gent_runtime::{AgentChatPromptDispatchResult, RuntimeError};
 use gent_types::{AgentChatPromptSaved, DurableTurnPhase, HostEpoch};
 use std::collections::BTreeMap;
-use std::sync::Arc;
 mod containment;
 mod execution;
 mod interrupt;
@@ -26,10 +25,9 @@ mod scheduler;
 mod selection;
 mod start;
 mod steer;
-mod summary;
 mod warm_pool;
 pub(crate) use execution::CodexPromptExecution;
-pub(crate) use summary::CodexSummaryHook;
+pub(crate) use scheduler::{CodexLifecycleTick, CodexPollBatch};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum CodexPromptDispatchOutcome {
     Denied,
@@ -50,6 +48,7 @@ pub(super) struct Binding {
     turns: crate::provider_run_state::RunTurns,
     steers: Vec<AgentChatPromptSaved>,
     steer_retry_at: Option<std::time::Instant>,
+    unsent_interrupt: Option<String>,
     upgraded: bool,
     last_dispatch: u64,
     idle_since: Option<std::time::Instant>,
@@ -78,9 +77,10 @@ pub(crate) struct CodexPromptLifecycle<L, D, R> {
     coordinator_id: String,
     active: BTreeMap<String, Binding>,
     storage_blocked: Option<(String, String)>,
+    claimed_last: bool,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
-    summary_hook: Option<Arc<dyn CodexSummaryHook>>,
+    summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
@@ -116,9 +116,10 @@ where
             coordinator_id,
             active: BTreeMap::new(),
             storage_blocked: None,
+            claimed_last: false,
             warm: BTreeMap::new(),
             warm_failures: crate::provider_warm_pool::WarmFailures::default(),
-            summary_hook: None,
+            summaries: None,
             compaction_notices: std::collections::BTreeSet::new(),
             warm_capacity: 1,
             dispatches: 0,
@@ -131,8 +132,11 @@ where
         self
     }
 
-    pub(crate) fn with_summary_hook(mut self, hook: Arc<dyn CodexSummaryHook>) -> Self {
-        self.summary_hook = Some(hook);
+    pub(crate) fn with_summaries(
+        mut self,
+        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+    ) -> Self {
+        self.summaries = Some(summaries);
         self
     }
     pub(crate) fn dispatch_next(
@@ -150,12 +154,14 @@ where
             .cloned()
             .map(gent_types::AgentChatRunId)
             .collect::<Vec<_>>();
-        match self.runtime.claim_prompt_excluding_runs(
+        let claim = self.runtime.claim_prompt_excluding_runs(
             &self.coordinator_id,
             host_epoch,
             gent_types::AgentChatProvider::Codex,
             &excluded_run_ids,
-        )? {
+        )?;
+        self.claimed_last = matches!(claim, AgentChatPromptDispatchResult::Claimed(_));
+        match claim {
             AgentChatPromptDispatchResult::DeniedObserver => Ok(CodexPromptDispatchOutcome::Denied),
             AgentChatPromptDispatchResult::Empty => Ok(CodexPromptDispatchOutcome::Empty),
             AgentChatPromptDispatchResult::Claimed(prompt) => {

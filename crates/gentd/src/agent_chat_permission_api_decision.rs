@@ -54,6 +54,7 @@ impl StandaloneAgentChatPermissionPort {
     ) -> Result<Receipt, PermissionExchangeError> {
         let (command, accepted) =
             permission_decision_command(response, receipt_id).map_err(|error| error.to_string())?;
+        let response = &self.naming_its_files(response, provider)?;
         let claim = match self.ledger.claim_command(&command, &accepted) {
             Err(LedgerError::StaleEpoch {
                 command: asked,
@@ -152,10 +153,12 @@ impl StandaloneAgentChatPermissionPort {
     ) -> Result<Receipt, PermissionExchangeError> {
         match write(self, response) {
             Ok(()) => {
-                if let Err(error) =
-                    self.ledger
-                        .settle_delivered_permission(&response.binding, grant, outcome)
-                {
+                if let Err(error) = self.ledger.settle_delivered_permission(
+                    &response.binding,
+                    grant,
+                    outcome,
+                    &self.answered_files(response),
+                ) {
                     eprintln!(
                         "Permission {} was delivered; its pending row settles with the turn: {error}",
                         response.binding.decision_id.0
@@ -227,7 +230,7 @@ impl StandaloneAgentChatPermissionPort {
         )
     }
 
-    fn pending_for(
+    pub(super) fn pending_for(
         &self,
         response: &PermissionDecisionResponse,
         provider: AgentChatProvider,

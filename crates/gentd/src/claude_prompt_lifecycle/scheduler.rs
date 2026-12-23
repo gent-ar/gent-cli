@@ -39,7 +39,8 @@ where
 
     #[must_use]
     pub(crate) fn needs_poll(&self) -> bool {
-        self.storage_blocked.is_some()
+        self.claimed_last
+            || self.storage_blocked.is_some()
             || self.runtime.holds_launches()
             || self
                 .active

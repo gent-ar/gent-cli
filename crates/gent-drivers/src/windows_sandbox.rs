@@ -169,6 +169,7 @@ impl SandboxedProviderLaunch for WindowsSandboxLauncher {
             stderr,
             self.output_limit,
             &launch.home,
+            crate::process::Ownership::Tree,
         )
         .map_err(|error| Error::LaunchFailed(error.to_string()))?;
         Ok(WindowsSandboxProcess {

@@ -25,7 +25,9 @@ pub(super) fn thread_request(
     let mut params = config
         .working_directory
         .map_or_else(|| json!({}), |cwd| json!({"cwd": cwd}));
-    if let Some(mut mcp_servers) = config.mcp_servers {
+    if config.turn_options.is_text_only() {
+        super::text_only::restrict(&mut params, config.mcp_servers);
+    } else if let Some(mut mcp_servers) = config.mcp_servers {
         if let Some(chat) = mcp_servers
             .get_mut(gent_types::internal_tools::CHAT_SERVER_NAME)
             .and_then(Value::as_object_mut)

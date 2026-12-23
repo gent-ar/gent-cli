@@ -386,3 +386,43 @@ fn a_plan_from_a_rewound_turn_is_neither_shown_nor_decided_until_the_rewind_is_u
     );
     ledger.approve_reviewed_plan(&request).unwrap();
 }
+
+#[test]
+fn a_repeated_approval_after_a_restart_returns_the_started_run_and_a_changed_one_conflicts() {
+    use gent_ports::Ledger;
+    let (ledger, plan, request) = seeded();
+    ledger.save_trusted_plan(&plan).unwrap();
+    let started = ledger.approve_reviewed_plan(&request).unwrap();
+    ledger.close_ingress(HostEpoch(1)).unwrap();
+    let epoch = ledger.fence_and_open(HostEpoch(1)).unwrap().epoch;
+    let asked_again = StartImplementationRequest {
+        host_epoch: epoch,
+        ..request.clone()
+    };
+    for repeat in [&request, &asked_again] {
+        let repeated = ledger.approve_reviewed_plan(repeat).unwrap();
+        assert_eq!(repeated.result, started.result);
+        assert_eq!(repeated.prompt.message, started.prompt.message);
+    }
+    let runs: u64 = ledger
+        .lock()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(runs, 2);
+    let changed = StartImplementationRequest {
+        instructions: Some("Something else.".into()),
+        ..asked_again
+    };
+    assert!(ledger.approve_reviewed_plan(&changed).is_err());
+    let late = StartImplementationRequest {
+        request_id: AgentChatRequestId("approve-2".into()),
+        receipt_id: ReceiptId("approve-receipt-2".into()),
+        idempotency_key: "approve-key-2".into(),
+        ..request
+    };
+    assert!(matches!(
+        ledger.approve_reviewed_plan(&late),
+        Err(gent_ports::LedgerError::StaleEpoch { .. })
+    ));
+}

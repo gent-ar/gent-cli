@@ -10,7 +10,7 @@ const STEP_ROWS: u64 = 128;
 const PAUSE: Duration = Duration::from_millis(20);
 const BUSY_PAUSE: Duration = Duration::from_secs(1);
 const PROGRESS: &str = "SELECT events_after, events_through, transcripts_after, transcripts_through FROM stream_fragment_purge WHERE singleton = 1";
-const LIFECYCLE_WINDOW: &str = "SELECT e.event_id, json_extract(e.payload, '$.lifecycle'), b.activity_event_id IS NOT NULL FROM events e LEFT JOIN normalized_session_batches b ON b.lifecycle_event_id = e.event_id WHERE e.cursor > ?1 AND e.cursor <= ?2 AND e.kind = 'normalizedSessionLifecycle'";
+const LIFECYCLE_WINDOW: &str = "SELECT e.event_id, json_extract(e.payload, '$.lifecycle'), b.activity_event_id IS NOT NULL FROM events e LEFT JOIN normalized_session_batches b ON b.lifecycle_event_id = e.event_id WHERE e.cursor > ?1 AND e.cursor <= ?2 AND +e.kind = 'normalizedSessionLifecycle'";
 const DROP_LIFECYCLE: [&str; 4] = [
     "DELETE FROM agent_chat_projection_events WHERE source_event_id IN (SELECT 'lifecycle:' || value FROM json_each(?1))",
     "DELETE FROM normalized_session_batches WHERE lifecycle_event_id IN (SELECT value FROM json_each(?1))",
@@ -110,13 +110,19 @@ fn lifecycle_fragments(
     let mut ids = Vec::new();
     for row in rows {
         let (event_id, lifecycle, recorded_activity) = row.map_err(storage_error)?;
-        let lifecycle = serde_json::from_str::<NormalizedSessionLifecycle>(&lifecycle)
-            .map_err(storage_error)?;
-        if lifecycle.stream_fragment_recorded_elsewhere(recorded_activity) {
+        let recorded_elsewhere = serde_json::from_str::<NormalizedSessionLifecycle>(&lifecycle)
+            .is_ok_and(|lifecycle| lifecycle.stream_fragment_recorded_elsewhere(recorded_activity));
+        if recorded_elsewhere {
             ids.push(event_id);
         }
     }
     Ok(ids)
+}
+
+fn partials_window() -> String {
+    format!(
+        "SELECT e.event_id FROM agent_chat_transcript_events e WHERE e.rowid > ?1 AND e.rowid <= ?2 AND {SUPERSEDED_PARTIAL}"
+    )
 }
 
 fn superseded_partials(
@@ -125,9 +131,7 @@ fn superseded_partials(
     through: u64,
 ) -> Result<Vec<String>, LedgerError> {
     let mut statement = transaction
-        .prepare_cached(&format!(
-            "SELECT e.event_id FROM agent_chat_transcript_events e WHERE e.rowid > ?1 AND e.rowid <= ?2 AND {SUPERSEDED_PARTIAL}"
-        ))
+        .prepare_cached(&partials_window())
         .map_err(storage_error)?;
     statement
         .query_map(params![after, through], |row| row.get::<_, String>(0))

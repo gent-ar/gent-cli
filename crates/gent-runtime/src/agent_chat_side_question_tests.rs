@@ -98,9 +98,10 @@ impl ConversationSummaryRunner for FakeRunner {
         _account_id: Option<&str>,
         _model_version: &str,
         _prompt: &str,
-    ) -> Result<String, PortError> {
+    ) -> Result<gent_ports::SummaryText, PortError> {
         self.answer
             .clone()
+            .map(Into::into)
             .ok_or_else(|| PortError::Unavailable("fake runner failure".into()))
     }
 }

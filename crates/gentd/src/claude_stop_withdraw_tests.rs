@@ -176,6 +176,86 @@ fn stop_withdraws_a_written_prompt_claude_cancels_and_launches_nothing_after() {
 }
 
 #[test]
+fn stop_that_crosses_the_turn_result_halts_the_prompt_claude_already_picked() {
+    let mut scenario = joined_scenario();
+    let queued = scenario.queued.clone();
+    scenario
+        .runner
+        .0
+        .lock()
+        .unwrap()
+        .effects
+        .push_back(vec![phase(TurnPhase::Ready)]);
+    stop(&mut scenario);
+    scenario.host.tick().unwrap();
+    let later = save(&scenario.ledger, "later", AgentChatPromptDisposition::Send);
+    scenario.runner.0.lock().unwrap().effects.push_back(vec![
+        ClaudeRunnerEffect::MessageStarted {
+            message_id: queued.message.message_id.clone(),
+        },
+        output("unwanted"),
+    ]);
+    scenario.host.tick().unwrap();
+    assert_eq!(
+        withdrawn(&scenario),
+        std::slice::from_ref(&queued.message.message_id)
+    );
+    assert_eq!(
+        launches(&scenario),
+        (1, 2),
+        "the picked prompt is interrupted"
+    );
+    assert_eq!(scenario.runner.0.lock().unwrap().submits, 0);
+    assert!(scenario.host.needs_drive());
+    scenario
+        .runner
+        .0
+        .lock()
+        .unwrap()
+        .effects
+        .push_back(vec![phase(TurnPhase::Interrupted)]);
+    scenario.host.tick().unwrap();
+    assert_eq!(scenario.runner.0.lock().unwrap().submits, 1);
+    assert_eq!(
+        phase_of(&scenario, &later.message.turn_id),
+        DurableTurnPhase::Active
+    );
+    assert!(!released(&scenario, &queued.message.message_id));
+    assert!(
+        scenario
+            .ledger
+            .read_agent_chat_transcript("conversation", None, 100)
+            .unwrap()
+            .events
+            .iter()
+            .all(|event| event.text != "unwanted")
+    );
+}
+
+#[test]
+fn a_failed_launch_leaves_the_host_working_until_no_prompt_waits() {
+    let mut scenario = queued_before_session();
+    let last = save(&scenario.ledger, "last", AgentChatPromptDisposition::Queue);
+    {
+        let mut state = scenario.runner.0.lock().unwrap();
+        state
+            .effects
+            .push_back(vec![ClaudeRunnerEffect::Exited { code: Some(1) }]);
+        state.active = false;
+        state.start_fails = true;
+    }
+    scenario.host.tick().unwrap();
+    assert_eq!(
+        phase_of(&scenario, &scenario.queued.message.turn_id),
+        DurableTurnPhase::Failed
+    );
+    scenario.runner.0.lock().unwrap().start_fails = false;
+    assert!(scenario.host.needs_drive());
+    scenario.host.tick().unwrap();
+    assert!(released(&scenario, &last.message.message_id));
+}
+
+#[test]
 fn stop_before_the_session_starts_withdraws_the_prompt_it_never_wrote() {
     let mut scenario = queued_before_session();
     scenario.host.tick().unwrap();

@@ -19,7 +19,7 @@ impl AgentChatCompactionLedger for SqliteLedger {
         after_cursor: u64,
         limit: usize,
     ) -> Result<EventPage, LedgerError> {
-        event_pages::read_compaction(&*self.lock()?, run_id, after_cursor, limit)
+        event_pages::read_compaction(&*self.read()?, run_id, after_cursor, limit)
     }
 }
 
@@ -97,7 +97,7 @@ impl ContextCompactionLedger for SqliteLedger {
         conversation_id: &str,
         limit: u16,
     ) -> Result<Vec<ContextCompactionFact>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(
                 "SELECT payload FROM events WHERE kind = ?1 \

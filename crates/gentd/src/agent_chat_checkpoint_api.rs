@@ -14,6 +14,8 @@ use crate::agent_chat_intent_error::AgentChatIntentError;
 pub(crate) mod capture;
 #[path = "agent_chat_checkpoint_restore.rs"]
 mod restore;
+#[path = "agent_chat_turn_diff.rs"]
+pub(crate) mod turn_diff;
 
 #[derive(Clone, Debug)]
 pub(crate) struct AgentChatCheckpoints {
@@ -58,7 +60,22 @@ impl AgentChatCheckpoints {
                 restore_files,
                 restore_files_confirmation,
             }),
+            AgentChatCheckpointFrame::ReadTurnDiff {
+                request_id,
+                conversation_id,
+                turn_id,
+            } => {
+                let (text, truncated) = turn_diff::read(&self.ledger, &conversation_id, &turn_id)?;
+                Ok(AgentChatCheckpointFrame::TurnDiff {
+                    request_id,
+                    conversation_id,
+                    turn_id,
+                    text,
+                    truncated,
+                })
+            }
             AgentChatCheckpointFrame::Checkpoints { .. }
+            | AgentChatCheckpointFrame::TurnDiff { .. }
             | AgentChatCheckpointFrame::Restored { .. }
             | AgentChatCheckpointFrame::RestoreIncomplete { .. } => {
                 Err("checkpoint response frames are server-only".into())

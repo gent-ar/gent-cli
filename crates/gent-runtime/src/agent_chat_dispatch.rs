@@ -26,8 +26,12 @@ pub enum AgentChatPromptDispatchResult {
 }
 
 pub trait PromptLaunchObserver: std::fmt::Debug + Send + Sync {
-    fn launching(&self, message_id: &str);
-    fn held_runs(&self) -> Result<Vec<AgentChatRunId>, RuntimeError>;
+    fn holds(&self, message_id: &str) -> bool;
+    fn held_runs(
+        &self,
+        provider: AgentChatProvider,
+        excluded_run_ids: &[AgentChatRunId],
+    ) -> Result<Vec<AgentChatRunId>, RuntimeError>;
 }
 
 /// Delegates durable dispatch ownership to a port without knowing providers or processes.
@@ -55,6 +59,13 @@ impl<L> AgentChatPromptDispatchService<L> {
     pub fn observed_by(mut self, observer: std::sync::Arc<dyn PromptLaunchObserver>) -> Self {
         self.observer = Some(observer);
         self
+    }
+
+    #[must_use]
+    pub fn holds(&self, message_id: &str) -> bool {
+        self.observer
+            .as_ref()
+            .is_some_and(|observer| observer.holds(message_id))
     }
 
     #[must_use]
@@ -88,22 +99,28 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
             return Ok(AgentChatPromptDispatchResult::DeniedObserver);
         }
         let mut excluded = match &self.observer {
-            Some(observer) => observer.held_runs()?,
+            Some(observer) => observer.held_runs(provider, excluded_run_ids)?,
             None => Vec::new(),
         };
         self.holding.store(!excluded.is_empty(), Ordering::Release);
         excluded.extend_from_slice(excluded_run_ids);
-        Ok(self
+        let claimed = self
             .ledger
             .claim_agent_chat_prompt_dispatch_excluding_runs(
                 coordinator_id,
                 host_epoch,
                 provider,
                 &excluded,
-            )?
-            .map_or(AgentChatPromptDispatchResult::Empty, |saved| {
-                AgentChatPromptDispatchResult::Claimed(Box::new(saved))
-            }))
+            )?;
+        let Some(prompt) = claimed else {
+            return Ok(AgentChatPromptDispatchResult::Empty);
+        };
+        if self.holds(&prompt.message.message_id) {
+            self.release_claim(&prompt.message.message_id, coordinator_id, host_epoch)?;
+            self.holding.store(true, Ordering::Release);
+            return Ok(AgentChatPromptDispatchResult::Empty);
+        }
+        Ok(AgentChatPromptDispatchResult::Claimed(Box::new(prompt)))
     }
 
     /// Marks the durable boundary immediately before a provider invocation may occur.
@@ -115,9 +132,6 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         host_epoch: HostEpoch,
     ) -> Result<(), RuntimeError> {
         if self.authority == AgentChatPromptDispatchAuthority::Approved {
-            if let Some(observer) = &self.observer {
-                observer.launching(message_id);
-            }
             self.ledger
                 .begin_agent_chat_prompt_launch(message_id, coordinator_id, host_epoch)?;
         }

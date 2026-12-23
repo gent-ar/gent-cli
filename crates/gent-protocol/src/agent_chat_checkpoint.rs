@@ -2,6 +2,7 @@ use gent_types::{AgentChatCheckpointFileRestore, AgentChatFileCheckpoint};
 use serde::{Deserialize, Serialize};
 
 pub const AGENT_CHAT_CHECKPOINT_CAPABILITY: &str = "agent-chat-checkpoint-v2";
+pub const AGENT_CHAT_TURN_DIFF_CAPABILITY: &str = "agent-chat-turn-diff-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -49,6 +50,28 @@ pub enum AgentChatCheckpointFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recovery_checkpoint_id: Option<String>,
     },
+    ReadTurnDiff {
+        request_id: String,
+        conversation_id: String,
+        turn_id: String,
+    },
+    TurnDiff {
+        request_id: String,
+        conversation_id: String,
+        turn_id: String,
+        text: String,
+        truncated: bool,
+    },
+}
+
+impl AgentChatCheckpointFrame {
+    #[must_use]
+    pub const fn capability(&self) -> &'static str {
+        match self {
+            Self::ReadTurnDiff { .. } | Self::TurnDiff { .. } => AGENT_CHAT_TURN_DIFF_CAPABILITY,
+            _ => AGENT_CHAT_CHECKPOINT_CAPABILITY,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

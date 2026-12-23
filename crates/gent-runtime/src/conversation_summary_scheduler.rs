@@ -1,5 +1,10 @@
+use std::{
+    collections::HashMap,
+    sync::{Mutex, PoisonError},
+};
+
 use gent_ports::{AgentChatReadLedger, ConversationArtifactLedger, ConversationSummaryRunner};
-use gent_types::{ConversationArtifact, ConversationArtifactKind, ReceiptId};
+use gent_types::{ConversationArtifact, ReceiptId};
 
 use crate::{AgentChatReadService, RuntimeError};
 
@@ -8,10 +13,19 @@ use super::{
     conversation_summary_service::ConversationSummaryService,
 };
 
+const RECAP_RETRY_TURNS: usize = 3;
+
+#[derive(Debug)]
+pub struct SummaryFailure {
+    pub kind: ConversationSummaryKind,
+    pub error: RuntimeError,
+}
+
 #[derive(Debug)]
 pub struct ConversationSummaryScheduler<L, R> {
     ledger: L,
     runner: R,
+    failed_recaps: Mutex<HashMap<String, usize>>,
 }
 
 impl<L, R> ConversationSummaryScheduler<L, R>
@@ -21,13 +35,14 @@ where
 {
     #[must_use]
     pub fn new(ledger: L, runner: R) -> Self {
-        Self { ledger, runner }
+        Self {
+            ledger,
+            runner,
+            failed_recaps: Mutex::new(HashMap::new()),
+        }
     }
 
-    pub fn schedule(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Vec<ConversationArtifact>, RuntimeError> {
+    pub fn schedule(&self, conversation_id: &str) -> Result<Vec<SummaryFailure>, RuntimeError> {
         let reads = AgentChatReadService::new(self.ledger.clone());
         let detail = reads.detail(conversation_id)?;
         let events = transcript(&reads, conversation_id)?;
@@ -40,26 +55,45 @@ where
             &artifacts,
         )?;
         let service = ConversationSummaryService::new(self.ledger.clone(), self.runner.clone());
-        let mut generated = Vec::new();
-        let mut failure = None;
+        let mut failures = Vec::new();
         for request in requests {
+            let is_recap = request.kind == ConversationSummaryKind::Recap;
+            let turns = request.source_turn_ids.len();
+            if is_recap && self.failed_recently(conversation_id, turns) {
+                continue;
+            }
             let supersedes =
                 latest(&artifacts, request.kind).map(|value| value.artifact_id.clone());
-            match service.generate(
+            if let Err(error) = service.generate(
                 &request,
                 detail.summary.account_id.as_deref(),
                 format!("summary:{}", ReceiptId::new().0),
                 supersedes,
             ) {
-                Ok(artifact) => generated.push(artifact),
-                Err(error) => {
-                    if failure.is_none() {
-                        failure = Some(error);
-                    }
+                if is_recap {
+                    self.failed_recaps().insert(conversation_id.into(), turns);
                 }
+                failures.push(SummaryFailure {
+                    kind: request.kind,
+                    error,
+                });
+            } else if is_recap {
+                self.failed_recaps().remove(conversation_id);
             }
         }
-        failure.map_or(Ok(generated), Err)
+        Ok(failures)
+    }
+
+    fn failed_recently(&self, conversation_id: &str, turns: usize) -> bool {
+        self.failed_recaps()
+            .get(conversation_id)
+            .is_some_and(|failed| failed.abs_diff(turns) < RECAP_RETRY_TURNS)
+    }
+
+    fn failed_recaps(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
+        self.failed_recaps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -91,10 +125,7 @@ fn latest(
     artifacts: &[ConversationArtifact],
     kind: ConversationSummaryKind,
 ) -> Option<&ConversationArtifact> {
-    let kind = match kind {
-        ConversationSummaryKind::Title => ConversationArtifactKind::Title,
-        ConversationSummaryKind::Recap => ConversationArtifactKind::Recap,
-    };
+    let kind = kind.artifact_kind();
     artifacts
         .iter()
         .rev()

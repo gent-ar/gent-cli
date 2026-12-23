@@ -18,7 +18,6 @@ pub(super) fn interrupt_for_storage(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(queries::storage_error)?;
     require_open(&transaction, host_epoch)?;
-    // The claimed state proves the provider invocation boundary was never crossed.
     let unstarted = transaction
         .execute(
             "UPDATE agent_chat_prompt_dispatches SET state = 'pending', coordinator_id = NULL, host_epoch = NULL WHERE message_id = ?1 AND coordinator_id = ?2 AND host_epoch = ?3 AND state = 'claimed'",
@@ -27,6 +26,16 @@ pub(super) fn interrupt_for_storage(
         .map_err(queries::storage_error)?;
     if unstarted == 1 {
         super::helpers::finish_pending_transition(&transaction, message_id, host_epoch, false)?;
+        return transaction.commit().map_err(queries::storage_error);
+    }
+    let joined = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_chat_steer_targets s JOIN agent_chat_prompt_dispatches d ON d.message_id = s.message_id WHERE s.message_id = ?1 AND s.state = 'claimed' AND d.state = 'launching' AND d.coordinator_id = ?2 AND d.host_epoch = ?3)",
+            params![message_id, coordinator_id, host_epoch.0],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(queries::storage_error)?;
+    if joined && super::steer_cut::ended_with_its_turn(&transaction, message_id, host_epoch)? {
         return transaction.commit().map_err(queries::storage_error);
     }
     let changed = transaction
@@ -38,11 +47,6 @@ pub(super) fn interrupt_for_storage(
     if changed == 0 {
         return Ok(());
     }
-    crate::sqlite::agent_chat_steer_target::expire_unprovable(
-        &transaction,
-        message_id,
-        host_epoch,
-    )?;
     let turn_id = turn_of(&transaction, message_id)?;
     if turn_terminal::settle(
         &transaction,
@@ -80,7 +84,8 @@ pub(super) fn interrupt_unstarted(
     require_open(&transaction, host_epoch)?;
     let waiting = transaction
         .query_row(
-            &format!("SELECT d.message_id, m.turn_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.run_id = ?1 AND (?2 IS NULL OR m.turn_id = ?2) AND ((d.state IN ('pending', 'claimed') AND {} = 'pending' AND p.disposition = 'send') OR (d.state = 'claimed' AND d.host_epoch = ?3)) ORDER BY d.state = 'claimed' AND d.host_epoch = ?3 DESC, d.created_rowid LIMIT 1",
+            &format!("SELECT d.message_id, m.turn_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id JOIN agent_chat_prompt_receipts p ON p.message_id = d.message_id WHERE m.run_id = ?1 AND (?2 IS NULL OR m.turn_id = ?2) AND ((d.state IN {} AND {} = 'pending' AND p.disposition = 'send') OR (d.state = 'claimed' AND d.host_epoch = ?3)) ORDER BY d.state = 'claimed' AND d.host_epoch = ?3 DESC, d.created_rowid LIMIT 1",
+                crate::sqlite::liveness::MAY_READ_PENDING,
                 crate::sqlite::liveness::dispatch_state("d")
             ),
             params![run_id, turn_id, host_epoch.0],
@@ -187,10 +192,5 @@ pub(super) fn abandon_unprovable(
             "agent chat unprovable turn is not active".into(),
         ));
     }
-    crate::sqlite::agent_chat_steer_target::expire_unprovable(
-        &transaction,
-        message_id,
-        host_epoch,
-    )?;
     transaction.commit().map_err(queries::storage_error)
 }

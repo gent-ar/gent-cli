@@ -11,7 +11,7 @@ use super::SqliteLedger;
 use super::epoch::require_epoch;
 use super::hidden_turns::visible_turn;
 use super::queries::{
-    find_receipt, host_ingress, insert_receipt, receipt_matches_command, storage_error,
+    find_receipt, host_ingress, insert_receipt, receipt_repeats_command, storage_error,
 };
 use super::reviewed_plan_values::{child_id, context_name, decode, invalid};
 
@@ -25,7 +25,7 @@ impl ReviewedPlanLedger for SqliteLedger {
         conversation: &str,
         id: &ReviewedPlanId,
     ) -> Result<Option<PlanArtifact>, LedgerError> {
-        current(&*self.lock()?, conversation, id)
+        current(&*self.read()?, conversation, id)
     }
 
     fn approve_reviewed_plan(
@@ -48,11 +48,11 @@ impl ReviewedPlanLedger for SqliteLedger {
         &self,
         conversation_id: &str,
     ) -> Result<Option<PlanArtifact>, LedgerError> {
-        pursuit::current(&*self.lock()?, conversation_id)
+        pursuit::current(&*self.read()?, conversation_id)
     }
 
     fn plan_turns_awaiting_review(&self) -> Result<Vec<gent_types::PlanTurn>, LedgerError> {
-        pursuit::turns_awaiting_review(&*self.lock()?)
+        pursuit::turns_awaiting_review(&*self.read()?)
     }
 }
 
@@ -130,7 +130,6 @@ fn approve(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     let ingress = host_ingress(&tx)?;
-    require_epoch(request.host_epoch, ingress.epoch)?;
     if ingress.mode == IngressMode::Closed {
         return Err(LedgerError::IngressClosed {
             epoch: ingress.epoch,
@@ -138,10 +137,12 @@ fn approve(
     }
     if let Some(result) = existing(&tx, request, &command)? {
         let plan = pursuit::stored(&tx, &request.plan_id.0, request.plan_revision.0)?;
-        let prompt = implementation_prompt(&tx, request, &plan, &result.implementation_run_id)?;
+        let request = in_epoch(request, ingress.epoch);
+        let prompt = implementation_prompt(&tx, &request, &plan, &result.implementation_run_id)?;
         tx.commit().map_err(storage_error)?;
         return Ok(ImplementationStarted { result, prompt });
     }
+    require_epoch(request.host_epoch, ingress.epoch)?;
     if find_receipt(&tx, &request.idempotency_key)?.is_some() {
         return Err(invalid("approval idempotency ownership"));
     }
@@ -207,7 +208,7 @@ fn existing(
         || context != context_name(request.context_policy)
         || workspace != request.policy_workspace_id
         || policy != request.policy_revision
-        || !receipt_matches_command(tx, command)?
+        || !receipt_repeats_command(tx, command)?
     {
         return Err(invalid("approval retry conflict"));
     }
@@ -286,7 +287,9 @@ fn receipt_available(
 
 #[path = "reviewed_plan_approval.rs"]
 mod approval;
-use approval::{command, history_ordinal, implementation_prompt, insert_child, release, result};
+use approval::{
+    command, history_ordinal, implementation_prompt, in_epoch, insert_child, release, result,
+};
 
 #[path = "reviewed_plan_pursuit.rs"]
 mod pursuit;

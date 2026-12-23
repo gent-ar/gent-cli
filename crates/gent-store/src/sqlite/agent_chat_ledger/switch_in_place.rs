@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use super::super::SqliteLedger;
 use super::super::agent_chat_queue_activity::append_activity;
 use super::super::agent_chat_runs::changes_account;
-use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
+use super::super::queries::{find_receipt, insert_receipt, receipt_repeats_command, storage_error};
 use super::{effort, mode};
 
 const KIND: &str = "agentChatSelectionActivity";
@@ -40,7 +40,7 @@ pub(super) fn replay(
     let Some(receipt) = find_receipt(transaction, &switch.idempotency_key)? else {
         return Ok(None);
     };
-    if !receipt_matches_command(transaction, command)? {
+    if !receipt_repeats_command(transaction, command)? {
         return Err(LedgerError::Invariant(
             "agent chat switch idempotency key is owned by another command".into(),
         ));

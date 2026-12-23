@@ -1,7 +1,7 @@
 use crate::LedgerError;
 use gent_types::{
-    AgentChatConversationId, AgentChatRunId, DecisionOutcome, PermissionDecisionBinding,
-    PermissionDecisionRequest, PolicyRecord, Receipt,
+    AgentChatConversationId, AgentChatRunId, AnsweredFiles, DecisionOutcome,
+    PermissionDecisionBinding, PermissionDecisionRequest, PolicyRecord, Receipt,
 };
 
 pub trait PendingPermissionLedger: Send + Sync {
@@ -27,6 +27,7 @@ pub trait PendingPermissionLedger: Send + Sync {
         binding: &PermissionDecisionBinding,
         grant: Option<&PolicyRecord>,
         outcome: DecisionOutcome,
+        answered_files: &[AnsweredFiles],
     ) -> Result<(), LedgerError>;
     fn decision_receipt(
         &self,

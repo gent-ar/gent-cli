@@ -28,9 +28,12 @@ pub(crate) struct TerminalPorts<'a> {
     >,
     pub(crate) login: Box<dyn FnMut(gent_types::AgentChatProvider) -> Result<String, String> + 'a>,
     pub(crate) save_thinking: Box<dyn FnMut(bool) -> Result<(), String> + 'a>,
+    pub(crate) shown: ShownConversation<'a>,
     pub(crate) workspace_git: Box<dyn FnMut(Option<String>) -> Option<WorkspaceGitResult> + 'a>,
     pub(crate) conversations: Box<dyn FnMut() -> Result<ConversationList, String> + 'a>,
 }
+
+pub(crate) type ShownConversation<'a> = Box<dyn FnMut(Option<&str>) + 'a>;
 
 pub(crate) type WorkspaceGitResult = (
     String,

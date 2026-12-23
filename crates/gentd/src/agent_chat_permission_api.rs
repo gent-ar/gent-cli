@@ -6,6 +6,8 @@ use gent_types::PermissionDecisionResponse;
 
 use crate::ordinary_lifecycle_cadence::OrdinaryPromptIngress;
 
+#[path = "agent_chat_answer_attachments.rs"]
+mod answer_attachments;
 #[path = "agent_chat_permission_api_decision.rs"]
 mod decision;
 #[path = "permission_policy_grant.rs"]
@@ -18,6 +20,8 @@ pub(crate) enum PermissionExchangeError {
     InputInvalid(String),
     CommandPattern(gent_types::CommandPatternError),
     NotLinked,
+    AttachmentUnavailable,
+    AttachmentNeedsWorkspace,
     Failed(String),
 }
 
@@ -46,12 +50,21 @@ pub(crate) trait AgentChatPermissionPort: Send + Sync {
 pub(crate) struct StandaloneAgentChatPermissionPort {
     ledger: SqliteLedger,
     ingress: OrdinaryPromptIngress<SqliteLedger>,
+    attachments: std::path::PathBuf,
 }
 
 impl StandaloneAgentChatPermissionPort {
     #[must_use]
-    pub(crate) fn new(ledger: SqliteLedger, ingress: OrdinaryPromptIngress<SqliteLedger>) -> Self {
-        Self { ledger, ingress }
+    pub(crate) fn new(
+        ledger: SqliteLedger,
+        ingress: OrdinaryPromptIngress<SqliteLedger>,
+        attachments: std::path::PathBuf,
+    ) -> Self {
+        Self {
+            ledger,
+            ingress,
+            attachments,
+        }
     }
 }
 
@@ -111,7 +124,9 @@ impl AgentChatPermissionPort for StandaloneAgentChatPermissionPort {
                 }
                 self.validate_command_pattern(&response)?;
                 let provider = self.provider_for(&response)?;
-                if provider == gent_types::AgentChatProvider::Claurst && response.input.is_some() {
+                if provider == gent_types::AgentChatProvider::Claurst
+                    && (response.input.is_some() || !response.answer_attachments.is_empty())
+                {
                     return Err(String::from("Claurst cannot receive an edited permission response or question answer through its current ACP permission channel").into());
                 }
                 let receipt = match provider {

@@ -6,6 +6,7 @@ use super::{
     LedgerError, SqliteLedger,
     commit_notifier::{CommitNotifier, LedgerGuard},
     fresh_schema,
+    ledger_reader::{LedgerSnapshot, ReaderPool, open_reader},
 };
 
 pub(super) fn storage_error(error: impl std::fmt::Display + 'static) -> LedgerError {
@@ -21,6 +22,8 @@ pub(super) fn storage_error(error: impl std::fmt::Display + 'static) -> LedgerEr
     }
 }
 
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
+
 impl SqliteLedger {
     pub fn read_host_state(
         path: impl AsRef<Path>,
@@ -29,7 +32,7 @@ impl SqliteLedger {
         if !path.try_exists().map_err(storage_error)? {
             return Ok(None);
         }
-        let connection = open_host_reader(path)?;
+        let connection = open_reader(path)?;
         super::queries::host_ingress(&connection).map(Some)
     }
 
@@ -39,7 +42,7 @@ impl SqliteLedger {
         let on_disk = connection.path().is_some_and(|path| !path.is_empty());
         let mut ledger = Self::from_connection(connection)?;
         if on_disk {
-            ledger.host_reader = Some(Arc::new(Mutex::new(open_host_reader(path)?)));
+            ledger.readers = Some(ReaderPool::open(path)?);
         }
         Ok(ledger)
     }
@@ -50,7 +53,7 @@ impl SqliteLedger {
 
     fn from_connection(mut connection: Connection) -> Result<Self, LedgerError> {
         connection
-            .busy_timeout(Duration::from_secs(3))
+            .busy_timeout(WRITE_TIMEOUT)
             .map_err(storage_error)?;
         connection
             .execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
@@ -58,22 +61,9 @@ impl SqliteLedger {
         fresh_schema::apply(&mut connection)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
-            host_reader: None,
+            readers: None,
             commits: CommitNotifier::new(),
         })
-    }
-
-    pub(super) fn read_host_ingress(&self) -> Result<gent_ports::HostIngress, LedgerError> {
-        // WAL readers can observe the last committed epoch while a write is busy.
-        // Keep this lightweight status read independent of the shared writer lock.
-        match &self.host_reader {
-            Some(reader) => super::queries::host_ingress(
-                &*reader
-                    .lock()
-                    .map_err(|error| LedgerError::Storage(error.to_string()))?,
-            ),
-            None => super::queries::host_ingress(&*self.lock()?),
-        }
     }
 
     pub fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -89,20 +79,27 @@ impl SqliteLedger {
         self.commits.wait_past(seen, deadline)
     }
 
-    pub(super) fn lock(&self) -> Result<LedgerGuard<'_>, LedgerError> {
-        self.connection
-            .lock()
-            .map(|connection| self.commits.guard(connection))
-            .map_err(|error| LedgerError::Storage(error.to_string()))
+    pub(super) fn read(&self) -> Result<LedgerSnapshot<'_>, LedgerError> {
+        match self.readers.as_ref().map(ReaderPool::snapshot) {
+            Some(Ok(snapshot)) => Ok(snapshot),
+            Some(Err(_)) | None => LedgerSnapshot::on_writer(
+                self.connection
+                    .lock()
+                    .map_err(|error| LedgerError::Storage(error.to_string()))?,
+            ),
+        }
     }
-}
 
-fn open_host_reader(path: &Path) -> Result<Connection, LedgerError> {
-    Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(storage_error)
+    pub(super) fn lock(&self) -> Result<LedgerGuard<'_>, LedgerError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|error| LedgerError::Storage(error.to_string()))?;
+        if let Some(readers) = &self.readers {
+            readers.bound_log(&connection)?;
+        }
+        Ok(self.commits.guard(connection))
+    }
 }
 
 #[cfg(test)]

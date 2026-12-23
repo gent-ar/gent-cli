@@ -58,15 +58,8 @@ impl ConversationClockHost {
                 }
             };
             let wait = clock_wait(deadline, unix_millis());
-            tokio::select! {
-                () = control.shutdown_requested() => return,
-                changed = commits.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                    tokio::time::sleep(COMMIT_SETTLE).await;
-                }
-                () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {}
+            if !control.next_commit(&mut commits, COMMIT_SETTLE, wait).await {
+                return;
             }
         }
     }

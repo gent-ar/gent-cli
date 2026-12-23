@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
 
 use gent_ports::{
     AgentChatPromptDispatchLedger, AgentChatRunContextReader, ConversationActivityLedger,
@@ -12,6 +12,7 @@ use crate::public_driver_runtime::{PublicDriverFact, PublicDriversRuntime};
 
 mod containment;
 mod execution;
+mod halt;
 mod launch;
 mod permission;
 mod permission_queue;
@@ -24,14 +25,12 @@ mod selection;
 mod settlement;
 mod start;
 mod steer;
-mod summary;
 mod terminal;
 mod types;
 mod warm_pool;
 #[allow(unused_imports)]
 pub(crate) use execution::{ClaudePromptExecution, ClaudePromptRunner, ClaudePromptStart};
 pub(crate) use scheduler::ClaudeLifecycleTick;
-pub(crate) use summary::ClaudeSummaryHook;
 pub(crate) use types::{ClaudePromptDispatchOutcome, ClaudePromptPoll};
 
 #[derive(Clone, Debug)]
@@ -40,6 +39,7 @@ pub(super) struct Binding {
     sequence: u64,
     turns: crate::provider_run_state::RunTurns,
     steers: Vec<AgentChatPromptSaved>,
+    halting: bool,
     session_recovery: SessionRecovery,
     failure_reported_turn: Option<String>,
     last_dispatch: u64,
@@ -55,7 +55,7 @@ pub(super) struct Binding {
 
 impl Binding {
     fn liveness(&self) -> crate::provider_run_state::RunLiveness {
-        self.turns.liveness(!self.steers.is_empty())
+        self.turns.liveness(self.halting || !self.steers.is_empty())
     }
 }
 
@@ -73,9 +73,10 @@ pub(crate) struct ClaudePromptLifecycle<L, D, R> {
     coordinator_id: String,
     active: BTreeMap<String, Binding>,
     storage_blocked: Option<(String, String)>,
+    claimed_last: bool,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
-    summary_hook: Option<Arc<dyn ClaudeSummaryHook>>,
+    summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
@@ -111,9 +112,10 @@ where
             coordinator_id,
             active: BTreeMap::new(),
             storage_blocked: None,
+            claimed_last: false,
             warm: BTreeMap::new(),
             warm_failures: crate::provider_warm_pool::WarmFailures::default(),
-            summary_hook: None,
+            summaries: None,
             compaction_notices: std::collections::BTreeSet::new(),
             warm_capacity: 1,
             dispatches: 0,
@@ -126,8 +128,11 @@ where
         self
     }
 
-    pub(crate) fn with_summary_hook(mut self, hook: Arc<dyn ClaudeSummaryHook>) -> Self {
-        self.summary_hook = Some(hook);
+    pub(crate) fn with_summaries(
+        mut self,
+        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+    ) -> Self {
+        self.summaries = Some(summaries);
         self
     }
 
@@ -146,12 +151,14 @@ where
             .cloned()
             .map(gent_types::AgentChatRunId)
             .collect::<Vec<_>>();
-        match self.runtime.claim_prompt_excluding_runs(
+        let claim = self.runtime.claim_prompt_excluding_runs(
             &self.coordinator_id,
             host_epoch,
             gent_types::AgentChatProvider::Claude,
             &excluded_run_ids,
-        )? {
+        )?;
+        self.claimed_last = matches!(claim, AgentChatPromptDispatchResult::Claimed(_));
+        match claim {
             AgentChatPromptDispatchResult::DeniedObserver => {
                 Ok(ClaudePromptDispatchOutcome::Denied)
             }

@@ -1,4 +1,45 @@
-use super::{CallerConversation, answer};
+use super::{CallerConversation, addressed, answer};
+use gent_types::{LinkedConversations, conversation_names::qualified_name};
+
+fn thread() -> LinkedConversations {
+    let twin = |id: &str| qualified_name("storms", id);
+    let chat = |id: &str, name: Option<String>| {
+        serde_json::json!({
+            "conversationId": id, "label": id, "name": name, "lastActivityUnixSeconds": 1
+        })
+    };
+    serde_json::from_value(serde_json::json!({
+        "name": "director",
+        "parent": chat("parent-id", Some("planner".into())),
+        "children": [
+            chat("one", Some(twin("one"))),
+            chat("two", Some(twin("two"))),
+            chat("unnamed", None),
+        ],
+        "workspacePeers": [{"conversationId": "peer-id", "name": "tides", "lastActivityUnixSeconds": 1}],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_linked_chat_is_addressed_by_its_name_or_its_id() {
+    let resolved = |target: &str| addressed(&thread(), target.into()).unwrap();
+    assert_eq!(resolved("planner"), "parent-id");
+    assert_eq!(resolved(&qualified_name("storms", "two")), "two");
+    for id in ["parent-id", "one", "unnamed", "peer-id", "elsewhere"] {
+        assert_eq!(resolved(id), id);
+    }
+}
+
+#[test]
+fn an_ambiguous_name_and_an_unlinked_chats_name_are_typed_refusals() {
+    let refused = |target: &str| {
+        let error = addressed(&thread(), target.into()).unwrap_err();
+        error.code().unwrap().to_owned()
+    };
+    assert_eq!(refused("storms"), "conversationNameAmbiguous");
+    assert_eq!(refused("tides"), "conversationNotLinked");
+}
 
 #[test]
 fn a_caller_is_one_opaque_conversation_identity() {

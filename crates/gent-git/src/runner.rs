@@ -103,11 +103,12 @@ impl Git {
     }
 
     pub(crate) fn spawn(self, directory: &Path) -> Result<(Child, Duration), WorkspaceGitFailure> {
-        let mut command = gent_types::hidden_command("git");
+        let mut command = crate::launcher::git_command();
         if cfg!(windows) {
             command.args(["-c", "core.createObject=link"]);
         }
         command
+            .args(["-c", "core.quotePath=false"])
             .args(&self.args)
             .current_dir(directory)
             .env("GIT_TERMINAL_PROMPT", "0")

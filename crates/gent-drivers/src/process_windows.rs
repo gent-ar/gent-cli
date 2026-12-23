@@ -97,10 +97,16 @@ pub(super) fn bind_to_daemon(child: &std::process::Child) {
     }
 }
 
-pub(super) fn own_tree(child: &std::process::Child) -> Result<win32job::Job, ProcessTreeError> {
+pub(super) fn own_tree(
+    child: &std::process::Child,
+    ownership: super::Ownership,
+) -> Result<win32job::Job, ProcessTreeError> {
     use std::os::windows::io::AsRawHandle;
     let mut limits = win32job::ExtendedLimitInfo::new();
     limits.limit_kill_on_job_close();
+    if ownership == super::Ownership::Program {
+        limits.limit_silent_breakaway_ok();
+    }
     let job = win32job::Job::create_with_limit_info(&limits)
         .map_err(|error| ProcessTreeError::Failed(format!("provider job: {error}")))?;
     job.assign_process(child.as_raw_handle() as isize)
@@ -158,7 +164,11 @@ mod tests {
             .spawn()
             .unwrap();
         groups
-            .record(child.id(), std::path::Path::new("PING.EXE"))
+            .record(
+                child.id(),
+                std::path::Path::new("PING.EXE"),
+                crate::process::Ownership::Tree,
+            )
             .unwrap();
         assert_eq!(groups.stop_recorded().unwrap(), [child.id()]);
         assert!(child.wait().is_ok());

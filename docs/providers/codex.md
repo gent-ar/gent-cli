@@ -93,6 +93,14 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   so the next `turn/start` carries them. A mode change relaunches at the next prompt
   (`G:codex_prompt_lifecycle/selection.rs`).
 
+- Text without tools (`D:codex_session/text_only.rs`, 0.170.0): a read-only sandbox still offers the
+  shell. Only `thread/start` with `environments: []`, `dynamicTools: []`, the tool features off and
+  every server from `config/read` set to `enabled: false` leaves nothing but `request_user_input`,
+  which ends the run. Codex also puts the body of an installed skill into the prompt when the text
+  contains `$name`, so untrusted text must not contain `$`.
+- An answer arrives twice: in pieces as `item/agentMessage/delta` and whole as `item/completed`.
+  One-shot runs (`G:codex_summary_runner.rs`) read only the whole message.
+
 ## If X changes in a new Codex version…
 
 | Trigger | Edit | Run |

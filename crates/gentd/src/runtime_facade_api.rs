@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use gent_protocol::{
     AgentChatCheckpointFrame, AgentChatConversationConfigFrame, AgentChatConversationFrame,
     AgentChatIntentFrame, AgentChatProjectionDelta, AgentChatProjectionFrame,
@@ -19,6 +17,7 @@ use gent_types::{
     DecisionSettlement, DoctorReport, EventPage, HostStatus, Receipt, RuntimeMaintenanceReport,
     RuntimeMaintenanceRequest, RuntimeUpdateCheckReport, RuntimeUpdateCheckRequest,
 };
+use std::sync::Arc;
 
 use super::{ModelCatalogPort, RuntimeFacade, chat_reads, owner_control::display};
 use crate::{
@@ -26,7 +25,7 @@ use crate::{
     agent_chat_permission_api::AgentChatPermissionPort, agent_chat_sessions_api, api::RuntimeApi,
     attachment_api, conversation_transport::state, decision_mapping, forge_api, goal_api,
     local_model_jobs::DownloadStart, orchestration_api,
-    provider_accounts::host::ProviderAccountHost, reviewed_plan_api, workspace_git_api,
+    provider_accounts::host::ProviderAccountHost, reviewed_plan_api,
 };
 
 impl RuntimeApi for RuntimeFacade {
@@ -189,8 +188,9 @@ impl RuntimeApi for RuntimeFacade {
     fn workspace_git(
         &self,
         frame: WorkspaceGitFrame,
+        requester: crate::text_only_run::Requester,
     ) -> Result<WorkspaceGitFrame, AgentChatIntentError> {
-        workspace_git_api::exchange(&self.coordinator, &self.transcript_import_ledger, frame)
+        self.exchange_workspace_git(frame, requester)
     }
     fn orchestration(&self, frame: OrchestrationFrame) -> Result<OrchestrationFrame, String> {
         orchestration_api::exchange(&self.orchestration, frame)

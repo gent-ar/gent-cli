@@ -4,14 +4,8 @@ use gent_types::{
     ProviderPromptReadinessFailureBinding, Receipt, ReceiptId,
 };
 
+use super::{AgentChatSteerTaken, PromptAdmission};
 use crate::LedgerError;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PromptAdmission {
-    Held,
-    Installing,
-    Admitted,
-}
 
 pub trait AgentChatPromptDispatchLedger: Send + Sync {
     fn read_awaiting_agent_chat_prompts(
@@ -177,6 +171,16 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         ))
     }
 
+    fn next_steered_agent_chat_prompt_for_turn(
+        &self,
+        _: &AgentChatRunId,
+        _: &str,
+    ) -> Result<Option<String>, LedgerError> {
+        Err(LedgerError::Invariant(
+            "in-turn prompt lookup is unavailable".into(),
+        ))
+    }
+
     fn claim_steered_agent_chat_prompt_for_turn(
         &self,
         _: &str,
@@ -225,7 +229,7 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         _: &str,
         _: HostEpoch,
         _: &str,
-    ) -> Result<(), LedgerError> {
+    ) -> Result<AgentChatSteerTaken, LedgerError> {
         Err(LedgerError::Invariant(
             "agent chat steered prompt delivery is unavailable".into(),
         ))
@@ -236,7 +240,7 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         _: &str,
         _: &str,
         _: HostEpoch,
-    ) -> Result<(), LedgerError> {
+    ) -> Result<AgentChatSteerTaken, LedgerError> {
         Err(LedgerError::Invariant(
             "agent chat steered prompt turn start is unavailable".into(),
         ))
@@ -256,11 +260,6 @@ pub trait AgentChatPromptDispatchLedger: Send + Sync {
         host_epoch: HostEpoch,
     ) -> Result<(), LedgerError>;
 
-    /// Returns an unstarted claim to the queue or interrupts a prompt whose
-    /// provider invocation crossed the durable launch boundary.
-    ///
-    /// Only the matching dispatch may be changed. Repeating recovery must
-    /// preserve an existing terminal result and avoid a second notice.
     fn interrupt_agent_chat_prompt_for_storage(
         &self,
         _message_id: &str,

@@ -31,7 +31,7 @@ impl SqliteLedger {
         after_cursor: u64,
         through_cursor: u64,
     ) -> Result<BTreeMap<String, u64>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare_cached(STREAMED_TOTALS)
             .map_err(storage_error)?;
@@ -51,7 +51,7 @@ impl SqliteLedger {
         offset: u64,
         limit: u64,
     ) -> Result<ToolOutputSlice, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare_cached(OUTPUT_FACTS)
             .map_err(storage_error)?;

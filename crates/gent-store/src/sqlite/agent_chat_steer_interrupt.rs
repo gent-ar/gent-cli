@@ -2,9 +2,9 @@ use gent_ports::LedgerError;
 use gent_types::{
     AgentChatConversationId, AgentChatRunId, Command, HostEpoch, Receipt, ReceiptId, ReceiptStatus,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
-use super::queries::{find_receipt, insert_receipt};
+use super::queries::{find_receipt, insert_receipt, storage_error};
 use super::turn_terminal::STEER_INTERRUPT_KEY_PREFIX;
 
 pub(super) fn record(
@@ -32,4 +32,13 @@ pub(super) fn record(
         payload: serde_json::json!({ "conversationId": conversation_id.0, "runId": run_id.0, "turnId": turn_id }),
     };
     insert_receipt(db, &receipt, &command)
+}
+
+pub(super) fn forget(db: &Connection, message_id: &str) -> Result<(), LedgerError> {
+    db.execute(
+        "DELETE FROM receipts WHERE idempotency_key = ?1 || (SELECT turn_id FROM conversation_messages WHERE message_id = ?2)",
+        params![STEER_INTERRUPT_KEY_PREFIX, message_id],
+    )
+    .map(|_| ())
+    .map_err(storage_error)
 }

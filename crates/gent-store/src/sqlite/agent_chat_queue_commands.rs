@@ -93,21 +93,6 @@ pub(super) fn turn_not_begun() -> String {
     )
 }
 
-pub(super) fn steerable_prompt(
-    connection: &Connection,
-    conversation_id: &AgentChatConversationId,
-    message_id: &str,
-) -> Result<Option<(String, String)>, LedgerError> {
-    connection
-        .query_row(
-            &format!("SELECT m.run_id, m.turn_id FROM {PROMPTS} WHERE d.message_id = ?1 AND m.conversation_id = ?2 AND (({QUEUED}) OR EXISTS(SELECT 1 FROM agent_chat_steer_targets s WHERE s.message_id = d.message_id AND s.state = 'claimed'))"),
-            params![message_id, conversation_id.0],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(storage_error)
-}
-
 pub(super) fn queued_prompt(
     connection: &Connection,
     conversation_id: &AgentChatConversationId,

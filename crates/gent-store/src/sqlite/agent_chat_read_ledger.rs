@@ -44,7 +44,7 @@ fn summary(
     ledger: &SqliteLedger,
     conversation_id: &str,
 ) -> Result<AgentChatConversationSummary, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let open = super::liveness::turn_open("t");
     let queue_delivery = connection.query_row(&format!("SELECT s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id], |row| selection_at(row, 0)).optional().map_err(storage_error)?.map(|running| running.provider.queue_delivery());
     let (current_run_id, selection) = connection.query_row("SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1", [conversation_id], |row| Ok((row.get::<_, String>(0)?, selection_at(row, 1)?))).optional().map_err(storage_error)?.ok_or(LedgerError::Rejected(gent_types::AgentChatRejection::ConversationNotFound))?;
@@ -113,7 +113,7 @@ pub(super) fn worktree(
         .map_err(storage_error)
 }
 
-fn metadata(
+pub(super) fn metadata(
     connection: &rusqlite::Connection,
     conversation_id: &str,
     kind: &str,
@@ -126,7 +126,7 @@ fn detail(
     conversation_id: &str,
 ) -> Result<AgentChatConversationDetail, LedgerError> {
     let summary = summary(ledger, conversation_id)?;
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection.prepare("SELECT r.run_id, r.parent_run_id, s.provider, s.model, s.effort, s.mode, a.account_id FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id LEFT JOIN agent_chat_run_accounts a ON a.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid ASC").map_err(storage_error)?;
     let runs = statement
         .query_map([conversation_id], |row| {

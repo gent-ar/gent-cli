@@ -12,8 +12,8 @@ use gent_drivers::{
 };
 use gent_types::{ProviderAuthLifecycle, ProviderAuthProvider, ProviderAuthStatus, RunVersionLock};
 
+use super::provider_auth_browser::LoginProcess;
 use super::provider_auth_codex::CodexDeviceLogin;
-use super::provider_auth_process::AuthProcess;
 use super::provider_auth_process::{authentication, now, public_lock};
 use super::recover;
 
@@ -26,12 +26,6 @@ pub(super) struct ProviderAuthSession {
     pub(super) device_login: Option<CodexDeviceLogin>,
     pub(super) lifecycle_control:
         Option<crate::ordinary_lifecycle_control::OrdinaryLifecycleControl>,
-}
-
-pub(super) struct LoginProcess {
-    pub(super) process: AuthProcess,
-    pub(super) deadline: Instant,
-    pub(super) next_auth_check: Instant,
 }
 
 impl ProviderAuthSession {
@@ -69,6 +63,14 @@ impl ProviderAuthSession {
             .challenge
             .as_ref()
             .map(|value| value.challenge_id.as_str())
+    }
+
+    pub(super) fn signing_in(&self) -> bool {
+        self.device_login.is_some()
+            || self
+                .login
+                .as_ref()
+                .is_some_and(|login| !login.hangs(self.provider))
     }
 
     pub(super) fn status(&self) -> ProviderAuthStatus {

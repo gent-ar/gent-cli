@@ -39,7 +39,7 @@ impl ConversationStateLedger for SqliteLedger {
         let receipt = receipted(self, &command, conflict, |transaction| {
             apply(transaction, &conversation_id.0, change, now_unix_ms)
         })?;
-        Ok((receipt, read(&*self.lock()?, &conversation_id.0)?))
+        Ok((receipt, read(&*self.read()?, &conversation_id.0)?))
     }
 
     fn visit_conversation(
@@ -89,7 +89,7 @@ impl ConversationStateLedger for SqliteLedger {
     }
 
     fn next_conversation_deadline(&self) -> Result<Option<u64>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT MIN(deadline) FROM (
                      SELECT MIN(snoozed_until_unix_ms) AS deadline FROM agent_chat_conversation_states WHERE snoozed_until_unix_ms IS NOT NULL

@@ -125,3 +125,56 @@ fn no_goal_turn_starts_while_its_folder_is_being_restored_and_it_starts_after() 
 fn no_goal_turn_starts_while_its_worktree_is_being_removed_and_it_starts_after() {
     held_folder_waits_and_others_run(occupancy::remove);
 }
+
+struct Refusing;
+
+impl GoalContinuationAdmission for Refusing {
+    fn admit(&mut self, _: &GoalContinuationWake) -> Result<(), String> {
+        Err("no provider".into())
+    }
+}
+
+fn commits_of_each_tick(goals: &Goals, admission: &mut dyn GoalContinuationAdmission) -> Vec<u64> {
+    (0..5)
+        .map(|tick| {
+            let before = goals.ledger.commit_count();
+            goals
+                .pursuit
+                .tick(EPOCH, 101 + tick, admission, |conversation_id| {
+                    occupancy::try_admit_conversation(&goals.ledger, conversation_id)
+                })
+                .unwrap();
+            goals.ledger.commit_count() - before
+        })
+        .collect()
+}
+
+#[test]
+fn a_goal_tick_does_not_wake_itself_after_it_has_started_the_goals() {
+    let commits = commits_of_each_tick(&Goals::new(), &mut Accepting);
+    assert!(commits[0] > 0);
+    assert_eq!(commits[1..], [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_goal_that_cannot_start_does_not_wake_itself_again() {
+    let commits = commits_of_each_tick(&Goals::new(), &mut Refusing);
+    assert!(commits[0] > 0);
+    assert_eq!(commits[1..], [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_goal_waiting_for_its_folder_asks_to_be_checked_again_without_writing() {
+    let goals = Goals::new();
+    goals.tick(101);
+    let _exclusion = occupancy::restore(&goals.folder("held"));
+    let before = goals.ledger.commit_count();
+    let tick = goals
+        .pursuit
+        .tick(EPOCH, 102, &mut Accepting, |conversation_id| {
+            occupancy::try_admit_conversation(&goals.ledger, conversation_id)
+        })
+        .unwrap();
+    assert!(tick.workspace_held);
+    assert_eq!(goals.ledger.commit_count(), before);
+}

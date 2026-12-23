@@ -11,9 +11,10 @@ In-turn delivery has separate durable request and provider-consumption boundarie
   confirms with the matching consumed user-message event. The lifecycle emits `promptSteered`
   only at consumption, or `promptReleased` when the prompt becomes a separate turn, or
   `promptWithdrawn` when a Stop withdrew it.
-- Identical Send now retries keep receipt ID, host epoch, conversation and message ID. A
-  conflicting retry does not append another request event. Clients must reconcile across epoch
-  changes.
+- A Send now retry keeps receipt ID, conversation and message ID; its expected run and turn may
+  differ and a gentd restart may lie between. It answers with the same receipt and appends
+  nothing. A second press with a new receipt also succeeds without another request event or
+  interrupt.
 - Provider output polling drains at most sixteen 4 KiB chunks per tick, reducing every chunk before reading another. This keeps memory/backpressure bounded while avoiding a 50 ms scheduler delay for every fragment of a large output frame. FIFO ordering and provider acknowledgment remain authoritative.
 
 Driver regressions place a matching acknowledgment after a 1 MiB fragmented frame, prove no

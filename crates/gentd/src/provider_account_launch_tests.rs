@@ -276,20 +276,24 @@ fn a_prompt_fails_without_launching_when_the_rules_of_the_user_are_unusable() {
     std::fs::create_dir_all(&settings).unwrap();
     std::fs::write(settings.join("settings.json"), "{").unwrap();
     daemon.prompt(Claude, Some(&account));
-    for _ in 0..20 {
+    let reads = AgentChatReadService::new(daemon.accounts.ledger.clone());
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
         daemon.router.drive_once().unwrap();
+        let page = reads
+            .transcript(&conversation(Claude, Some(&account)), None, 20)
+            .unwrap();
+        if page
+            .events
+            .iter()
+            .any(|event| event.event_id.starts_with("prelaunch-failed:"))
+        {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{page:?}");
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(daemon.providers.launches(), []);
-    let page = AgentChatReadService::new(daemon.accounts.ledger.clone())
-        .transcript(&conversation(Claude, Some(&account)), None, 20)
-        .unwrap();
-    assert!(
-        page.events
-            .iter()
-            .any(|event| event.event_id.starts_with("prelaunch-failed:")),
-        "{page:?}"
-    );
 }
 
 #[test]

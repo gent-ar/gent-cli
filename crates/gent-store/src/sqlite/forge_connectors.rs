@@ -49,7 +49,7 @@ pub(super) fn find(
     connector_id: &str,
 ) -> Result<Option<ForgeConnectorRecord>, LedgerError> {
     ledger
-        .lock()?
+        .read()?
         .query_row(
             "SELECT connector_id, workspace_id, tool_source_id, name, description, category, phase, declared_tools, discovered_tools, enabled FROM forge_connectors WHERE connector_id = ?1",
             [connector_id],
@@ -63,7 +63,7 @@ pub(super) fn list(
     ledger: &SqliteLedger,
     workspace_id: &str,
 ) -> Result<Vec<ForgeConnectorRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare("SELECT connector_id, workspace_id, tool_source_id, name, description, category, phase, declared_tools, discovered_tools, enabled FROM forge_connectors WHERE workspace_id = ?1 ORDER BY rowid")
         .map_err(storage_error)?;

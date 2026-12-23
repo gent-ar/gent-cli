@@ -6,20 +6,24 @@ use gent_protocol::model_catalog::{
     LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY, MODEL_CATALOG_DETAILS_CAPABILITY,
 };
 use gent_protocol::{
-    AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY, AGENT_CHAT_CHECKPOINT_CAPABILITY,
-    AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_CONVERSATIONS_CAPABILITY,
+    AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY, AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY,
+    AGENT_CHAT_CHECKPOINT_CAPABILITY, AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY,
+    AGENT_CHAT_CONVERSATION_STATE_CAPABILITY, AGENT_CHAT_CONVERSATIONS_CAPABILITY,
     AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY,
     AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY, AGENT_CHAT_PERMISSIONS_CAPABILITY,
     AGENT_CHAT_PROJECTION_CAPABILITY, AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY,
-    AGENT_CHAT_SESSIONS_CAPABILITY, AGENT_CHAT_SIDE_QUESTION_CAPABILITY,
-    AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY, AGENT_CHAT_TRANSCRIPT_CAPABILITY,
-    AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY, AGENT_CHAT_TURN_FOLLOW_CAPABILITY,
-    ATTACHMENTS_CAPABILITY, AUTOMATIONS_CAPABILITY, CONVERSATION_ACTIVITY_CAPABILITY,
-    CONVERSATION_CONTENT_CAPABILITY, CONVERSATION_INDEX_CAPABILITY, CONVERSATION_STATUS_CAPABILITY,
+    AGENT_CHAT_PROVIDER_WARM_CAPABILITY, AGENT_CHAT_SESSIONS_CAPABILITY,
+    AGENT_CHAT_SIDE_QUESTION_CAPABILITY, AGENT_CHAT_STEER_ENQUEUE_CAPABILITY,
+    AGENT_CHAT_STEER_TURN_CAPABILITY, AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY,
+    AGENT_CHAT_TRANSCRIPT_CAPABILITY, AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY,
+    AGENT_CHAT_TURN_FOLLOW_CAPABILITY, ATTACHMENTS_CAPABILITY, AUTOMATIONS_CAPABILITY,
+    CONVERSATION_ACTIVITY_CAPABILITY, CONVERSATION_CONTENT_CAPABILITY,
+    CONVERSATION_INDEX_CAPABILITY, CONVERSATION_STATUS_CAPABILITY,
     CONVERSATION_TIMELINE_CAPABILITY, EVENT_STREAM_CAPABILITY, FORGE_CONNECTORS_CAPABILITY,
     GOAL_CAPABILITY, LOCAL_MODELS_CAPABILITY, ORCHESTRATION_CAPABILITY,
     PROMPT_PROVIDER_PROVISION_CAPABILITY, PROVIDER_AUTH_CAPABILITY, PROVIDER_READINESS_CAPABILITY,
     REVIEWED_PLAN_CAPABILITY, RUNTIME_MAINTENANCE_CAPABILITY, RUNTIME_UPDATE_CHECK_CAPABILITY,
+    WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY, WORKSPACE_GIT_PULL_REQUEST_CAPABILITY,
 };
 use gent_types::CapabilitySet;
 
@@ -102,23 +106,15 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
     let local_models = profile.local_models_enabled();
     let provider_auth = profile.provider_auth_enabled();
     let projection = profile.agent_chat_projection_enabled();
+    let workspace_git = agent_chat && profile.has(RuntimeCapabilityFeature::WorkspaceGit);
     let profiled = [
         (agent_chat, RuntimeCapability::AgentChatIntents.wire_name()),
-        (agent_chat, gent_protocol::AGENT_CHAT_STEER_TURN_CAPABILITY),
-        (
-            agent_chat,
-            gent_protocol::AGENT_CHAT_PROVIDER_WARM_CAPABILITY,
-        ),
-        (
-            agent_chat,
-            gent_protocol::AGENT_CHAT_STEER_ENQUEUE_CAPABILITY,
-        ),
+        (agent_chat, AGENT_CHAT_STEER_TURN_CAPABILITY),
+        (agent_chat, AGENT_CHAT_PROVIDER_WARM_CAPABILITY),
+        (agent_chat, AGENT_CHAT_STEER_ENQUEUE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_RENAME_CAPABILITY),
-        (
-            agent_chat,
-            gent_protocol::AGENT_CHAT_CONVERSATION_STATE_CAPABILITY,
-        ),
+        (agent_chat, AGENT_CHAT_CONVERSATION_STATE_CAPABILITY),
         (agent_chat, gent_protocol::PROVIDER_USAGE_CAPABILITY),
         (
             agent_chat && provider_auth,
@@ -143,6 +139,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, FORGE_CONNECTORS_CAPABILITY),
         (agent_chat, AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY),
         (agent_chat, AGENT_CHAT_CHECKPOINT_CAPABILITY),
+        (agent_chat, gent_protocol::AGENT_CHAT_TURN_DIFF_CAPABILITY),
         (agent_chat, AGENT_CHAT_SIDE_QUESTION_CAPABILITY),
         (
             agent_chat,
@@ -160,10 +157,10 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
             agent_chat && profile.has(RuntimeCapabilityFeature::WorkspaceDocuments),
             gent_protocol::WORKSPACE_DOCUMENTS_CAPABILITY,
         ),
-        (
-            agent_chat && profile.has(RuntimeCapabilityFeature::WorkspaceGit),
-            gent_protocol::WORKSPACE_GIT_CAPABILITY,
-        ),
+        (workspace_git, gent_protocol::WORKSPACE_GIT_CAPABILITY),
+        (workspace_git, WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY),
+        (workspace_git, gent_protocol::WORKSPACE_GIT_TEXT_CAPABILITY),
+        (workspace_git, WORKSPACE_GIT_PULL_REQUEST_CAPABILITY),
         (
             profile.turn_follow_enabled(),
             AGENT_CHAT_TURN_FOLLOW_CAPABILITY,
@@ -171,6 +168,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (permissions, AGENT_CHAT_PERMISSIONS_CAPABILITY),
         (permissions, AGENT_CHAT_PERMISSION_COMMAND_GRANTS_CAPABILITY),
         (permissions, AGENT_CHAT_LINKED_PERMISSIONS_CAPABILITY),
+        (permissions, AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY),
         (permissions, AGENT_CHAT_RECEIPT_LOOKUP_CAPABILITY),
         (
             profile.conversation_activity_enabled(),
@@ -194,6 +192,10 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (
             profile.provider_auth_handoff_enabled(),
             gent_protocol::PROVIDER_AUTH_HANDOFF_CAPABILITY,
+        ),
+        (
+            profile.provider_auth_handoff_enabled(),
+            gent_protocol::PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY,
         ),
         (
             profile.prompt_provider_provision_enabled(),

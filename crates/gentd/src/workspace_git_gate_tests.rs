@@ -57,3 +57,19 @@ fn a_mutation_wakes_followers_of_its_repository_only() {
     followed.borrow_and_update();
     other.borrow_and_update();
 }
+
+#[test]
+fn creating_a_pull_request_never_holds_up_a_push() {
+    let gate = gate(Path::new("/gate-test/pull-request"));
+    let (done, on_done) = mpsc::channel();
+    gate.pull_request(|| {
+        let other = std::sync::Arc::clone(&gate);
+        std::thread::spawn(move || {
+            other.transfer(|| ());
+            done.send(()).unwrap();
+        });
+        on_done
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .unwrap();
+    });
+}

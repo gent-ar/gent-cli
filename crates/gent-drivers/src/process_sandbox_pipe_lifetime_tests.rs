@@ -1,3 +1,5 @@
+use std::process::Command;
+
 use super::*;
 use std::thread;
 use std::time::Duration;
@@ -42,6 +44,7 @@ fn owned_os_exit_peek_does_not_join_a_live_descendant_pipe() {
         stderr,
         4096,
         &crate::ProviderHome::Default,
+        crate::process::Ownership::Tree,
     )
     .unwrap();
     let started = std::time::Instant::now();
@@ -103,6 +106,7 @@ fn exit_is_decided_while_a_grandchild_still_holds_the_inherited_stdout() {
         stderr,
         64 * 1024,
         &crate::ProviderHome::Default,
+        crate::process::Ownership::Tree,
     )
     .unwrap();
     let started = std::time::Instant::now();
@@ -157,6 +161,7 @@ fn dropping_a_provider_kills_descendants_that_outlived_their_parent() {
         stderr,
         4096,
         &crate::ProviderHome::Default,
+        crate::process::Ownership::Tree,
     )
     .unwrap();
     let tree = process.tree.lock().unwrap();

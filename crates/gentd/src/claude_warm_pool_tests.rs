@@ -28,6 +28,7 @@ pub(crate) struct State {
     pub(crate) sessions: BTreeSet<String>,
     pub(crate) effects: BTreeMap<String, VecDeque<Vec<ClaudeRunnerEffect>>>,
     pub(crate) starts: Vec<String>,
+    pub(crate) prepared: Vec<ClaudePromptStart>,
     pub(crate) releases: Vec<String>,
     pub(crate) interrupts: Vec<String>,
     pub(crate) submitted: Vec<String>,
@@ -75,9 +76,11 @@ impl ClaudePromptExecution for Runner {
     fn prepare_claude_prompt(
         &self,
         run_id: String,
-        _: ClaudePromptStart,
+        start: ClaudePromptStart,
     ) -> Result<(), PublicProviderRunError> {
-        self.0.lock().unwrap().pending.insert(run_id);
+        let mut state = self.0.lock().unwrap();
+        state.pending.insert(run_id);
+        state.prepared.push(start);
         Ok(())
     }
 

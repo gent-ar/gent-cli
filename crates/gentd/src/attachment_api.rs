@@ -24,10 +24,7 @@ pub(crate) fn handle(
             offset,
             data_base64,
         } => {
-            operation.host_epoch = attachments
-                .resume(&operation.attachment_id)
-                .map_err(|error| error.to_string())?
-                .host_epoch;
+            operation.host_epoch = host_epoch;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(data_base64)
                 .map_err(|error| error.to_string())?;
@@ -37,10 +34,7 @@ pub(crate) fn handle(
                 .map(|transfer| AttachmentFrame::Transfer { transfer })
         }
         AttachmentFrame::Commit { mut operation } => {
-            operation.host_epoch = attachments
-                .resume(&operation.attachment_id)
-                .map_err(|error| error.to_string())?
-                .host_epoch;
+            operation.host_epoch = host_epoch;
             attachments
                 .commit(&operation)
                 .map_err(|error| error.to_string())

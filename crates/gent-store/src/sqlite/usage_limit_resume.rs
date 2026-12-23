@@ -50,7 +50,7 @@ impl UsageLimitResumeLedger for SqliteLedger {
         &self,
         now_unix_ms: u64,
     ) -> Result<Vec<DueUsageLimitResume>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare_cached(
                 "SELECT s.conversation_id, s.resume_turn_id, s.resume_at_unix_ms,
@@ -104,7 +104,7 @@ impl UsageLimitResumeLedger for SqliteLedger {
             &AgentChatPromptOrigin::UsageLimitResume {
                 resumes_turn_id: due.turn_id.clone(),
             },
-            None,
+            false,
             None,
         )?;
         transaction.commit().map_err(storage_error)?;

@@ -60,25 +60,28 @@ where
             ));
         }
     };
-    Ok(
-        match answer(open_turns, Path::new(&directory), &operation) {
-            Answer::Reply(result) => WorkspaceGitFrame::GitReply {
-                request_id,
-                directory,
-                result,
-            },
-            Answer::Failed(failure, status) => WorkspaceGitFrame::GitFailed {
-                request_id,
-                directory,
-                code: failure.code,
-                message: failure.message,
-                status,
-            },
-        },
-    )
+    let answer = answer(open_turns, Path::new(&directory), &operation);
+    Ok(reply(request_id, directory, answer))
 }
 
-enum Answer {
+pub(crate) fn reply(request_id: String, directory: String, answer: Answer) -> WorkspaceGitFrame {
+    match answer {
+        Answer::Reply(result) => WorkspaceGitFrame::GitReply {
+            request_id,
+            directory,
+            result,
+        },
+        Answer::Failed(failure, status) => WorkspaceGitFrame::GitFailed {
+            request_id,
+            directory,
+            code: failure.code,
+            message: failure.message,
+            status,
+        },
+    }
+}
+
+pub(crate) enum Answer {
     Reply(WorkspaceGitResult),
     Failed(WorkspaceGitFailure, Option<WorkspaceGitStatus>),
 }

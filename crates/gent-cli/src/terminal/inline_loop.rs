@@ -1,94 +1,26 @@
 use std::{
     collections::BTreeSet,
-    io::{self, Stdout},
+    io,
     time::{Duration, Instant},
 };
 
-use crossterm::{
-    event::{self, DisableBracketedPaste, EnableBracketedPaste, Event},
-    execute,
-    terminal::{disable_raw_mode, enable_raw_mode},
-};
+use crossterm::event::{self, Event};
 use ratatui::{
-    Terminal, TerminalOptions, Viewport,
-    backend::CrosstermBackend,
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Paragraph, Widget, Wrap},
 };
 
 use super::{
     effects,
     inline_items::{ScrollItem, scroll_items, spaced},
+    inline_screen::InlineScreen,
     inline_view::compose,
     input,
     render::selected_title,
     state::{UiCommand, UiState},
     terminal_loop::{TerminalPorts, require_interactive},
+    window_title::window_title,
 };
-
-struct InlineScreen {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
-    height: u16,
-}
-
-impl InlineScreen {
-    fn open() -> io::Result<Self> {
-        enable_raw_mode()?;
-        if let Err(error) = execute!(io::stdout(), EnableBracketedPaste) {
-            let _ = disable_raw_mode();
-            return Err(error);
-        }
-        Ok(Self {
-            terminal: inline_terminal(1)?,
-            height: 1,
-        })
-    }
-
-    fn fit(&mut self, height: u16) -> io::Result<()> {
-        if height != self.height {
-            self.terminal.clear()?;
-            self.terminal = inline_terminal(height)?;
-            self.height = height;
-        }
-        Ok(())
-    }
-
-    fn reset(&mut self) -> io::Result<()> {
-        self.terminal.clear()?;
-        self.terminal = inline_terminal(self.height)?;
-        Ok(())
-    }
-
-    fn insert(&mut self, lines: Vec<Line<'static>>) -> io::Result<()> {
-        if lines.is_empty() {
-            return Ok(());
-        }
-        let width = self.terminal.size()?.width;
-        let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
-        let height = u16::try_from(paragraph.line_count(width)).unwrap_or(u16::MAX);
-        self.terminal
-            .insert_before(height, |buffer| paragraph.render(buffer.area, buffer))
-    }
-}
-
-impl Drop for InlineScreen {
-    fn drop(&mut self) {
-        let _ = self.terminal.clear();
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), DisableBracketedPaste);
-        let _ = self.terminal.show_cursor();
-    }
-}
-
-fn inline_terminal(height: u16) -> io::Result<Terminal<CrosstermBackend<Stdout>>> {
-    Terminal::with_options(
-        CrosstermBackend::new(io::stdout()),
-        TerminalOptions {
-            viewport: Viewport::Inline(height),
-        },
-    )
-}
 
 #[derive(Default)]
 struct Scrollback {
@@ -188,7 +120,7 @@ pub(crate) fn run_inline(mut state: UiState, mut ports: TerminalPorts<'_>) -> io
     let mut turn_started: Option<Instant> = None;
     effects::refresh_workspace_git(&mut state, &mut ports, false);
     loop {
-        let size = screen.terminal.size()?;
+        let size = screen.sync()?;
         let (finished, pending) = scrollback.commit(&state, size.width);
         turn_started = state
             .turn_active()
@@ -200,30 +132,23 @@ pub(crate) fn run_inline(mut state: UiState, mut ports: TerminalPorts<'_>) -> io
             turn_started.map(|started| started.elapsed()),
             size.width,
         );
-        screen.fit(composition.height(size.width, size.height * 2 / 3))?;
-        screen.insert(finished)?;
-        screen
-            .terminal
-            .draw(|frame| composition.draw(frame, &state))?;
+        screen.fit(composition.height(size.height * 2 / 3))?;
+        screen.commit(&finished)?;
+        screen.draw(&composition, &state)?;
+        screen.show_title(window_title(&state))?;
         if event::poll(Duration::from_millis(100))? {
             let command = match event::read()? {
                 Event::Key(key) => input::command(key, state.chat_enabled()),
                 Event::Paste(value) if state.chat_enabled() => Some(UiCommand::Paste(value)),
-                Event::Resize(_, _) => {
-                    screen.reset()?;
-                    None
-                }
                 _ => None,
             };
             if let Some(command) = command.filter(|command| accepts(&state, command)) {
                 let quit =
                     effects::apply_command(&mut state, &mut ports, command, &mut |suspend| {
                         if suspend {
-                            screen.terminal.clear()?;
-                            disable_raw_mode()
+                            screen.suspend()
                         } else {
-                            enable_raw_mode()?;
-                            screen.reset()
+                            screen.resume()
                         }
                     })?;
                 if quit {

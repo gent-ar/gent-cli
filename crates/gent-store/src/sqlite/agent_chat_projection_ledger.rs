@@ -65,7 +65,7 @@ impl SqliteLedger {
         after_cursor: u64,
         limit: u16,
     ) -> Result<SummaryChanges, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let tail = connection
             .query_row(
                 "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
@@ -108,7 +108,7 @@ impl AgentChatProjectionLedger for SqliteLedger {
         limit: u16,
     ) -> Result<AgentChatProjectionPage, LedgerError> {
         validate_limit(limit)?;
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
                 "{COLUMNS} WHERE conversation_id = ?1 AND cursor > ?2 ORDER BY cursor ASC"
@@ -140,7 +140,7 @@ impl AgentChatProjectionLedger for SqliteLedger {
     ) -> Result<AgentChatProjectionTail, LedgerError> {
         validate_limit(transcript_limit)?;
         validate_limit(activity_limit)?;
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let cursor = connection
             .query_row(
                 "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events WHERE conversation_id = ?1",

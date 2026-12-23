@@ -11,7 +11,7 @@ use super::agent_chat_ledger::save_prompt_in;
 use super::liveness::{conversation_has_open_turn, turn_open, turn_phase};
 use super::queries::storage_error;
 
-const HALTED: &str = "EXISTS(SELECT 1 FROM agent_chat_projection_events e WHERE e.conversation_id = l.parent_conversation_id AND e.cursor > w.armed_cursor AND e.kind = 'activity' AND (json_extract(e.payload, '$.activity.type') = 'interruptRequested' OR json_extract(e.payload, '$.activity.type') = 'terminal' AND json_extract(e.payload, '$.activity.phase') IN ('interrupted', 'failed', 'dead') AND COALESCE(json_extract(e.payload, '$.activity.cause'), '') NOT IN ('steered', 'gentdRestarted')))";
+const HALTED: &str = "EXISTS(SELECT 1 FROM agent_chat_projection_events e INDEXED BY agent_chat_projection_events_by_activity_type WHERE e.conversation_id = l.parent_conversation_id AND e.cursor > w.armed_cursor AND e.kind = 'activity' AND json_extract(e.payload, '$.activity.type') IN ('interruptRequested', 'terminal') AND (json_extract(e.payload, '$.activity.type') = 'interruptRequested' OR json_extract(e.payload, '$.activity.phase') IN ('interrupted', 'failed', 'dead') AND COALESCE(json_extract(e.payload, '$.activity.cause'), '') NOT IN ('steered', 'gentdRestarted')))";
 const HIDDEN_TURN: &str = "EXISTS(SELECT 1 FROM agent_chat_hidden_turns h WHERE h.turn_id = COALESCE((SELECT p.turn_id FROM agent_chat_projection_turns p WHERE p.conversation_id = l.parent_conversation_id AND p.turn_id = l.created_turn_id AND w.armed_cursor BETWEEN p.first_projection_cursor AND p.last_projection_cursor), (SELECT p.turn_id FROM agent_chat_projection_turns p WHERE p.conversation_id = l.parent_conversation_id AND p.first_projection_cursor <= w.armed_cursor ORDER BY p.first_projection_cursor DESC LIMIT 1), l.created_turn_id))";
 const ARMED: &str = "agent_chat_conversation_wakes w JOIN agent_chat_conversation_links l ON l.child_conversation_id = w.child_conversation_id";
 
@@ -49,7 +49,7 @@ impl ConversationDelegationLedger for SqliteLedger {
     }
 
     fn awaits_delegations(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 &format!(
                     "SELECT EXISTS(SELECT 1 FROM {ARMED} WHERE l.parent_conversation_id = ?1)"
@@ -81,10 +81,10 @@ impl ConversationDelegationLedger for SqliteLedger {
     }
 
     fn take_halted_delegations(&self) -> Result<Vec<String>, LedgerError> {
-        let mut connection = self.lock()?;
-        if !any_armed(&connection)? {
+        if armed_below(&*self.read()?, HALTED, [])?.is_empty() {
             return Ok(Vec::new());
         }
+        let mut connection = self.lock()?;
         let transaction = immediate(&mut connection)?;
         let halted = armed_below(&transaction, HALTED, [])?;
         forget(&transaction, &halted)?;
@@ -93,7 +93,7 @@ impl ConversationDelegationLedger for SqliteLedger {
     }
 
     fn due_conversation_wakes(&self) -> Result<Vec<ConversationWake>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         if !any_armed(&connection)? {
             return Ok(Vec::new());
         }
@@ -181,7 +181,7 @@ impl ConversationDelegationLedger for SqliteLedger {
             },
             None,
             &AgentChatPromptOrigin::LinkedCompletion { conversation_ids },
-            None,
+            false,
             None,
         )?;
         transaction.commit().map_err(storage_error)?;
@@ -189,7 +189,7 @@ impl ConversationDelegationLedger for SqliteLedger {
     }
 
     fn running_linked_conversations(&self, conversation_id: &str) -> Result<usize, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 &format!("WITH RECURSIVE above(id) AS (SELECT ?1 UNION SELECT l.parent_conversation_id FROM agent_chat_conversation_links l JOIN above ON l.child_conversation_id = above.id), tree(id) AS (SELECT l.child_conversation_id FROM agent_chat_conversation_links l JOIN above ON l.parent_conversation_id = above.id UNION SELECT l.child_conversation_id FROM agent_chat_conversation_links l JOIN tree ON l.parent_conversation_id = tree.id) SELECT count(*) FROM tree WHERE EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id = tree.id AND {})", turn_open("t")),
                 [conversation_id],
@@ -214,7 +214,7 @@ pub(super) fn forget_hidden(
 
 fn settled(wake: &str) -> String {
     format!(
-        "EXISTS(SELECT 1 FROM turns any_turn WHERE any_turn.conversation_id = {wake}.child_conversation_id) AND NOT EXISTS(SELECT 1 FROM turns open_turn WHERE open_turn.conversation_id = {wake}.child_conversation_id AND {}) AND NOT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes below JOIN agent_chat_conversation_links below_l ON below_l.child_conversation_id = below.child_conversation_id WHERE below_l.parent_conversation_id = {wake}.child_conversation_id)",
+        "EXISTS(SELECT 1 FROM runs any_run CROSS JOIN turns any_turn ON any_turn.run_id = any_run.run_id WHERE any_run.conversation_id = {wake}.child_conversation_id) AND NOT EXISTS(SELECT 1 FROM turns open_turn WHERE open_turn.conversation_id = {wake}.child_conversation_id AND {}) AND NOT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes below JOIN agent_chat_conversation_links below_l ON below_l.child_conversation_id = below.child_conversation_id WHERE below_l.parent_conversation_id = {wake}.child_conversation_id)",
         turn_open("open_turn")
     )
 }

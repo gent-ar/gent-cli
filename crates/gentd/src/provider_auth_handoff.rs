@@ -29,14 +29,19 @@ impl StandaloneProviderAuthPort {
         let handoff = session
             .and_then(|session| session.device_login.as_ref())
             .and_then(CodexDeviceLogin::handoff);
+        let sign_in_page = session
+            .filter(|_| status.lifecycle == ProviderAuthLifecycle::Verifying)
+            .and_then(|session| session.login.as_ref())
+            .and_then(|login| login.sign_in_page(provider));
         ProviderAuthFrame::HandoffState {
             request_id,
-            state: ProviderAuthHandoffState {
+            state: Box::new(ProviderAuthHandoffState {
                 status,
                 challenge,
                 methods,
                 handoff,
-            },
+                sign_in_page,
+            }),
         }
     }
 

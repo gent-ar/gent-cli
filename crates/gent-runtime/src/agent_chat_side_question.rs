@@ -173,12 +173,14 @@ impl<L: Clone + AgentChatReadLedger + AgentChatSideQuestionLedger> AgentChatSide
         let prompt = render_prompt(&bounded_excerpt(&events), question);
         let provider = detail.summary.selection.provider;
         let runner = resolve_runner(provider, detail.summary.execution_path())?;
-        Ok(runner.run_summary(
-            provider_name(provider),
-            detail.summary.account_id.as_deref(),
-            &detail.summary.selection.model,
-            &prompt,
-        )?)
+        Ok(runner
+            .run_summary(
+                provider_name(provider),
+                detail.summary.account_id.as_deref(),
+                &detail.summary.selection.model,
+                &prompt,
+            )?
+            .text)
     }
 }
 

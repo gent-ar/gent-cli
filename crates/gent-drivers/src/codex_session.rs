@@ -8,6 +8,7 @@ mod phase;
 mod responses;
 mod settings;
 mod steer;
+mod text_only;
 mod types;
 mod wire;
 pub use settings::CodexSettingsOutcome;
@@ -184,6 +185,7 @@ impl CodexAppServerSession {
         matches!(
             self.phase,
             CodexSessionPhase::AwaitInitialize { .. }
+                | CodexSessionPhase::AwaitUserConfig { .. }
                 | CodexSessionPhase::AwaitThread { .. }
                 | CodexSessionPhase::AwaitDefaultModel { .. }
                 | CodexSessionPhase::ConfirmResumeUnavailable { .. }

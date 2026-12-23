@@ -18,7 +18,7 @@ pub(super) struct StoredAccount {
 
 impl SqliteLedger {
     pub fn provider_accounts(&self) -> Result<Vec<ProviderAccount>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare("SELECT account_id, provider, label, created_at_unix_ms FROM provider_accounts WHERE removed_at_unix_ms IS NULL ORDER BY provider, created_at_unix_ms, account_id")
             .map_err(storage_error)?;
@@ -49,12 +49,12 @@ impl SqliteLedger {
         &self,
         account_id: &str,
     ) -> Result<AgentChatProvider, LedgerError> {
-        let stored = live(&*self.lock()?, account_id)?;
+        let stored = live(&*self.read()?, account_id)?;
         super::agent_chat_read_ledger::provider(&stored.provider)
     }
 
     pub fn run_provider_account(&self, run_id: &str) -> Result<Option<String>, LedgerError> {
-        super::agent_chat_runs::account(&*self.lock()?, run_id)
+        super::agent_chat_runs::account(&*self.read()?, run_id)
     }
 
     pub fn add_provider_account(
@@ -130,7 +130,7 @@ impl SqliteLedger {
 
     fn saved_account(&self, account_id: &str, label: &str) -> Result<ProviderAccount, LedgerError> {
         let (provider, created_at_unix_ms) = self
-            .lock()?
+            .read()?
             .query_row(
                 "SELECT provider, created_at_unix_ms FROM provider_accounts WHERE account_id = ?1",
                 [account_id],

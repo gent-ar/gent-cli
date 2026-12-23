@@ -336,3 +336,40 @@ fn a_mode_switch_mid_turn_keeps_turn_blocked_commands_blocked() {
         "commandBlockedByActiveTurn"
     );
 }
+
+#[test]
+fn commands_repeated_after_a_restart_return_their_outcome_and_apply_nothing_twice() {
+    use gent_ports::{ConversationLedger, Ledger};
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = runtime(directory.path());
+    let conversation_id = create(
+        &runtime,
+        directory.path(),
+        "repeat",
+        AgentChatProvider::Codex,
+        "gpt-5.6",
+    );
+    let commands = [
+        ("effort", "HIGH"),
+        ("new", ""),
+        ("reset", ""),
+        ("provider", "claude"),
+    ];
+    let run = |(name, arguments): (&str, &str)| {
+        invoke(&runtime, name, Some(&conversation_id), name, arguments).unwrap()
+    };
+    let first = commands.map(run);
+    let ledger = &runtime.transcript_import_ledger;
+    let stored = || {
+        (
+            ledger.list_conversations().unwrap(),
+            run_selection(&runtime, &conversation_id),
+        )
+    };
+    let before = stored();
+    ledger.close_ingress(gent_types::HostEpoch(1)).unwrap();
+    ledger.fence_and_open(gent_types::HostEpoch(1)).unwrap();
+    assert_eq!(commands.map(run), first);
+    assert_eq!(stored(), before);
+    assert!(invoke(&runtime, "effort", Some(&conversation_id), "effort", "low").is_err());
+}

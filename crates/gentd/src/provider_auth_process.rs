@@ -5,7 +5,7 @@ use std::{
 };
 
 use gent_drivers::{
-    ProcessLauncher, ProviderHome,
+    ProcessLauncher, ProviderHome, SystemLauncher,
     interrupt::{ProcessTreeControl, ProcessTreeSignal},
     lock::capture,
     supervisor::{LaunchIntent, ProviderLaunch, ProviderProcess},
@@ -145,7 +145,12 @@ pub(super) fn launch(
     home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<AuthProcess, String> {
-    let process = launch_interactive(provider, lock, arguments, home, control)?;
+    without_input(launch_interactive(
+        provider, lock, arguments, home, control,
+    )?)
+}
+
+fn without_input(process: AuthProcess) -> Result<AuthProcess, String> {
     process
         .close_stdin()
         .map_err(|_| "provider authentication process could not start".to_owned())?;
@@ -159,15 +164,27 @@ pub(super) fn launch_interactive(
     home: &ProviderHome,
     control: &OrdinaryLifecycleControl,
 ) -> Result<AuthProcess, String> {
-    let permit = control.acquire_operation().map_err(|_| {
-        "provider authentication is unavailable during runtime maintenance".to_owned()
-    })?;
     let limit = if arguments == ["--version"] {
         VERSION_OUTPUT_BYTES
     } else {
         AUTH_OUTPUT_BYTES
     };
-    let process = crate::node_runtime_lock::standalone_provider_launcher(limit)
+    let launcher = crate::node_runtime_lock::standalone_provider_launcher(limit);
+    launch_with(&launcher, provider, lock, arguments, home, control)
+}
+
+fn launch_with(
+    launcher: &SystemLauncher,
+    provider: ProviderAuthProvider,
+    lock: &RunVersionLock,
+    arguments: &[&str],
+    home: &ProviderHome,
+    control: &OrdinaryLifecycleControl,
+) -> Result<AuthProcess, String> {
+    let permit = control.acquire_operation().map_err(|_| {
+        "provider authentication is unavailable during runtime maintenance".to_owned()
+    })?;
+    let process = launcher
         .launch(&ProviderLaunch {
             permission_binding: None,
             run_id: None,
@@ -184,10 +201,23 @@ pub(super) fn launch_interactive(
     Ok(AuthProcess::new(process, permit))
 }
 
-pub(super) fn login_arguments(provider: ProviderAuthProvider) -> &'static [&'static str] {
-    match provider {
-        ProviderAuthProvider::Claude => &["auth", "login"],
-        ProviderAuthProvider::Codex => &["login"],
+pub(super) fn launch_login(
+    provider: ProviderAuthProvider,
+    lock: &RunVersionLock,
+    home: &ProviderHome,
+    control: &OrdinaryLifecycleControl,
+) -> Result<AuthProcess, String> {
+    let arguments = match provider {
+        ProviderAuthProvider::Claude => &["auth", "login"][..],
+        ProviderAuthProvider::Codex => &["login"][..],
+    };
+    let launcher = crate::node_runtime_lock::standalone_provider_launcher(AUTH_OUTPUT_BYTES)
+        .owning_only_the_program();
+    let process = launch_with(&launcher, provider, lock, arguments, home, control)?;
+    if provider.accepts_sign_in_code() {
+        Ok(process)
+    } else {
+        without_input(process)
     }
 }
 

@@ -120,6 +120,7 @@ pub(crate) fn client_capabilities() -> CapabilitySet {
     capabilities.extend([
         CONVERSATION_CONTENT_CAPABILITY.into(),
         WORKSPACE_GIT_CAPABILITY.into(),
+        gent_protocol::WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY.into(),
         MODEL_CATALOG_CAPABILITY.into(),
         PROMPT_TEMPLATES_CAPABILITY.into(),
         WORKSPACE_DOCUMENTS_CAPABILITY.into(),

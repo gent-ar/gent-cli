@@ -43,6 +43,7 @@ mod speech_cli;
 mod terminal;
 mod terminal_browser;
 mod terminal_preferences;
+mod terminal_record;
 mod update_check;
 mod update_command;
 mod update_handoff;

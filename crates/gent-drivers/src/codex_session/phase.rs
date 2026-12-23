@@ -8,6 +8,10 @@ pub(super) enum CodexSessionPhase {
         request_id: u64,
         config: CodexSessionConfig,
     },
+    AwaitUserConfig {
+        request_id: u64,
+        config: CodexSessionConfig,
+    },
     AwaitThread {
         request_id: u64,
         resumed_thread_id: Option<String>,
@@ -52,6 +56,7 @@ pub(super) enum CodexSessionPhase {
 pub(super) fn matches_response(phase: &CodexSessionPhase, response_id: u64) -> bool {
     match phase {
         CodexSessionPhase::AwaitInitialize { request_id, .. }
+        | CodexSessionPhase::AwaitUserConfig { request_id, .. }
         | CodexSessionPhase::AwaitDefaultModel { request_id, .. }
         | CodexSessionPhase::AwaitThread { request_id, .. }
         | CodexSessionPhase::ConfirmResumeUnavailable { request_id }

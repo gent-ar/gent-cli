@@ -16,8 +16,9 @@ where
     P: ProviderProcess,
 {
     pub fn start(&mut self, start: ClaudeRunStart) -> Result<(), ClaudeRunnerError> {
-        let input = input::input_frame(&start)?;
-        self.launch(start, Some(&input))
+        let uuid = super::messages::fresh_uuid();
+        let input = input::input_frame(&start, &uuid)?;
+        self.launch(start, Some((uuid, &input)))
     }
 
     pub fn spawn_awaiting_input(&mut self, start: ClaudeRunStart) -> Result<(), ClaudeRunnerError> {
@@ -30,7 +31,7 @@ where
     fn launch(
         &mut self,
         start: ClaudeRunStart,
-        input: Option<&[u8]>,
+        input: Option<(String, &[u8])>,
     ) -> Result<(), ClaudeRunnerError> {
         if self.runs.contains_key(&start.run_id) {
             return Err(ClaudeRunnerError::AlreadyActive);
@@ -40,9 +41,10 @@ where
         }
         let plans_for_review = start.turn_options.plans_for_review();
         let mut messages = super::messages::WrittenMessages::default();
-        if input.is_some() {
-            messages.written(&start.message_id);
-        }
+        let input = input.map(|(uuid, frame)| {
+            messages.written(uuid, &start.message_id);
+            frame
+        });
         let output = ProviderOutputPump::new(
             MAX_OUTPUT_CHUNK_BYTES,
             MAX_PROVIDER_FRAME_BYTES,

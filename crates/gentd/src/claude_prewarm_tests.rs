@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
-use gent_ports::{AgentChatReadLedger, AgentChatSelectionLedger, ConversationLedger, Ledger};
+use gent_ports::{
+    AgentChatArchiveLedger, AgentChatReadLedger, AgentChatSelectionLedger, ConversationLedger,
+    Ledger,
+};
 use gent_protocol::ProviderWarmOutcome;
 use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatRunId,
@@ -30,6 +33,70 @@ fn warm(
         })
         .unwrap()
         .unwrap()
+}
+
+fn rename(pool: &Pool, conversation: &AgentChatConversationId, title: &str) {
+    pool.ledger
+        .rename_agent_chat_conversation(
+            &ReceiptId(format!("rename-{title}")),
+            HostEpoch(1),
+            conversation,
+            Some(title),
+        )
+        .unwrap();
+}
+
+fn launched_names(pool: &Pool) -> Vec<Option<String>> {
+    let state = pool.runner.0.lock().unwrap();
+    state
+        .prepared
+        .iter()
+        .map(|start| {
+            let mut arguments = Vec::new();
+            start.turn_options.append_arguments(&mut arguments);
+            let flag = arguments.iter().position(|argument| argument == "--name")?;
+            arguments.get(flag + 1).cloned()
+        })
+        .collect()
+}
+
+#[test]
+fn claude_launches_under_the_conversations_name_once_it_has_a_title() {
+    let mut pool = Pool::new(4);
+    let untitled = pool.conversation("a");
+    let titled = pool.conversation("b");
+    let warmed = pool.conversation("c");
+    let title = "Spanish storms and weather videos";
+    rename(&pool, &titled, title);
+    rename(&pool, &warmed, "The tide tables");
+
+    pool.send(&untitled, "hello");
+    pool.send(&titled, "hello");
+    warm(&mut pool, &warmed, Instant::now());
+
+    assert_eq!(
+        launched_names(&pool),
+        [
+            None,
+            Some("spanish-storms-weather-videos".into()),
+            Some("tide-tables".into())
+        ]
+    );
+}
+
+#[test]
+fn a_title_that_arrives_after_a_claude_warm_up_keeps_the_warm_process() {
+    let mut pool = Pool::new(4);
+    let conversation = pool.conversation("a");
+    warm(&mut pool, &conversation, Instant::now());
+    rename(&pool, &conversation, "Spanish storms");
+
+    pool.send(&conversation, "hello");
+
+    let (starts, releases, submitted) = observed(&pool);
+    assert_eq!(starts, ["run-a"]);
+    assert!(releases.is_empty());
+    assert_eq!(submitted.len(), 1);
 }
 
 fn reap(pool: &mut Pool, now: Instant) {

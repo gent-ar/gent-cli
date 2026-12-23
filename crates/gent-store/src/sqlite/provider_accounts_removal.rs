@@ -13,7 +13,7 @@ impl SqliteLedger {
     pub fn removed_provider_accounts(
         &self,
     ) -> Result<Vec<(AgentChatProvider, String)>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare("SELECT account_id, provider FROM provider_accounts WHERE removed_at_unix_ms IS NOT NULL")
             .map_err(storage_error)?;
@@ -75,7 +75,7 @@ impl SqliteLedger {
         &self,
         account_id: &str,
     ) -> Result<Option<ProviderAccountSignOut>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT sign_out FROM provider_accounts WHERE account_id = ?1",
                 [account_id],

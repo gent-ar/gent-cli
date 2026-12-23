@@ -1,5 +1,6 @@
 use crate::{
     api::RuntimeApi,
+    text_only_run::Requester,
     transport::{off_runtime, write_error},
 };
 use gent_protocol::{WORKSPACE_GIT_CAPABILITY, WorkspaceGitFrame, write_json_frame};
@@ -17,16 +18,16 @@ where
     S: AsyncWrite + Unpin,
     R: RuntimeApi,
 {
-    if !capabilities
-        .0
-        .iter()
-        .any(|item| item == WORKSPACE_GIT_CAPABILITY)
-    {
+    let negotiated = |capability: &str| capabilities.0.iter().any(|item| item == capability);
+    if !negotiated(WORKSPACE_GIT_CAPABILITY) {
         return Ok(false);
     }
     let Ok(frame) = serde_json::from_value::<WorkspaceGitFrame>(raw.clone()) else {
         return Ok(false);
     };
+    if !frame.operation_capability().is_none_or(negotiated) {
+        return Ok(false);
+    }
     if !matches!(
         frame,
         WorkspaceGitFrame::GitRequest { .. }
@@ -41,7 +42,12 @@ where
         .await?;
         return Ok(true);
     }
-    match off_runtime(runtime, move |runtime| runtime.workspace_git(frame)).await? {
+    let requester = Requester::default();
+    match off_runtime(runtime, move |runtime| {
+        runtime.workspace_git(frame, requester)
+    })
+    .await?
+    {
         Ok(reply) => write_json_frame(stream, &reply).await?,
         Err(rejection) => rejection.write(stream).await?,
     }

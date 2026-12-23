@@ -13,7 +13,7 @@ const MAX_PAGE_LIMIT: u16 = 100;
 
 impl TurnFollowReader for SqliteLedger {
     fn turn_follow_host_epoch(&self) -> Result<HostEpoch, LedgerError> {
-        Ok(host_ingress(&*self.lock()?)?.epoch)
+        Ok(host_ingress(&*self.read()?)?.epoch)
     }
 
     fn turn_follow_page(
@@ -31,7 +31,7 @@ impl TurnFollowReader for SqliteLedger {
         }
         let after = i64::try_from(after_cursor)
             .map_err(|_| LedgerError::Invariant("transcript cursor exceeds SQLite range".into()))?;
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let turn = connection
             .query_row(
                 &format!(

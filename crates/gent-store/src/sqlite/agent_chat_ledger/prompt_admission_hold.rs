@@ -40,7 +40,7 @@ pub(super) fn hold(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
     require_open(&transaction, host_epoch)?;
-    let Some(prompt) = held_send_prompt(&transaction, prompt_receipt_id)? else {
+    let Some(prompt) = held_prompt(&transaction, prompt_receipt_id)? else {
         return Ok(());
     };
     if recorded(&transaction, &prompt, &["promptHeld"])? {
@@ -68,7 +68,7 @@ pub(super) fn admission(
     prompt_receipt_id: &ReceiptId,
 ) -> Result<PromptAdmission, LedgerError> {
     let state = ledger
-        .lock()?
+        .read()?
         .query_row(
             "SELECT d.state FROM agent_chat_prompt_receipts p JOIN receipts r ON r.idempotency_key = p.idempotency_key JOIN agent_chat_prompt_dispatches d ON d.message_id = p.message_id WHERE r.receipt_id = ?1",
             params![prompt_receipt_id.0],
@@ -87,7 +87,7 @@ pub(super) fn turn_id(
     ledger: &SqliteLedger,
     receipt_id: &ReceiptId,
 ) -> Result<String, LedgerError> {
-    ledger.lock()?.query_row(
+    ledger.read()?.query_row(
         "SELECT p.turn_id FROM agent_chat_prompt_receipts p JOIN receipts r ON r.idempotency_key = p.idempotency_key WHERE r.receipt_id = ?1",
         params![receipt_id.0], |row| row.get(0),
     ).map_err(storage_error)
@@ -99,10 +99,15 @@ pub(crate) fn clear(
     host_epoch: HostEpoch,
     exit: HoldExit,
 ) -> Result<(), LedgerError> {
-    let Some(prompt) = admitted_prompt(transaction, message_id)? else {
+    let Some((prompt, queued)) = admitted_prompt(transaction, message_id)? else {
         return Ok(());
     };
-    if !recorded(transaction, &prompt, &["promptHeld"])?
+    let leaves_view = if queued {
+        exit == HoldExit::Canceled
+    } else {
+        recorded(transaction, &prompt, &["promptHeld"])?
+    };
+    if !leaves_view
         || ["released", "canceled"]
             .into_iter()
             .try_fold(false, |found, suffix| {
@@ -153,13 +158,13 @@ pub(super) fn scope(prompt: &HeldPrompt, host_epoch: HostEpoch) -> ConversationA
     }
 }
 
-pub(super) fn held_send_prompt(
+pub(super) fn held_prompt(
     transaction: &Transaction<'_>,
     prompt_receipt_id: &ReceiptId,
 ) -> Result<Option<HeldPrompt>, LedgerError> {
     transaction
         .query_row(
-            "SELECT m.message_id, m.conversation_id, m.run_id, m.turn_id FROM agent_chat_prompt_receipts p JOIN receipts r ON r.idempotency_key = p.idempotency_key JOIN conversation_messages m ON m.message_id = p.message_id JOIN agent_chat_prompt_dispatches d ON d.message_id = p.message_id WHERE r.receipt_id = ?1 AND p.disposition = 'send' AND d.state IN ('awaiting_readiness', 'provisioning')",
+            "SELECT m.message_id, m.conversation_id, m.run_id, m.turn_id FROM agent_chat_prompt_receipts p JOIN receipts r ON r.idempotency_key = p.idempotency_key JOIN conversation_messages m ON m.message_id = p.message_id JOIN agent_chat_prompt_dispatches d ON d.message_id = p.message_id WHERE r.receipt_id = ?1 AND d.state IN ('awaiting_readiness', 'provisioning')",
             params![prompt_receipt_id.0],
             decode,
         )
@@ -170,12 +175,12 @@ pub(super) fn held_send_prompt(
 fn admitted_prompt(
     transaction: &Transaction<'_>,
     message_id: &str,
-) -> Result<Option<HeldPrompt>, LedgerError> {
+) -> Result<Option<(HeldPrompt, bool)>, LedgerError> {
     transaction
         .query_row(
-            "SELECT message_id, conversation_id, run_id, turn_id FROM conversation_messages WHERE message_id = ?1",
+            "SELECT m.message_id, m.conversation_id, m.run_id, m.turn_id, p.disposition = 'queue' FROM conversation_messages m JOIN agent_chat_prompt_receipts p ON p.message_id = m.message_id WHERE m.message_id = ?1",
             params![message_id],
-            decode,
+            |row| Ok((decode(row)?, row.get(4)?)),
         )
         .optional()
         .map_err(storage_error)

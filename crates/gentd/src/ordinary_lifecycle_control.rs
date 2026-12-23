@@ -4,9 +4,19 @@
 //! keep prompt admission closed until durable recovery has completely drained, and to close it
 //! before beginning a graceful owner-proven shutdown.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use tokio::sync::watch;
+
+const FIRST_RETRY: Duration = Duration::from_millis(500);
+const LAST_RETRY: Duration = Duration::from_secs(60);
+
+pub(crate) fn retry_after(previous: Option<Duration>) -> Duration {
+    previous.map_or(FIRST_RETRY, |waited| (waited * 2).min(LAST_RETRY))
+}
 
 /// Process-local lifecycle phase visible to the future authority composition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -200,6 +210,23 @@ impl OrdinaryLifecycleControl {
                 .changed()
                 .await
                 .map_err(|_| OrdinaryPromptAdmissionError::RecoveryInProgress)?;
+        }
+    }
+
+    pub(crate) async fn next_commit(
+        &self,
+        commits: &mut watch::Receiver<u64>,
+        settle: Duration,
+        recheck: Option<Duration>,
+    ) -> bool {
+        tokio::select! {
+            () = self.shutdown_requested() => return false,
+            () = tokio::time::sleep(recheck.unwrap_or_default()), if recheck.is_some() => return true,
+            changed = commits.changed() => if changed.is_err() { return false },
+        }
+        tokio::select! {
+            () = self.shutdown_requested() => false,
+            () = tokio::time::sleep(settle) => true,
         }
     }
 

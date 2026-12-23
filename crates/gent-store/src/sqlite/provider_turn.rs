@@ -4,6 +4,8 @@ use rusqlite::{TransactionBehavior, params};
 
 use super::{SqliteLedger, agent_chat_ledger::require_open, queries::storage_error};
 
+pub(super) const NEXT_SEQUENCE: &str = "SELECT COALESCE(MAX(t.sequence), 0) + 1 FROM runs r CROSS JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND EXISTS (SELECT 1 FROM runs WHERE run_id = ?2 AND conversation_id = ?1)";
+
 pub(super) fn start(
     ledger: &SqliteLedger,
     conversation_id: &str,
@@ -17,11 +19,9 @@ pub(super) fn start(
     require_open(&transaction, host_epoch)?;
     super::agent_chat_runs::require_account(&transaction, run_id)?;
     let sequence = transaction
-        .query_row(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM turns WHERE conversation_id = ?1 AND EXISTS (SELECT 1 FROM runs WHERE run_id = ?2 AND conversation_id = ?1)",
-            params![conversation_id, run_id],
-            |row| row.get::<_, u64>(0),
-        )
+        .query_row(NEXT_SEQUENCE, [conversation_id, run_id], |row| {
+            row.get::<_, u64>(0)
+        })
         .map_err(storage_error)?;
     let turn_id = format!("{run_id}:provider:{sequence}");
     transaction

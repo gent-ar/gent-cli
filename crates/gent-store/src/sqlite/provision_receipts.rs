@@ -15,7 +15,7 @@ impl SqliteLedger {
         &self,
         command: &Command,
     ) -> Result<Option<Receipt>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         bound_receipt(&connection, command)
     }
 }

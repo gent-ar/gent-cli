@@ -1,9 +1,9 @@
 use super::{SqliteLedger, conversation_activity_ledger, queries};
 use gent_ports::{LedgerError, PendingPermissionLedger};
 use gent_types::{
-    AgentChatConversationId, AgentChatRunId, ConversationActivityFact, ConversationActivityScope,
-    DecisionOutcome, Event, PermissionDecisionBinding, PermissionDecisionRequest, PolicyRecord,
-    Receipt, ReceiptId,
+    AgentChatConversationId, AgentChatRunId, AnsweredFiles, ConversationActivityFact,
+    ConversationActivityScope, DecisionOutcome, Event, PermissionDecisionBinding,
+    PermissionDecisionRequest, PolicyRecord, Receipt, ReceiptId,
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
@@ -53,14 +53,14 @@ impl PendingPermissionLedger for SqliteLedger {
         conversation_id: &AgentChatConversationId,
         run_id: &AgentChatRunId,
     ) -> Result<Option<PermissionDecisionRequest>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         connection.query_row(&format!("SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id=?1 AND p.run_id=?2 AND {}", super::liveness::permission_live("p")), params![conversation_id.0,run_id.0], |row| row.get::<_,String>(0)).optional().map_err(queries::storage_error)?.map(|json| serde_json::from_str(&json).map_err(|e| LedgerError::Storage(e.to_string()))).transpose()
     }
     fn conversation_pending_permission(
         &self,
         conversation_id: &AgentChatConversationId,
     ) -> Result<Option<PermissionDecisionRequest>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         connection.query_row(&format!("SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id=?1 AND {} ORDER BY p.rowid DESC LIMIT 1", super::liveness::permission_live("p")), params![conversation_id.0], |row| row.get::<_,String>(0)).optional().map_err(queries::storage_error)?.map(|json| serde_json::from_str(&json).map_err(|e| LedgerError::Storage(e.to_string()))).transpose()
     }
     fn settle_pending_permission(
@@ -85,6 +85,7 @@ impl PendingPermissionLedger for SqliteLedger {
         binding: &PermissionDecisionBinding,
         grant: Option<&PolicyRecord>,
         outcome: DecisionOutcome,
+        answered_files: &[AnsweredFiles],
     ) -> Result<(), LedgerError> {
         let mut connection = self.lock()?;
         let transaction = connection
@@ -94,7 +95,11 @@ impl PendingPermissionLedger for SqliteLedger {
             serde_json::to_string(binding).map_err(|e| LedgerError::Storage(e.to_string()))?;
         let changed = transaction.execute("DELETE FROM pending_provider_permissions WHERE decision_id=?1 AND conversation_id=?2 AND run_id=?3 AND binding_json=?4", params![binding.decision_id.0, binding.conversation_id.0, binding.run_id.0, binding_json]).map_err(queries::storage_error)?;
         if changed == 1 {
-            append_activity(&transaction, binding, Change::Settled(outcome))?;
+            append_activity(
+                &transaction,
+                binding,
+                Change::Settled(outcome, answered_files),
+            )?;
             if let Some(grant) = grant {
                 super::policies::save_in(&transaction, grant)?;
             }
@@ -105,25 +110,25 @@ impl PendingPermissionLedger for SqliteLedger {
         &self,
         binding: &PermissionDecisionBinding,
     ) -> Result<Option<Receipt>, LedgerError> {
-        queries::find_receipt(&*self.lock()?, &binding.request_idempotency_key)
+        queries::find_receipt(&*self.read()?, &binding.request_idempotency_key)
     }
 }
 
 enum Change<'a> {
     Pending(&'a PermissionDecisionRequest),
-    Settled(DecisionOutcome),
+    Settled(DecisionOutcome, &'a [AnsweredFiles]),
 }
 
-const CANCELLED: Change<'static> = Change::Settled(DecisionOutcome::Cancelled);
+const CANCELLED: Change<'static> = Change::Settled(DecisionOutcome::Cancelled, &[]);
 
 fn append_activity(
     transaction: &rusqlite::Transaction<'_>,
     binding: &PermissionDecisionBinding,
     change: Change<'_>,
 ) -> Result<(), LedgerError> {
-    let (pending, outcome) = match change {
-        Change::Pending(request) => (Some(request), None),
-        Change::Settled(outcome) => (None, Some(outcome)),
+    let (pending, outcome, answered_files) = match change {
+        Change::Pending(request) => (Some(request), None, &[][..]),
+        Change::Settled(outcome, files) => (None, Some(outcome), files),
     };
     let state = if pending.is_some() {
         "pending"
@@ -176,6 +181,7 @@ fn append_activity(
             scope,
             decision_id: binding.decision_id.0.clone(),
             outcome,
+            answer_attachments: answered_files.to_vec(),
         }
     };
     conversation_activity_ledger::append(transaction, &fact)?;

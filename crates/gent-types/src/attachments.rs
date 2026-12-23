@@ -36,6 +36,17 @@ pub struct AttachmentReference {
     pub byte_len: u64,
 }
 
+impl From<&AttachmentMetadata> for AttachmentReference {
+    fn from(metadata: &AttachmentMetadata) -> Self {
+        Self {
+            attachment_id: metadata.attachment_id.clone(),
+            display_name: metadata.display_name.clone(),
+            media_type: metadata.media_type.clone(),
+            byte_len: metadata.byte_len,
+        }
+    }
+}
+
 /// Durable receipt-scoped progress for one local attachment transfer.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

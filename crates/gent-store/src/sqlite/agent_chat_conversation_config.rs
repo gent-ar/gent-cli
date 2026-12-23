@@ -20,6 +20,9 @@ pub(super) fn save(
         ));
     }
     let latest = current(&transaction, &config.conversation_id.0)?;
+    if latest.as_ref() == Some(config) {
+        return Ok(());
+    }
     let next = latest.as_ref().map_or(Ok(1), |current| {
         current
             .revision
@@ -60,7 +63,7 @@ pub(super) fn current_conversation_config(
     ledger: &SqliteLedger,
     conversation_id: &str,
 ) -> Result<Option<AgentChatConversationConfigRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     current(&connection, conversation_id)
 }
 

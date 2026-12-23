@@ -63,7 +63,7 @@ impl ProvisionedProviderLockLedger for SqliteLedger {
         &self,
         provider: &str,
     ) -> Result<Option<ProvisionedProviderInstallation>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT provider, canonical_path, file_identity, digest_sha256, version, compatibility_entry, package_name, package_version, package_integrity, package_policy_digest_sha256, node_runtime_digest_sha256, release_artifact_digest_sha256, receipt_fingerprint_sha256 FROM provisioned_provider_locks WHERE provider = ?1 ORDER BY installation_ordinal DESC LIMIT 1",
                 [provider],

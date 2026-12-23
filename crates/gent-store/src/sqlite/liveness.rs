@@ -4,7 +4,8 @@ use rusqlite::{Connection, OptionalExtension};
 use super::queries::storage_error;
 
 pub(super) const EPOCH: &str = "(SELECT epoch FROM host_state WHERE singleton = 1)";
-const TERMINAL: &str = "('completed', 'interrupted', 'cancelled', 'failed')";
+pub(super) const TERMINAL: &str = "('completed', 'interrupted', 'cancelled', 'failed')";
+pub(super) const MAY_READ_PENDING: &str = "('pending', 'claimed')";
 
 pub(super) fn floor(connection: &Connection) -> Result<u64, LedgerError> {
     connection
@@ -74,7 +75,7 @@ pub(super) fn permission_live(permission: &str) -> String {
     format!("json_extract({permission}.binding_json, '$.hostEpoch') = {EPOCH}")
 }
 
-fn not_begun(turn: &str) -> String {
+pub(super) fn not_begun(turn: &str) -> String {
     format!(
         "EXISTS(SELECT 1 FROM conversation_messages unbegun_m JOIN agent_chat_prompt_dispatches unbegun_d ON unbegun_d.message_id = unbegun_m.message_id WHERE unbegun_m.turn_id = {turn}.turn_id AND {} IN ('awaiting_readiness', 'provisioning', 'pending'))",
         dispatch_state("unbegun_d")

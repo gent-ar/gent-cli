@@ -22,6 +22,7 @@ const INPUT_ROWS: usize = 6;
 const PICKER_ROWS: u16 = 10;
 
 pub(crate) struct Composition {
+    width: u16,
     pub(crate) live: Vec<Line<'static>>,
     pub(crate) picker: bool,
     pub(crate) prompt: Vec<String>,
@@ -36,7 +37,7 @@ pub(crate) fn compose(
     width: u16,
 ) -> Composition {
     let picker = state.documents_visible || state.templates_visible || state.automations_visible;
-    let live = if picker {
+    let mut live = if picker {
         Vec::new()
     } else if let Some(popup) = popup_lines(state) {
         popup
@@ -57,11 +58,12 @@ pub(crate) fn compose(
         }
         lines
     };
-    let mut live = live;
     if pending.is_empty() && !live.is_empty() {
         live.insert(0, Line::default());
     }
+    let width = width.saturating_sub(1);
     Composition {
+        width,
         live,
         picker,
         prompt: prompt_rows(state.input(), width.saturating_sub(6).max(8).into()),
@@ -70,13 +72,13 @@ pub(crate) fn compose(
 }
 
 impl Composition {
-    fn live_rows(&self, width: u16) -> u16 {
+    fn live_rows(&self) -> u16 {
         if self.picker {
             return PICKER_ROWS;
         }
         let rows = Paragraph::new(self.live.clone())
             .wrap(Wrap { trim: false })
-            .line_count(width);
+            .line_count(self.width);
         u16::try_from(rows).unwrap_or(u16::MAX)
     }
 
@@ -84,18 +86,18 @@ impl Composition {
         u16::try_from(self.prompt.len()).unwrap_or(1) + 2
     }
 
-    pub(crate) fn height(&self, width: u16, screen: u16) -> u16 {
-        let chrome = self.prompt_height() + 1;
-        (self.live_rows(width) + chrome).min(screen.max(chrome))
+    pub(crate) fn height(&self, screen: u16) -> u16 {
+        let chrome = self.chrome_rows();
+        (self.live_rows() + chrome).min(screen.max(chrome))
     }
 
-    #[cfg(test)]
     pub(crate) fn chrome_rows(&self) -> u16 {
         self.prompt_height() + 1
     }
 
-    pub(crate) fn draw(&self, frame: &mut Frame, state: &UiState) {
-        let area = frame.area();
+    pub(crate) fn draw(&self, frame: &mut Frame, state: &UiState) -> Position {
+        let mut area = frame.area();
+        area.width = area.width.min(self.width);
         let [live, prompt, footer] = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(self.prompt_height()),
@@ -105,7 +107,7 @@ impl Composition {
         if self.picker {
             frame.render_widget(picker_widget(state), live);
         } else {
-            let rows = self.live_rows(live.width);
+            let rows = self.live_rows();
             frame.render_widget(
                 Paragraph::new(self.live.clone())
                     .wrap(Wrap { trim: false })
@@ -113,11 +115,13 @@ impl Composition {
                 live,
             );
         }
-        self.draw_prompt(frame, prompt, state);
         frame.render_widget(Paragraph::new(self.footer.clone()), footer);
+        let cursor = self.draw_prompt(frame, prompt, state);
+        frame.set_cursor_position(cursor);
+        cursor
     }
 
-    fn draw_prompt(&self, frame: &mut Frame, area: Rect, state: &UiState) {
+    fn draw_prompt(&self, frame: &mut Frame, area: Rect, state: &UiState) -> Position {
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Color::DarkGray));
@@ -154,10 +158,10 @@ impl Composition {
         let last = self.prompt.last().map_or(0, |row| row.chars().count());
         let row = u16::try_from(self.prompt.len().saturating_sub(1)).unwrap_or(0);
         let column = if state.input().is_empty() { 0 } else { last };
-        frame.set_cursor_position(Position::new(
+        Position::new(
             inner.x + 2 + u16::try_from(column).unwrap_or(0),
             inner.y + row,
-        ));
+        )
     }
 }
 

@@ -37,7 +37,7 @@ impl AgentChatSessionLedger for SqliteLedger {
         &self,
         session_id: &AgentChatSessionId,
     ) -> Result<Option<AgentChatSession>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         read_session(&connection, &session_id.0)
     }
 
@@ -45,7 +45,7 @@ impl AgentChatSessionLedger for SqliteLedger {
         &self,
         workspace_id: &str,
     ) -> Result<Vec<AgentChatSession>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection.prepare("SELECT session_id FROM agent_chat_sessions WHERE workspace_id = ?1 ORDER BY updated_at DESC").map_err(storage_error)?;
         let ids = statement
             .query_map([workspace_id], |row| row.get::<_, String>(0))

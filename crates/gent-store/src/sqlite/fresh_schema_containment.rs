@@ -142,8 +142,33 @@ fn add_transcript_recorded_at(transaction: &rusqlite::Transaction<'_>) -> Result
 pub(super) fn ensure_status_indexes(
     transaction: rusqlite::Transaction<'_>,
 ) -> Result<(), LedgerError> {
-    add_status_indexes(&transaction)?;
-    add_turn_checkpoints(&transaction)?;
+    add_current_tables(&transaction)?;
+    transaction.commit().map_err(storage_error)
+}
+
+pub(super) fn finish_upgrade(
+    transaction: rusqlite::Transaction<'_>,
+    identity: &str,
+) -> Result<(), LedgerError> {
+    add_current_tables(&transaction)?;
+    transaction
+        .execute(
+            "UPDATE gent_schema SET identity = ?1 WHERE singleton = 1",
+            [identity],
+        )
+        .map_err(storage_error)?;
+    if has_tables(
+        &transaction,
+        &["host_state", "turns", "conversation_activity_facts"],
+    )? {
+        crate::sqlite::agent_chat_stop::unconfirmed::settle(&transaction)?;
+    }
+    transaction.commit().map_err(storage_error)
+}
+
+fn add_current_tables(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
+    add_status_indexes(transaction)?;
+    add_turn_checkpoints(transaction)?;
     transaction
         .execute_batch(concat!(
             include_str!("fresh_schema_conversation_worktrees.sql"),
@@ -153,8 +178,7 @@ pub(super) fn ensure_status_indexes(
             include_str!("fresh_schema_provider_accounts.sql")
         ))
         .map_err(storage_error)?;
-    add_conversation_states(&transaction)?;
-    transaction.commit().map_err(storage_error)
+    add_conversation_states(transaction)
 }
 
 fn add_conversation_states(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {

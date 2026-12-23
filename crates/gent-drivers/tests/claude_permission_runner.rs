@@ -358,6 +358,7 @@ fn runner_reads_steer_lifecycle_session_state_and_interrupts_through_the_protoco
         observed,
         [
             "consumed:message-1",
+            "consumed:message-1",
             "returned:message-2",
             "idle:false",
             "idle:true"

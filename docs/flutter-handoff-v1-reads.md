@@ -167,11 +167,11 @@ when the end is derived:
 | `child` | `runId, turnId?, childId, phase, endCursor` | `phase: interrupted` |
 | `command` | `runId, turnId?, commandId, phase, endCursor` | `phase: interrupted` |
 | `decision` | `runId, turnId, decisionId, outcome, endCursor` | `outcome: cancelled` |
-| `steer` | `runId, turnId, messageId, receiptId, outcome: requeued\|rejected, reason` | a `requeued` prompt runs as its own next turn; `rejected` carries `reason: deliveryUnprovable` and the prompt is never sent again |
+| `steer` | `runId, turnId, messageId, receiptId, outcome: requeued, reason: null` | the prompt is queued again and runs next |
 | `linkedConversation` | `childConversationId, phase` | the linked chat's derived turn phase |
 
 `notice` is `{"failureCode": "gentdRestarted", "text"}`. Show `text` as the turn notice: "Gentd
-restarted while this turn was running. Send the prompt again to continue." for a turn and "Gentd
+restarted while this turn was running." for a turn and "Gentd
 restarted, which stopped a background command this turn had started." for a background command.
 Turn terminals and live reads also type such a turn `terminal{phase: interrupted, cause:
 gentdRestarted}`; `gentdRestarted` is a new `TurnTerminalCause`.

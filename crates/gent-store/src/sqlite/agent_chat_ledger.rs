@@ -4,7 +4,7 @@ mod prompt;
 mod prompt_admission_download;
 pub(super) mod prompt_admission_hold;
 pub use prompt_admission_download::ModelDownloadReport;
-mod prompt_dispatch;
+pub(super) mod prompt_dispatch;
 pub(super) use prompt_dispatch::saved_prompt;
 mod prompt_dispatch_readiness;
 mod receipt;
@@ -15,7 +15,7 @@ mod switch_in_place;
 mod switch_queue;
 use super::SqliteLedger;
 use super::agent_chat_runs::NewRun;
-use super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
+use super::queries::{find_receipt, insert_receipt, receipt_repeats_command, storage_error};
 use super::reviewed_plan_values::{effort, mode, provider};
 use gent_ports::{AgentChatLedger, LedgerError};
 use gent_types::{
@@ -53,7 +53,7 @@ pub(super) fn create_conversation(
         .map_err(storage_error)?;
     require_open(&transaction, create.host_epoch)?;
     if let Some(result) = existing(&transaction, create, workspace)? {
-        if !receipt_matches_command(&transaction, &command)? {
+        if !receipt_repeats_command(&transaction, &command)? {
             return Err(LedgerError::Invariant(
                 "agent chat idempotency key is bound to another create command".into(),
             ));

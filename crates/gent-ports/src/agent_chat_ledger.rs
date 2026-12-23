@@ -13,10 +13,16 @@ mod prompt_dispatch;
 mod read;
 mod switch;
 pub use archive::AgentChatArchiveLedger;
-pub use prompt::{AgentChatPromptLedger, AgentChatQueuedPromptLedger};
-pub use prompt_dispatch::{AgentChatPromptDispatchLedger, PromptAdmission};
+pub use prompt::{AgentChatPromptLedger, AgentChatQueuedPromptLedger, PromptAdmission};
+pub use prompt_dispatch::AgentChatPromptDispatchLedger;
 pub use read::AgentChatReadLedger;
 pub use switch::AgentChatSelectionLedger;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentChatSteerTaken {
+    Delivered,
+    Withdrawn,
+}
 
 /// Durable creation boundary for an immutable conversation, root run, selection, and receipt.
 pub trait AgentChatLedger: Send + Sync {

@@ -12,7 +12,7 @@ fn scope(cursor: u64) -> ConversationActivityScope {
     }
 }
 
-pub(super) fn queued(cursor: u64, message_id: &str) -> ConversationActivityFact {
+fn queued(cursor: u64, message_id: &str) -> ConversationActivityFact {
     ConversationActivityFact::PromptQueued {
         scope: scope(cursor),
         message_id: message_id.into(),
@@ -29,7 +29,7 @@ fn requested(cursor: u64, message_id: &str) -> ConversationActivityFact {
     }
 }
 
-pub(super) async fn reply_status(listener: &UnixListener) {
+async fn reply_status(listener: &UnixListener) {
     let (mut stream, _) = listener.accept().await.unwrap();
     let _ = read_frame(&mut stream).await.unwrap();
     write_frame(
@@ -49,14 +49,20 @@ pub(super) async fn reply_status(listener: &UnixListener) {
         &mut stream,
         &ConversationStatusFrame::Status(gent_types::ConversationStatus {
             conversation_id: "conversation-1".into(),
-            runs: vec![target()],
+            runs: vec![gent_types::ConversationRunStatus {
+                run_id: "running-run".into(),
+                parent_run_id: None,
+                provider: "codex".into(),
+                active_turn_id: None,
+                live_status: None,
+            }],
         }),
     )
     .await
     .unwrap();
 }
 
-pub(super) async fn reply_activity(listener: &UnixListener, facts: Vec<ConversationActivityFact>) {
+async fn reply_activity(listener: &UnixListener, facts: Vec<ConversationActivityFact>) {
     let (mut stream, _) = listener.accept().await.unwrap();
     let _ = read_frame(&mut stream).await.unwrap();
     write_frame(
@@ -97,26 +103,22 @@ async fn steer(listener: &UnixListener, expected_message: &str, reject: bool) {
     )
     .await
     .unwrap();
-    let AgentChatIntentFrame::SteerQueuedPromptForTurn {
+    let AgentChatIntentFrame::SteerQueuedPrompt {
         request_id,
         receipt_id,
         conversation_id,
         message_id,
-        expected_run_id,
-        expected_turn_id,
     } = read_json_frame(&mut stream).await.unwrap()
     else {
         panic!("expected steer intent");
     };
     assert_eq!(message_id, expected_message);
-    assert_eq!(expected_run_id.0, "running-run");
-    assert_eq!(expected_turn_id, "observed-turn");
     if reject {
         write_frame(
             &mut stream,
             &WireFrame::Error {
                 code: "queuedPromptNotSteerable".into(),
-                message: "already requested".into(),
+                message: "the prompt was canceled".into(),
             },
         )
         .await
@@ -136,34 +138,40 @@ async fn steer(listener: &UnixListener, expected_message: &str, reject: bool) {
     }
 }
 
-async fn steer_explicit(
+async fn run_steer(
     directory: &tempfile::TempDir,
-    message_id: &str,
+    message_id: Option<&str>,
 ) -> Result<Vec<AgentChatIntentFrame>, Box<dyn std::error::Error>> {
     super::super::steer(
         Some(directory.path().into()),
         true,
         super::super::SteerArgs {
             conversation_id: "conversation-1".into(),
-            message_id: Some(message_id.into()),
+            message_id: message_id.map(str::to_owned),
         },
     )
     .await
 }
 
 #[tokio::test]
-async fn cli_steer_does_not_retry_a_stale_target() {
+async fn a_named_prompt_is_sent_now_without_asking_which_turn_runs() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = UnixListener::bind(directory.path().join("gentd.sock")).unwrap();
+    let server = tokio::spawn(async move { steer(&listener, "queued-message", false).await });
+    let replies = run_steer(&directory, Some("queued-message")).await.unwrap();
+    assert_eq!(replies.len(), 1);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_that_no_longer_exists_is_refused_once() {
     let directory = tempfile::tempdir().unwrap();
     let listener = UnixListener::bind(directory.path().join("gentd.sock")).unwrap();
     let server = tokio::spawn(async move {
-        reply_status(&listener).await;
-        reply_activity(&listener, vec![]).await;
-        steer(&listener, "queued-message", true).await;
-        reply_status(&listener).await;
-        reply_activity(&listener, vec![queued(1, "queued-message")]).await;
+        steer(&listener, "canceled-message", true).await;
         listener
     });
-    let error = steer_explicit(&directory, "queued-message")
+    let error = run_steer(&directory, Some("canceled-message"))
         .await
         .unwrap_err();
     assert!(error.to_string().contains("queuedPromptNotSteerable"));
@@ -176,79 +184,25 @@ async fn cli_steer_does_not_retry_a_stale_target() {
 }
 
 #[tokio::test]
-async fn explicit_steer_rejects_an_outstanding_request() {
-    explicit_steer_rejection(
-        vec![queued(1, "queued-message"), requested(2, "queued-message")],
-        "already outstanding",
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn explicit_steer_rejects_unproven_delivery() {
-    explicit_steer_rejection(
-        vec![
-            queued(1, "queued-message"),
-            ConversationActivityFact::PromptSteerRejected {
-                scope: scope(2),
-                message_id: "queued-message".into(),
-                receipt_id: "receipt".into(),
-                reason: "deliveryUnprovable".into(),
-                provider_message: None,
-            },
-        ],
-        "could not be proven",
-    )
-    .await;
-}
-
-async fn explicit_steer_rejection(facts: Vec<ConversationActivityFact>, expected: &str) {
-    let directory = tempfile::tempdir().unwrap();
-    let listener = UnixListener::bind(directory.path().join("gentd.sock")).unwrap();
-    let server = tokio::spawn(async move {
-        reply_status(&listener).await;
-        reply_activity(&listener, facts).await;
-        listener
-    });
-    let error = steer_explicit(&directory, "queued-message")
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains(expected));
-    let listener = server.await.unwrap();
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(20), listener.accept())
-            .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn duplicate_rejection_continues_with_the_remaining_queue() {
+async fn steering_everything_sends_the_waiting_prompts_even_when_no_turn_runs() {
     let directory = tempfile::tempdir().unwrap();
     let listener = UnixListener::bind(directory.path().join("gentd.sock")).unwrap();
     let server = tokio::spawn(async move {
         reply_status(&listener).await;
         reply_activity(
             &listener,
-            vec![queued(1, "A"), queued(2, "B"), queued(3, "C")],
+            vec![
+                queued(1, "A"),
+                queued(2, "B"),
+                queued(3, "C"),
+                requested(4, "B"),
+            ],
         )
         .await;
         steer(&listener, "A", false).await;
-        steer(&listener, "B", true).await;
-        reply_status(&listener).await;
-        reply_activity(&listener, vec![queued(2, "B"), requested(4, "B")]).await;
         steer(&listener, "C", false).await;
     });
-    let replies = super::super::steer(
-        Some(directory.path().into()),
-        true,
-        super::super::SteerArgs {
-            conversation_id: "conversation-1".into(),
-            message_id: None,
-        },
-    )
-    .await
-    .unwrap();
+    let replies = run_steer(&directory, None).await.unwrap();
     assert_eq!(replies.len(), 2);
     server.await.unwrap();
 }

@@ -81,23 +81,8 @@ fn scrolling_back_pins_the_view_until_the_user_returns_to_the_end() {
 
 #[test]
 fn steer_skips_outstanding_b_between_a_and_c_and_cancel_removes_the_newest() {
-    let target = gent_types::ConversationRunStatus {
-        run_id: "running-run".into(),
-        parent_run_id: None,
-        provider: "codex".into(),
-        active_turn_id: Some("observed-turn".into()),
-        live_status: None,
-    };
     let mut state = state().with_view(Some(
-        ConversationView::new(
-            "one",
-            Some(gent_types::ConversationStatus {
-                conversation_id: "one".into(),
-                runs: vec![target.clone()],
-            }),
-            None,
-        )
-        .with_activity(Some(vec![
+        ConversationView::new("one", None, None).with_activity(Some(vec![
             queued(9, "C"),
             queued(4, "A"),
             queued(6, "B"),
@@ -120,7 +105,6 @@ fn steer_skips_outstanding_b_between_a_and_c_and_cancel_removes_the_newest() {
         UiEffect::Request(UiRequest::SteerQueued {
             conversation_id: "one".into(),
             message_ids: vec!["A".into(), "C".into()],
-            target: target.clone(),
         })
     );
     assert_eq!(
@@ -142,7 +126,6 @@ fn steer_skips_outstanding_b_between_a_and_c_and_cancel_removes_the_newest() {
         UiEffect::Request(UiRequest::SteerQueued {
             conversation_id: "one".into(),
             message_ids: vec!["A".into(), "C".into()],
-            target,
         })
     );
     assert!(matches!(
@@ -165,20 +148,17 @@ fn queue_keys_explain_when_nothing_is_queued() {
 }
 
 #[test]
-fn steer_without_an_observed_active_turn_keeps_the_queue_available_to_cancel() {
+fn steer_without_an_observed_active_turn_sends_the_queue() {
     let mut state = state().with_view(Some(
         ConversationView::new("one", None, None).with_activity(Some(vec![queued(4, "first")])),
     ));
-    assert_eq!(submit(&mut state, "/steer"), UiEffect::Continue);
     assert_eq!(
-        state.notice(),
-        Some("No active turn is available to steer.")
+        submit(&mut state, "/steer"),
+        UiEffect::Request(UiRequest::SteerQueued {
+            conversation_id: "one".into(),
+            message_ids: vec!["first".into()],
+        })
     );
-    assert_eq!(state.selected_queue().len(), 1);
-    assert!(matches!(
-        state.apply(UiCommand::CancelQueued),
-        UiEffect::Request(UiRequest::CancelQueued { .. })
-    ));
 }
 
 #[test]

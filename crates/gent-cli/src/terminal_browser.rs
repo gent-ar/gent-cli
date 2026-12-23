@@ -24,12 +24,19 @@ pub(crate) async fn open(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
     browse_only: bool,
+    requested: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     terminal::require_interactive()?;
     let initial::Startup {
         state,
         capabilities,
-    } = Box::pin(initial::load(data_dir.clone(), no_autostart, browse_only)).await?;
+    } = Box::pin(initial::load(
+        data_dir.clone(),
+        no_autostart,
+        browse_only,
+        requested,
+    ))
+    .await?;
     let runtime = tokio::runtime::Handle::current();
     let request_runtime = runtime.clone();
     let request_data_dir = data_dir.clone();
@@ -48,6 +55,7 @@ pub(crate) async fn open(
     let login_data_dir = data_dir.clone();
     let preference_dir = data_dir.clone().unwrap_or_else(local_ipc::default_data_dir);
     let show_thinking = crate::terminal_preferences::load(&preference_dir).unwrap_or(false);
+    let mut record = crate::terminal_record::TerminalRecord::new(&preference_dir);
     let state = state.with_show_thinking(show_thinking);
     let conversations_runtime = runtime.clone();
     let conversations_data_dir = data_dir.clone();
@@ -131,6 +139,7 @@ pub(crate) async fn open(
         save_thinking: Box::new(move |show_thinking| {
             crate::terminal_preferences::save(&preference_dir, show_thinking)
         }),
+        shown: Box::new(move |conversation_id: Option<&str>| record.show(conversation_id)),
         workspace_git: workspace_git_port(runtime, data_dir, no_autostart),
         conversations: Box::new(move || {
             tokio::task::block_in_place(|| {

@@ -108,6 +108,14 @@ and prompts the parent when the child settles; it has no effect beside `waitSeco
 In `conversationLinks`, the parent and each child carry `worktree{path, branch}` when that
 conversation runs in a worktree, its own or one it inherited, and omit it otherwise.
 
+A chat's `name` is its title as a slug (`gent_types::conversation_names`): "Spanish storms and
+weather videos" is `spanish-storms-weather-videos`. An untitled chat has none. `conversationLinks`
+carries the listed chat's own `name`, one on `parent` and each of `children`, and `workspacePeers`:
+up to 20 other unarchived chats of the workspace, most recent first, as
+`{conversationId, name?, phase?, lastActivityUnixSeconds}`. Names shared within one reply each get
+a suffix derived from the conversation id. Peers are informational and carry no authority. All of
+these fields are optional on the wire.
+
 A conversation may never address or await itself, and never a conversation it cannot name, so a
 wait can neither deadlock nor observe another workspace. `waitForConversations` is bounded by
 `MAX_CONVERSATION_WAIT_SECONDS` (900) and runs off the transport thread. On timeout it returns
@@ -137,8 +145,11 @@ surface:
   back (at most 32 KiB a page). It is how a provider reads what a frozen history excerpt left out.
 - `gent_chat_send` — say something to a chat this one created or was created by.
 - `gent_chat_wait` — block until named chats finish, or until `timeoutSeconds` elapses.
-- `gent_chat_list` — recover the thread (parent and children with labels and phases) after a
-  restart. It also returns `providers`: each provider's `availability`, its `defaultModel` and the
+  Both take a linked chat's name in place of its id and send the id to Gentd; a name several chats
+  share is refused with `conversationNameAmbiguous`, an unlinked peer's with
+  `conversationNotLinked`, and an unknown one with Gentd's `conversationNotFound`.
+- `gent_chat_list` — recover the thread (parent and children with labels, names and phases) after a
+  restart, and recognize the other recent chats of the workspace. It also returns `providers`: each provider's `availability`, its `defaultModel` and the
   `models` ids it offers, read from the model catalog, which are the values `gent_chat_create`
   accepts.
 

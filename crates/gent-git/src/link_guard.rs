@@ -4,7 +4,11 @@ use std::path::{Path, PathBuf};
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
 use crate::links::{is_link, link_between};
-use crate::{repository::Repository, runner::git};
+use crate::{
+    repository::Repository,
+    runner::git,
+    together::{each, together},
+};
 
 pub(crate) fn through_link(link: &Path) -> WorkspaceGitFailure {
     WorkspaceGitFailure::new(
@@ -51,13 +55,21 @@ pub(crate) fn require_unlinked_tree(
     pathspecs: &[String],
 ) -> Result<(), WorkspaceGitFailure> {
     let mut directories = BTreeSet::new();
-    let index = git(["ls-files", "-z", "--"])
-        .args(pathspecs)
-        .succeed(repository.root())?;
-    collect(&index.stdout, false, &mut directories)?;
-    for revision in revisions {
-        let tree =
-            git(["ls-tree", "-r", "-d", "-z", "--name-only", revision]).run(repository.root())?;
+    let (index, trees) = together(
+        || {
+            git(["ls-files", "-z", "--"])
+                .args(pathspecs)
+                .succeed(repository.root())
+        },
+        || {
+            each(revisions, |revision| {
+                git(["ls-tree", "-r", "-d", "-z", "--name-only", *revision]).run(repository.root())
+            })
+        },
+    );
+    collect(&index?.stdout, false, &mut directories)?;
+    for tree in trees {
+        let tree = tree?;
         if tree.success {
             collect(&tree.stdout, true, &mut directories)?;
         }

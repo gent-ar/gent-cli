@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub const CONVERSATION_ACTIVITY_SCHEMA_VERSION: u16 = 1;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TurnTerminalCause {

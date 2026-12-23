@@ -35,7 +35,7 @@ pub(super) fn find_conversation(
     ledger: &SqliteLedger,
     conversation_id: &str,
 ) -> Result<Option<ConversationRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     connection
         .query_row(
             "SELECT conversation_id FROM conversations WHERE conversation_id = ?1",
@@ -53,7 +53,7 @@ pub(super) fn find_conversation(
 pub(super) fn list_conversations(
     ledger: &SqliteLedger,
 ) -> Result<Vec<ConversationListItem>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection.prepare(
         "SELECT c.conversation_id, COUNT(DISTINCT r.run_id) FROM conversations c LEFT JOIN runs r ON r.conversation_id = c.conversation_id LEFT JOIN turns t ON t.run_id = r.run_id WHERE NOT EXISTS (SELECT 1 FROM archived_conversations a WHERE a.conversation_id = c.conversation_id) GROUP BY c.conversation_id ORDER BY MAX(t.rowid) DESC, c.rowid DESC, c.conversation_id",
     ).map_err(storage_error)?;
@@ -93,7 +93,7 @@ pub(super) fn find_turn(
     ledger: &SqliteLedger,
     turn_id: &str,
 ) -> Result<Option<TurnRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     find_turn_by_id(&connection, turn_id)
 }
 
@@ -101,7 +101,7 @@ pub(super) fn list_conversation_runs(
     ledger: &SqliteLedger,
     conversation_id: &str,
 ) -> Result<Vec<RunRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection
         .prepare("SELECT run_id, parent_run_id, provider FROM runs WHERE conversation_id = ?1 ORDER BY rowid")
         .map_err(storage_error)?;
@@ -115,7 +115,7 @@ pub(super) fn list_run_turns(
     ledger: &SqliteLedger,
     run_id: &str,
 ) -> Result<Vec<TurnRecord>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     read_turn(&connection, "WHERE run_id = ?1 ORDER BY sequence", [run_id])
 }
 

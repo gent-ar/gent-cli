@@ -1,4 +1,4 @@
-use gent_ports::{ConversationSummaryRunner, PortError};
+use gent_ports::{ConversationSummaryRunner, PortError, SummaryText};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ClaurstMetadataSummaryRunner;
@@ -10,7 +10,7 @@ impl ConversationSummaryRunner for ClaurstMetadataSummaryRunner {
         _account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
-    ) -> Result<String, PortError> {
+    ) -> Result<SummaryText, PortError> {
         if provider != "claurst" || model_version.trim().is_empty() || prompt.trim().is_empty() {
             return Err(PortError::Unavailable(
                 "Claurst summary requires the selected local model".into(),
@@ -42,9 +42,9 @@ impl ConversationSummaryRunner for ClaurstMetadataSummaryRunner {
         let value = serde_json::to_string(&text)
             .map_err(|_| PortError::Unavailable("Claurst summary encoding".into()))?;
         if prompt.contains("empty `title`") {
-            Ok(format!("{{\"title\":\"\",\"recap\":{value}}}"))
+            Ok(format!("{{\"title\":\"\",\"recap\":{value}}}").into())
         } else {
-            Ok(format!("{{\"title\":{value},\"recap\":\"\"}}"))
+            Ok(format!("{{\"title\":{value},\"recap\":\"\"}}").into())
         }
     }
 }
@@ -66,7 +66,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            response,
+            response.text,
             "{\"title\":\"Fix silent prompts\",\"recap\":\"\"}"
         );
     }
@@ -81,6 +81,9 @@ mod tests {
                 "Return JSON with an empty `title` string and a concise `recap` string.\n\nuser: one\nassistant: two\nuser: three\nassistant: four",
             )
             .unwrap();
-        assert_eq!(response, "{\"title\":\"\",\"recap\":\"two three four\"}");
+        assert_eq!(
+            response.text,
+            "{\"title\":\"\",\"recap\":\"two three four\"}"
+        );
     }
 }

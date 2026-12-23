@@ -35,12 +35,11 @@ pub(crate) fn queue_valid_reply(
     response: &AgentChatIntentFrame,
 ) -> Option<bool> {
     let (request_id, receipt_id, conversation_id, message_id, steer) = match request {
-        AgentChatIntentFrame::SteerQueuedPromptForTurn {
+        AgentChatIntentFrame::SteerQueuedPrompt {
             request_id,
             receipt_id,
             conversation_id,
             message_id,
-            ..
         } => (request_id, receipt_id, conversation_id, message_id, true),
         AgentChatIntentFrame::CancelQueuedPrompt {
             request_id,

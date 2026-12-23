@@ -5,8 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::codex_prompt_lifecycle::CodexSummaryHook;
+use crate::conversation_summary_log::SummarySubject;
 use crate::provider_accounts::{ProviderAccounts, account_home};
+use crate::text_only_run::{TEXT_RUNTIME, TextOnlyRun};
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_drivers::{
     buffering::BufferPolicy,
@@ -15,9 +16,10 @@ use gent_drivers::{
     process::SystemLauncher,
     supervisor::ProcessLauncher,
 };
-use gent_ports::{ConversationSummaryRunner, PortError, PublicProviderResolver};
-use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
-use gent_types::{AgentChatProvider, NormalizedProviderEvent, SandboxWorkspaceAccess};
+use gent_ports::{ConversationSummaryRunner, PortError, PublicProviderResolver, SummaryText};
+use gent_types::{
+    AgentChatProvider, NormalizedLifecycleSignal, NormalizedProviderEvent, SandboxWorkspaceAccess,
+};
 
 const BUFFERED_FRAMES: usize = 16;
 const MAX_POLL_TIME: Duration =
@@ -30,6 +32,8 @@ pub(crate) struct CodexSummaryRunner<L = SystemLauncher> {
     resolver: Arc<dyn PublicProviderResolver>,
     workspace_root: PathBuf,
     accounts: Option<ProviderAccounts>,
+    text_only: Option<TextOnlyRun>,
+    subject: Option<SummarySubject>,
 }
 
 impl<L> std::fmt::Debug for CodexSummaryRunner<L> {
@@ -53,6 +57,23 @@ impl<L> CodexSummaryRunner<L> {
             resolver,
             workspace_root,
             accounts,
+            text_only: None,
+            subject: None,
+        }
+    }
+
+    pub(crate) fn about(self, subject: SummarySubject) -> Self {
+        Self {
+            subject: Some(subject),
+            ..self
+        }
+    }
+
+    pub(crate) fn text_only(self, run: TextOnlyRun) -> Self {
+        Self {
+            workspace_root: run.directory().to_path_buf(),
+            text_only: Some(run),
+            ..self
         }
     }
 }
@@ -67,7 +88,7 @@ where
         account_id: Option<&str>,
         model_version: &str,
         prompt: &str,
-    ) -> Result<String, PortError> {
+    ) -> Result<SummaryText, PortError> {
         if provider != "codex" {
             return Err(PortError::Unavailable(
                 "Codex summary runner received another provider".into(),
@@ -78,8 +99,11 @@ where
                 "Codex summary workspace is not absolute".into(),
             ));
         }
-        let options = CodexTurnOptions::summary(model_version)
-            .map_err(|error| PortError::Provider(error.to_string()))?;
+        let options = match self.text_only {
+            Some(_) => CodexTurnOptions::text(model_version),
+            None => CodexTurnOptions::summary(model_version),
+        }
+        .map_err(|error| PortError::Provider(error.to_string()))?;
         let session = CodexSessionConfig {
             working_directory: Some(self.workspace_root.to_string_lossy().into_owned()),
             resume_thread_id: None,
@@ -119,69 +143,76 @@ where
                 interrupted_reply: None,
             })
             .map_err(|error| PortError::Provider(error.to_string()))?;
-        let result = collect(&mut runner, &run_id);
+        let result = collect(
+            &mut runner,
+            &run_id,
+            self.text_only.as_ref(),
+            self.subject.as_ref(),
+        );
         let _ = runner.terminate(&run_id);
         result
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct CodexSummarySchedulerHook<L = SystemLauncher> {
-    scheduler: ConversationSummaryScheduler<gent_store::SqliteLedger, CodexSummaryRunner<L>>,
-}
-
-impl<L> CodexSummarySchedulerHook<L>
-where
-    L: ProcessLauncher + Clone + Send + Sync + std::fmt::Debug,
-{
-    pub(crate) fn new(ledger: gent_store::SqliteLedger, runner: CodexSummaryRunner<L>) -> Self {
-        Self {
-            scheduler: ConversationSummaryScheduler::new(ledger, runner),
-        }
-    }
-}
-
-impl<L> CodexSummaryHook for CodexSummarySchedulerHook<L>
-where
-    L: ProcessLauncher + Clone + Send + Sync + std::fmt::Debug + 'static,
-{
-    fn schedule(&self, conversation_id: &str) -> Result<(), gent_runtime::RuntimeError> {
-        self.scheduler.schedule(conversation_id).map(|_| ())
-    }
-}
-
-fn collect<L, P>(runner: &mut CodexAppServerRunner<L, P>, run_id: &str) -> Result<String, PortError>
+fn collect<L, P>(
+    runner: &mut CodexAppServerRunner<L, P>,
+    run_id: &str,
+    text_only: Option<&TextOnlyRun>,
+    subject: Option<&SummarySubject>,
+) -> Result<SummaryText, PortError>
 where
     L: ProcessLauncher<Process = P>,
     P: gent_drivers::supervisor::ProviderProcess,
 {
-    let deadline = Instant::now() + MAX_POLL_TIME;
+    let deadline = Instant::now() + text_only.map_or(MAX_POLL_TIME, |_| TEXT_RUNTIME);
     let mut output = String::new();
+    let mut usage = None;
+    let mut failure = None;
     loop {
         if Instant::now() >= deadline {
             return Err(PortError::Provider(
                 "Codex did not finish its answer in time".into(),
             ));
         }
+        text_only.map_or(Ok(()), TextOnlyRun::require_requester)?;
+        subject.map_or(Ok(()), SummarySubject::require_listed)?;
         if let Some(effects) = runner
             .poll(run_id)
             .map_err(|error| PortError::Provider(error.to_string()))?
         {
             for effect in effects {
+                if text_only.is_some() && uses_a_tool(&effect) {
+                    return Err(PortError::Provider(
+                        "Codex tried to use a tool instead of writing the text".into(),
+                    ));
+                }
                 match effect {
                     CodexRunnerEffect::Fact(PublicWireFact::Event(
-                        NormalizedProviderEvent::Output { text, .. },
-                    )) => output.push_str(&text),
+                        NormalizedProviderEvent::Output {
+                            text,
+                            is_partial: false,
+                        },
+                    )) => output = text,
                     CodexRunnerEffect::Fact(PublicWireFact::Event(
                         NormalizedProviderEvent::TurnEnded { .. },
                     )) => {
-                        if output.trim().is_empty() {
-                            return Err(PortError::Provider(
-                                "Codex summary returned no text".into(),
-                            ));
+                        if let Some(message) = failure {
+                            return Err(PortError::Provider(message));
                         }
-                        return Ok(output);
+                        if output.trim().is_empty() {
+                            return Err(PortError::Provider("Codex returned no text".into()));
+                        }
+                        return Ok(SummaryText {
+                            text: output,
+                            usage,
+                        });
                     }
+                    CodexRunnerEffect::Fact(PublicWireFact::Event(
+                        NormalizedProviderEvent::TokenUsage { usage: spent },
+                    )) => usage = Some(spent),
+                    CodexRunnerEffect::Fact(PublicWireFact::Event(
+                        NormalizedProviderEvent::ProviderFailure { message, .. },
+                    )) => failure = Some(message),
                     CodexRunnerEffect::Exited { .. } | CodexRunnerEffect::ResumeUnavailable => {
                         return Err(PortError::Provider(
                             "Codex summary process exited before completion".into(),
@@ -201,3 +232,26 @@ where
         }
     }
 }
+
+fn uses_a_tool(effect: &CodexRunnerEffect) -> bool {
+    matches!(
+        effect,
+        CodexRunnerEffect::ControlRequest(_)
+            | CodexRunnerEffect::Fact(
+                PublicWireFact::Lifecycle(
+                    NormalizedLifecycleSignal::ToolActivity { .. }
+                        | NormalizedLifecycleSignal::CommandPhase { .. }
+                        | NormalizedLifecycleSignal::ChildPhase { .. }
+                ) | PublicWireFact::Event(
+                    NormalizedProviderEvent::ToolInputDelta { .. }
+                        | NormalizedProviderEvent::ToolOutputDelta { .. }
+                        | NormalizedProviderEvent::ChildStarted { .. }
+                        | NormalizedProviderEvent::CommandTerminal { .. }
+                )
+            )
+    )
+}
+
+#[cfg(test)]
+#[path = "codex_text_only_tests.rs"]
+pub(crate) mod text_only_tests;

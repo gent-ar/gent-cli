@@ -1,5 +1,5 @@
 use std::io::{Read, Result as IoResult};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::interrupt::{ProcessTreeControl, ProcessTreeError, ProcessTreeSignal};
@@ -17,6 +17,7 @@ pub use node_search::configure_locked_node_environment;
 pub struct SystemLauncher {
     output_limit: usize,
     node: NodeSearch,
+    ownership: Ownership,
 }
 
 impl SystemLauncher {
@@ -25,6 +26,7 @@ impl SystemLauncher {
         Self {
             output_limit,
             node: NodeSearch::Inherited,
+            ownership: Ownership::Tree,
         }
     }
 
@@ -33,6 +35,7 @@ impl SystemLauncher {
         Self {
             output_limit,
             node: NodeSearch::Locked(node_bin),
+            ownership: Ownership::Tree,
         }
     }
 
@@ -41,6 +44,17 @@ impl SystemLauncher {
         Self {
             output_limit,
             node: NodeSearch::First(node_bin),
+            ownership: Ownership::Tree,
+        }
+    }
+}
+
+impl SystemLauncher {
+    #[must_use]
+    pub fn owning_only_the_program(self) -> Self {
+        Self {
+            ownership: Ownership::Program,
+            ..self
         }
     }
 }
@@ -77,7 +91,7 @@ impl ProcessLauncher for SystemLauncher {
         let mut child = command
             .spawn()
             .map_err(|error| SupervisorError::Launch(error.to_string()))?;
-        groups::spawned(&child, &launch.executable);
+        groups::spawned_as(&child, &launch.executable, self.ownership);
         let stdout = child
             .stdout
             .take()
@@ -97,6 +111,7 @@ impl ProcessLauncher for SystemLauncher {
             stderr,
             self.output_limit,
             &launch.home,
+            self.ownership,
         )
         .map_err(|error| SupervisorError::Launch(error.to_string()))
     }
@@ -109,6 +124,7 @@ pub struct SystemProcess {
     input: ProviderInput,
     pub(crate) streams: ProcessStreams,
     tree: Mutex<Option<OwnedTree>>,
+    ownership: Ownership,
     _home: ProviderHome,
 }
 
@@ -125,9 +141,10 @@ impl SystemProcess {
         stderr: impl Read + Send + 'static,
         output_limit: usize,
         home: &ProviderHome,
+        ownership: Ownership,
     ) -> Result<Self, ProcessTreeError> {
         #[cfg(windows)]
-        let tree = windows::own_tree(&child);
+        let tree = windows::own_tree(&child, ownership);
         #[cfg(not(windows))]
         let tree: Result<OwnedTree, ProcessTreeError> = Ok(child.id());
         let owned = tree.and_then(|tree| {
@@ -145,7 +162,7 @@ impl SystemProcess {
         };
         let pid = child.id();
         let exit = ProcessExit::watch(child).map_err(|error| {
-            let _ = i32::try_from(pid).map(|pid| signal_process_tree(pid, ProcessTreeSignal::Kill));
+            let _ = ownership.signal(pid, ProcessTreeSignal::Kill);
             ProcessTreeError::Failed(error.to_string())
         })?;
         Ok(Self {
@@ -154,6 +171,7 @@ impl SystemProcess {
             input,
             streams: ProcessStreams::new(stdout, stderr, output_limit),
             tree: Mutex::new(Some(tree)),
+            ownership,
             _home: home.clone(),
         })
     }
@@ -165,8 +183,8 @@ impl SystemProcess {
         #[cfg(windows)]
         drop(tree);
         #[cfg(not(windows))]
-        if let Ok(group) = i32::try_from(tree) {
-            let _ = signal_process_tree(group, ProcessTreeSignal::Kill);
+        if self.ownership == Ownership::Tree {
+            let _ = self.ownership.signal(tree, ProcessTreeSignal::Kill);
         }
     }
 
@@ -209,11 +227,7 @@ impl ProcessTreeControl for SystemProcess {
         if cfg!(windows) && matches!(self.exit.peek(), Ok(Some(_))) {
             return Ok(());
         }
-        let pid = self
-            .pid
-            .try_into()
-            .map_err(|_| ProcessTreeError::Failed("provider process id overflowed".into()))?;
-        signal_process_tree(pid, signal)
+        self.ownership.signal(self.pid, signal)
     }
 }
 
@@ -256,39 +270,19 @@ impl SystemProcess {
 #[path = "process_node_search.rs"]
 mod node_search;
 
+#[path = "process_ownership.rs"]
+mod ownership;
+pub use ownership::{Ownership, configure_process_tree, signal_process_tree};
+#[cfg(test)]
+#[path = "process_ownership_tests.rs"]
+mod ownership_tests;
+
 #[path = "process_groups.rs"]
 pub mod groups;
-
-#[cfg(unix)]
-pub fn configure_process_tree(command: &mut Command) {
-    use std::os::unix::process::CommandExt;
-
-    command.process_group(0);
-}
-
-#[cfg(not(unix))]
-pub fn configure_process_tree(_: &mut Command) {}
-
-#[cfg(unix)]
-pub fn signal_process_tree(pid: i32, signal: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
-    groups::signal_tree(pid, signal)
-}
-
-#[cfg(windows)]
-pub fn signal_process_tree(pid: i32, signal: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
-    windows::signal_tree(pid, signal)
-}
 
 #[cfg(windows)]
 #[path = "process_windows.rs"]
 mod windows;
-
-#[cfg(not(any(unix, windows)))]
-pub fn signal_process_tree(_: i32, _: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
-    Err(ProcessTreeError::Failed(
-        "process-tree signaling is not implemented on this platform".into(),
-    ))
-}
 
 fn recover_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

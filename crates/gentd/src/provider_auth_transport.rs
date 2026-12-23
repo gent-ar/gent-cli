@@ -5,7 +5,7 @@
 
 use gent_protocol::{
     PROVIDER_AUTH_CAPABILITY, PROVIDER_AUTH_HANDOFF_CAPABILITY, PROVIDER_AUTH_LOGOUT_CAPABILITY,
-    ProviderAuthFrame, write_json_frame,
+    PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY, ProviderAuthFrame, write_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::Value;
@@ -83,6 +83,7 @@ const fn required_extension(frame: &ProviderAuthFrame) -> Option<&'static str> {
         | ProviderAuthFrame::HandoffLoginRequest { .. }
         | ProviderAuthFrame::HandoffSelectMethod { .. }
         | ProviderAuthFrame::HandoffState { .. } => Some(PROVIDER_AUTH_HANDOFF_CAPABILITY),
+        ProviderAuthFrame::HandoffSubmitCode { .. } => Some(PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY),
         ProviderAuthFrame::LogoutRequest { .. } => Some(PROVIDER_AUTH_LOGOUT_CAPABILITY),
         _ => None,
     }
@@ -94,6 +95,7 @@ fn is_client_request(frame: &ProviderAuthFrame) -> bool {
         ProviderAuthFrame::HandoffStatusRequest { .. }
             | ProviderAuthFrame::HandoffLoginRequest { .. }
             | ProviderAuthFrame::HandoffSelectMethod { .. }
+            | ProviderAuthFrame::HandoffSubmitCode { .. }
             | ProviderAuthFrame::StatusRequest { .. }
             | ProviderAuthFrame::LoginRequest { .. }
             | ProviderAuthFrame::LogoutRequest { .. }

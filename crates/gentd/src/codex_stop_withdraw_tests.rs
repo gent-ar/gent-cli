@@ -3,6 +3,9 @@ use gent_drivers::codex_session::CodexSteerOutcome;
 use gent_ports::AgentChatQueuedPromptLedger;
 use gent_types::{AgentChatPromptSaved, Command};
 
+#[path = "codex_exit_delivery_tests.rs"]
+mod exit_delivery;
+
 struct Running {
     ledger: SqliteLedger,
     runner: Runner,
@@ -178,4 +181,94 @@ fn send_now_interrupts_codex_and_runs_the_pressed_prompt_before_the_returned_one
     assert_eq!(first_released, Some(pressed.message.message_id.clone()));
     let state = running.runner.state.lock().unwrap();
     assert_eq!(state.starts + state.resumes, 2);
+}
+
+fn end_root_turn(running: &mut Running, phase: TurnPhase) {
+    running
+        .runner
+        .state
+        .lock()
+        .unwrap()
+        .effects
+        .push_back(vec![CodexRunnerEffect::Fact(PublicWireFact::Lifecycle(
+            NormalizedLifecycleSignal::RootPhase { phase },
+        ))]);
+    running.host.tick().unwrap();
+}
+
+#[test]
+fn an_interrupt_before_codex_opens_the_turn_is_sent_once_as_soon_as_it_can_be() {
+    let mut running = running();
+    running.runner.state.lock().unwrap().turn_pending = true;
+    running.host.interrupt_turn("run-a", &running.turn).unwrap();
+    running.host.tick().unwrap();
+    assert!(
+        running
+            .runner
+            .state
+            .lock()
+            .unwrap()
+            .turn_interrupts
+            .is_empty()
+    );
+    running.runner.state.lock().unwrap().turn_pending = false;
+    running.host.tick().unwrap();
+    running.host.tick().unwrap();
+    assert_eq!(
+        running.runner.state.lock().unwrap().turn_interrupts,
+        ["run-a"]
+    );
+}
+
+#[test]
+fn an_interrupt_codex_never_took_is_not_carried_into_the_next_turn() {
+    let mut running = running();
+    running.runner.state.lock().unwrap().turn_pending = true;
+    running.host.interrupt_turn("run-a", &running.turn).unwrap();
+    end_root_turn(&mut running, TurnPhase::Ready);
+    queue(&running, "following");
+    running.host.tick().unwrap();
+    running.runner.state.lock().unwrap().turn_pending = false;
+    running.host.tick().unwrap();
+    running.host.tick().unwrap();
+    assert!(
+        running
+            .runner
+            .state
+            .lock()
+            .unwrap()
+            .turn_interrupts
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_failed_launch_leaves_the_host_working_until_no_prompt_waits() {
+    let mut running = running();
+    let failed = queue(&running, "failed");
+    let last = queue(&running, "last");
+    {
+        let mut state = running.runner.state.lock().unwrap();
+        state
+            .effects
+            .push_back(vec![CodexRunnerEffect::Exited { code: Some(1) }]);
+        state.fail_starts = 1;
+    }
+    running.host.tick().unwrap();
+    let phase = |saved: &AgentChatPromptSaved| {
+        running
+            .ledger
+            .find_turn(&saved.message.turn_id)
+            .unwrap()
+            .unwrap()
+            .phase
+    };
+    assert_eq!(phase(&failed), DurableTurnPhase::Failed);
+    assert!(running.host.needs_drive());
+    running.host.tick().unwrap();
+    assert!(facts(&running).iter().any(|fact| matches!(
+        fact,
+        ConversationActivityFact::PromptReleased { message_id, .. }
+            if *message_id == last.message.message_id
+    )));
 }

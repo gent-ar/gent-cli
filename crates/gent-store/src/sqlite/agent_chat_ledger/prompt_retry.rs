@@ -1,12 +1,12 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    AgentChatPromptCreate, AgentChatPromptSaved, AgentChatRunId, ConversationMessage, Receipt,
-    ReceiptStatus,
+    AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatRunId,
+    ConversationMessage, Receipt, ReceiptStatus,
 };
 use rusqlite::{OptionalExtension, Transaction};
 
 use super::super::super::queries::storage_error;
-use super::{disposition, idempotency_key};
+use super::idempotency_key;
 
 pub(super) fn existing(
     transaction: &Transaction<'_>,
@@ -34,7 +34,6 @@ pub(super) fn existing(
         .map_err(|_| LedgerError::Invariant("stored tool-source selection is invalid".into()))?;
     if receipt_id != prompt.receipt_id.0
         || conversation_id != prompt.conversation_id.0
-        || saved_disposition != disposition(prompt.disposition)
         || text != prompt.text
     {
         return Err(LedgerError::Invariant(
@@ -46,6 +45,11 @@ pub(super) fn existing(
             "agent chat prompt receipt must settle in its write transaction".into(),
         ));
     }
+    let disposition = if saved_disposition == "queue" {
+        AgentChatPromptDisposition::Queue
+    } else {
+        AgentChatPromptDisposition::Send
+    };
     Ok(Some(AgentChatPromptSaved {
         receipt: Receipt {
             receipt_id: prompt.receipt_id.clone(),
@@ -63,8 +67,8 @@ pub(super) fn existing(
             text,
             text_digest_sha256: digest,
         },
-        disposition: prompt.disposition,
-        delivery: prompt.disposition.delivery(),
+        disposition,
+        delivery: disposition.delivery(),
         tool_source_ids,
     }))
 }

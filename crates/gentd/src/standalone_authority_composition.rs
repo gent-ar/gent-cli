@@ -56,18 +56,6 @@ pub(crate) struct StandaloneAuthorityRuntime {
 
 impl StandaloneAuthorityRuntime {
     #[must_use]
-    pub(crate) fn agent_chat_permission_port(
-        &self,
-    ) -> std::sync::Arc<dyn crate::agent_chat_permission_api::AgentChatPermissionPort> {
-        std::sync::Arc::new(
-            crate::agent_chat_permission_api::StandaloneAgentChatPermissionPort::new(
-                self.ledger.clone(),
-                self.prompt_ingress(),
-            ),
-        )
-    }
-
-    #[must_use]
     pub(crate) fn router(&self) -> Arc<Mutex<OrdinaryPublicLifecycleRouter<SqliteLedger>>> {
         Arc::clone(&self.router)
     }

@@ -34,7 +34,7 @@ where
     D: super::CodexPromptExecution + Clone,
     R: PublicProviderResolver,
 {
-    pub(crate) fn steer_active(&mut self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
+    pub(super) fn steer_active(&mut self, host_epoch: HostEpoch) -> Result<(), RuntimeError> {
         let run_ids = self
             .active
             .iter()
@@ -58,7 +58,7 @@ where
                 .message
                 .turn_id
                 .clone();
-            while let Some(prompt) = ledger.claim_steered_agent_chat_prompt_for_turn(
+            while let Some(prompt) = self.runtime.claim_joining_prompt(
                 &self.coordinator_id,
                 host_epoch,
                 &AgentChatRunId(run_id.clone()),
@@ -137,12 +137,14 @@ where
         };
         let turn_id = binding.prompt.message.turn_id.clone();
         match returned {
-            None => self.runtime.ledger().deliver_steered_agent_chat_prompt(
-                &message_id,
-                &self.coordinator_id,
-                host_epoch,
-                &turn_id,
-            )?,
+            None => {
+                let _ = self.runtime.ledger().deliver_steered_agent_chat_prompt(
+                    &message_id,
+                    &self.coordinator_id,
+                    host_epoch,
+                    &turn_id,
+                )?;
+            }
             Some((reason, provider_message)) => {
                 if reason == AgentChatSteerReturnReason::ProviderRejected {
                     binding.steer_retry_at = Some(Instant::now() + STEER_RETRY_DELAY);
@@ -164,6 +166,28 @@ where
             .steers
             .remove(index);
         Ok(())
+    }
+
+    pub(super) fn end_steers(
+        &mut self,
+        run_id: &str,
+        host_epoch: HostEpoch,
+    ) -> Result<(), RuntimeError> {
+        let written = self
+            .active
+            .get(run_id)
+            .filter(|binding| binding.turns.turn_open())
+            .map(|binding| binding.steers.clone())
+            .unwrap_or_default();
+        written.into_iter().try_for_each(|steer| {
+            self.resolve_steer(
+                run_id,
+                host_epoch,
+                CodexSteerOutcome::Consumed {
+                    message_id: steer.message.message_id,
+                },
+            )
+        })
     }
 
     pub(super) fn release_steers(

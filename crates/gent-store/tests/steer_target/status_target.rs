@@ -2,28 +2,6 @@ use super::*;
 use gent_ports::RunLifecycleFactLedger;
 use gent_types::AgentChatProvider;
 
-fn steer_like_a_client(
-    ledger: &SqliteLedger,
-    conversation: &AgentChatConversationId,
-    queued: &AgentChatPromptSaved,
-    receipt: &str,
-) -> Result<gent_types::Receipt, gent_ports::LedgerError> {
-    let turn = ledger
-        .run_active_turn(&queued.run_id.0)
-        .unwrap()
-        .expect("the status read shows the running turn");
-    ledger
-        .steer_queued_agent_chat_prompt_for_turn(
-            &ReceiptId(receipt.into()),
-            HostEpoch(1),
-            conversation,
-            &queued.message.message_id,
-            &queued.run_id,
-            &turn,
-        )
-        .map(|(receipt, _)| receipt)
-}
-
 #[test]
 fn send_now_targets_the_running_turn_a_client_reads_from_status_while_a_prompt_joins_it() {
     for provider in [AgentChatProvider::Claude, AgentChatProvider::Claurst] {
@@ -45,7 +23,15 @@ fn send_now_targets_the_running_turn_a_client_reads_from_status_while_a_prompt_j
             Some(running.message.turn_id.clone()),
             "{provider:?}"
         );
-        steer_like_a_client(&ledger, &conversation, &second, "second-steer").unwrap();
+        let (_, _, interrupted) = ledger
+            .steer_queued_agent_chat_prompt(
+                &ReceiptId("second-steer".into()),
+                HostEpoch(1),
+                &conversation,
+                &second.message.message_id,
+            )
+            .unwrap();
+        assert_eq!(interrupted, active_turn(), "{provider:?}");
         finish(&ledger, &running);
         assert_eq!(active_turn(), None, "{provider:?}");
     }

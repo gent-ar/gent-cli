@@ -10,11 +10,14 @@ use gent_protocol::{
 use gent_types::conversation_delegation::LinkedConversationIsolation;
 use gent_types::{
     AgentChatConversationId, AgentChatProvider, AgentChatRequestId, AwaitedConversation,
-    DurableTurnPhase, ReceiptId,
+    DurableTurnPhase, LinkedConversations, ReceiptId, conversation_names::qualified_name,
 };
 use serde_json::Value;
 
-use crate::local_ipc::{LocalStream, connect_and_negotiate};
+use crate::{
+    cli_error::CliError,
+    local_ipc::{LocalStream, connect_and_negotiate},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CallerConversation(pub(crate) String);
@@ -103,9 +106,11 @@ pub(crate) async fn send(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
     caller: &CallerConversation,
-    target_conversation_id: String,
+    target: String,
     message: String,
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    let thread = list(data_dir.clone(), no_autostart, caller).await?;
+    let target_conversation_id = addressed(&serde_json::from_value(thread)?, target)?;
     let request_id = request_id();
     exchange(
         data_dir,
@@ -125,23 +130,55 @@ pub(crate) async fn wait(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
     caller: &CallerConversation,
-    conversation_ids: Vec<String>,
+    targets: Vec<String>,
     timeout_seconds: u32,
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    let thread = serde_json::from_value(list(data_dir.clone(), no_autostart, caller).await?)?;
+    let conversation_ids = targets
+        .into_iter()
+        .map(|target| addressed(&thread, target).map(AgentChatConversationId))
+        .collect::<Result<Vec<_>, _>>()?;
     exchange(
         data_dir,
         no_autostart,
         AgentChatIntentFrame::WaitForConversations {
             request_id: AgentChatRequestId(request_id()),
             from_conversation_id: AgentChatConversationId(caller.0.clone()),
-            conversation_ids: conversation_ids
-                .into_iter()
-                .map(AgentChatConversationId)
-                .collect(),
+            conversation_ids,
             timeout_seconds,
         },
     )
     .await
+}
+
+fn addressed(thread: &LinkedConversations, target: String) -> Result<String, CliError> {
+    let answers_to = |id: &str, name: Option<&str>| {
+        id != target
+            && name.is_some_and(|name| name == target || name == qualified_name(&target, id))
+    };
+    let linked: Vec<_> = thread
+        .parent
+        .iter()
+        .chain(&thread.children)
+        .filter(|chat| answers_to(&chat.conversation_id, chat.name.as_deref()))
+        .collect();
+    let peers = thread
+        .workspace_peers
+        .iter()
+        .filter(|peer| answers_to(&peer.conversation_id, peer.name.as_deref()))
+        .count();
+    match (linked.as_slice(), peers) {
+        ([], 0) => Ok(target),
+        ([chat], 0) => Ok(chat.conversation_id.clone()),
+        ([], _) => Err(CliError::daemon(
+            "conversationNotLinked",
+            format!("`{target}` is another chat of this workspace, not one linked to this chat"),
+        )),
+        _ => Err(CliError::daemon(
+            "conversationNameAmbiguous",
+            format!("several chats are named `{target}`; use a name or id from gent_chat_list"),
+        )),
+    }
 }
 
 pub(crate) async fn list(

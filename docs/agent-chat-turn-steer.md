@@ -19,6 +19,16 @@ A queued prompt is delivered as soon as possible, in queue order:
   rejected or unconfirmed steer, or a turn that ends first) goes back to the head of the queue
   and runs next. Claude may instead run a written prompt as its own next turn; Gentd then
   records `promptReleased` and opens that turn without resending.
+- A `result` that lists a message uuid Claude never reported as started counts as its start, in
+  that turn. When Claude's session reports `idle` while a joined message is still unstarted, the
+  driver asks Claude to cancel it; Claude either returns it (`command_lifecycle cancelled`) or
+  answers `{cancelled: false}` for a message it does not hold, and both put it back in the queue.
+- A joined prompt that was written but not reported as taken up when gentd ended may have run, so
+  it is never written again: the next gentd records it as `promptSteered` into the turn it was
+  written into, which the restart cut. A prompt that was never written stays queued, in order.
+  The same holds while gentd keeps running when Codex exits, or when Gentd itself has to stop a
+  provider run. When Claude exits by itself, a prompt it never reported as started goes back to
+  the queue, because Claude reports the start before it runs a prompt.
 - A Codex steer is never returned silently. When Codex answers `turn/steer` with an error while
   the turn still runs, Gentd records `promptSteerRejected` with reason `providerRejected` and
   Codex's error text in `providerMessage` (once per prompt and turn), keeps the prompt at the head
@@ -53,9 +63,10 @@ rejected with `queuedPromptNotCancelable`, and its `promptQueued` says `cancelab
 ## Send now
 
 `steerQueuedPrompt`, `steerQueuedPromptForTurn` and `steerPromptForTurn` all mean Send now, on
-every provider. The acceptance transaction records `promptSteerRequested` and a steer-interrupt
-receipt for the live turn (`agent_chat_steer_target::bind`); the owner then interrupts exactly
-that turn, which ends with terminal `cause: steered`. No further prompt joins that turn. The
+every provider. One decision serves all three (`agent_chat_send_now::apply`): the acceptance
+transaction finds the turn that is open in the conversation at that moment, whoever started it,
+records `promptSteerRequested` and a steer-interrupt receipt for it; the owner then interrupts
+exactly that turn, which ends with terminal `cause: steered`. No further prompt joins that turn. The
 pressed prompt is claimed first for the next turn, ahead of older queued prompts; prompts that
 were written into the interrupted turn and come back unconsumed join it in queue order. With no
 live turn the prompt is simply released. A Send now never pauses a goal.
@@ -64,11 +75,16 @@ Claude's interrupt is `control_request {subtype: interrupt, cancel_queued: true}
 cancels every written, unconsumed message (`command_lifecycle cancelled`) instead of running it
 itself; Gentd re-queues or withdraws each one.
 
-The targeted requests keep their contract: `steerQueuedPromptForTurn` carries `requestId`,
-`receiptId`, `conversationId`, `messageId`, `expectedRunId` and `expectedTurnId`; receipt and
-command identity include the target, and a target that already ended is rejected with
-`queuedPromptNotSteerable`. A prompt already written into the running turn can still be sent
-now.
+`steerQueuedPromptForTurn` and `steerPromptForTurn` still carry `expectedRunId` and
+`expectedTurnId`. Gentd accepts them and does not act on them: an ended or stale target is never
+a refusal, and a repeat of the same receipt with another target is the same command. A prompt
+already written into the running turn can still be sent now. A prompt already requested, claimed,
+delivered or started answers success without a second interrupt or fact, and its own turn is
+never interrupted. `queuedPromptNotSteerable` remains only for a message that is not in the
+conversation or was removed (`promptCanceled`, `promptWithdrawn`).
+
+An interrupt for a Codex turn that Codex has not opened yet is kept and written once Codex opens
+that turn.
 
 ## Stop
 
@@ -76,9 +92,14 @@ now.
 (`agent_chat_stop::stop`), withdraws every queued prompt of the conversation the provider has
 not been handed: its dispatch settles, its queued turn ends `cancelled`, and
 `promptWithdrawn` is appended in queue order with the prompt's `text` and attachment
-references. Prompts already written into the turn are marked; when the provider returns one
-unconsumed it is withdrawn the same way instead of returning to the queue. A prompt the
-provider already consumed stays delivered. Queued goal continuations end with
+references. Prompts already written into the turn are marked, and whatever the provider reports for a marked
+prompt withdraws it: returned, taken into the stopped turn, or picked as the provider's own next
+turn because the result and the interrupt crossed. In that last case Gentd also interrupts that
+provider turn and records none of its output, and a prompt sent after the Stop starts once it has
+ended. A prompt reported taken up before the Stop stays delivered. A sent prompt that no provider
+has been handed ends with an `interrupted` turn. A Stop whose `expectedTurnId` has already ended
+still covers the queue behind it, including a queued prompt that began its turn meanwhile; it
+answers `interruptTurnEnded` only when nothing followed that turn. Queued goal continuations end with
 `promptCanceled`. Withdrawn prompts are settled, so nothing delivers them again, including
 after a daemon restart. The same transaction appends `interruptRequested` for every turn of
 the conversation that is still open (running, launching or waiting), except a prompt's turn that
@@ -108,6 +129,6 @@ the provider cannot deliver while a turn is still open keeps the generic `agentC
 
 `promptSteerRejected` has scope, `messageId`, `receiptId`, `reason` and, for
 `providerRejected`, `providerMessage`. Reasons: `deliveryRejected` (the write failed; it runs as
-the next turn), `deliveryUnprovable` (a daemon restart left a written prompt unconfirmed),
+the next turn),
 `providerRejected` (Codex refused it for now; it stays queued and is retried in the same turn) and
-`providerUnconfirmed` (the turn ended before Codex took it; it runs as the next turn). Older ledgers may also hold `targetExpired` and `selectionSwitched`.
+`providerUnconfirmed` (the turn ended before Codex took it; it runs as the next turn). Older ledgers may also hold `targetExpired`, `selectionSwitched` and `deliveryUnprovable`.

@@ -32,6 +32,7 @@ pub struct GoalPursuitTick {
     pub admitted: Vec<GoalContinuationWake>,
     pub settled: Vec<GoalRecord>,
     pub failures: Vec<String>,
+    pub workspace_held: bool,
 }
 
 #[derive(Debug)]
@@ -61,6 +62,7 @@ impl<L: GoalLedger + AgentChatPromptLedger> GoalPursuitService<L> {
         let mut tick = GoalPursuitTick::default();
         for goal in self.ledger.active_goals()? {
             let Some(_workspace) = hold_workspace(&goal.binding.conversation_id.0)? else {
+                tick.workspace_held = true;
                 continue;
             };
             let pursuit = Pursuit {

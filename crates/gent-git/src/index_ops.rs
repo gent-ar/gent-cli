@@ -24,7 +24,9 @@ fn add(repository: &Repository, pathspecs: Vec<String>) -> Result<(), WorkspaceG
         "--others",
         "--modified",
         "--exclude-standard",
+        "--",
     ])
+    .args(&pathspecs)
     .succeed(repository.root())?;
     let links = crossed(
         repository,
@@ -42,7 +44,8 @@ pub(crate) fn unstage(
     paths: &[String],
 ) -> Result<(), WorkspaceGitFailure> {
     let mut paths = Repository::relative_paths(paths)?;
-    let originals = status(repository)?
+    let current = status(repository)?;
+    let originals = current
         .files
         .into_iter()
         .filter(|file| file.index_status == 'R' && paths.contains(&file.path))
@@ -53,9 +56,7 @@ pub(crate) fn unstage(
             paths.push(original);
         }
     }
-    let command = if has_commits(repository)? {
-        git(["reset", "--quiet", "--"])
-    } else {
+    let command = if current.unborn {
         git([
             "rm",
             "--cached",
@@ -65,6 +66,8 @@ pub(crate) fn unstage(
             "--ignore-unmatch",
             "--",
         ])
+    } else {
+        git(["reset", "--quiet", "--"])
     };
     command
         .args(Repository::pathspecs(&paths))

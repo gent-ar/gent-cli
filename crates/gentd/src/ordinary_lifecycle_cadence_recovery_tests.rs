@@ -211,16 +211,14 @@ async fn send_now_without_a_turn_wakes_and_with_a_turn_interrupts_exactly_that_t
     let task = tokio::spawn(cadence.run());
     wait_for(&events, 1).await;
 
-    wake.steer_run(AgentChatProvider::Codex, prompt(), None)
-        .unwrap();
+    wake.steer_run(AgentChatProvider::Codex, prompt(), None);
     wait_for(&events, 2).await;
     assert!(events.lock().unwrap().contains(&"wake"));
     assert!(interrupts.lock().unwrap().is_empty());
 
     let mut claurst = prompt();
     claurst.run_id = AgentChatRunId("run-claurst".into());
-    wake.steer_run(AgentChatProvider::Claurst, claurst, Some("turn-claurst"))
-        .unwrap();
+    wake.steer_run(AgentChatProvider::Claurst, claurst, Some("turn-claurst"));
     tokio::time::timeout(Duration::from_secs(1), async {
         while interrupts.lock().unwrap().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;

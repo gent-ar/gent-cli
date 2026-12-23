@@ -38,13 +38,13 @@ pub(super) fn read(
              JOIN turns t ON t.turn_id=p.turn_id AND t.run_id=p.run_id AND t.conversation_id=p.conversation_id
              JOIN agent_chat_run_selections s ON s.run_id=p.run_id
              WHERE d.state='awaiting_readiness' AND t.phase='active'
-              AND p.disposition IN ('send','queue') AND m.message_id>?1
+              AND d.created_rowid>COALESCE((SELECT created_rowid FROM agent_chat_prompt_dispatches WHERE message_id=?1),0)
               AND (?3 IS NULL OR p.run_id=?3)
               AND NOT EXISTS(SELECT 1 FROM agent_chat_steer_targets target WHERE target.message_id=m.message_id)
               AND p.run_id=(SELECT current.run_id FROM runs current
                JOIN agent_chat_run_selections selected ON selected.run_id=current.run_id
                WHERE current.conversation_id=p.conversation_id ORDER BY current.rowid DESC LIMIT 1)
-             ORDER BY m.message_id LIMIT ?2",
+             ORDER BY d.created_rowid LIMIT ?2",
         ).map_err(storage_error)?;
         let rows = statement
             .query_map(params![after_message_id, limit, run_id], |row| {

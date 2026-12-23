@@ -69,6 +69,7 @@ pub(super) fn command(state: &mut UiState, command: &str, argument: &str) -> Opt
         },
         input,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     state.input.clear();
     Some(UiEffect::Request(UiRequest::Permission { response }))

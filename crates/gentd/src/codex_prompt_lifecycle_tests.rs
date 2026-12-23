@@ -71,6 +71,12 @@ impl PublicProviderRunner for Runner {
             state.pending.as_ref().map(|entry| entry.0.as_str()),
             Some(run_id)
         );
+        if state.fail_starts > 0 {
+            state.fail_starts -= 1;
+            return Err(PublicProviderRunError::Failed(
+                "codex is not installed".into(),
+            ));
+        }
         state.resumes += 1;
         state.sessions.insert(run_id.into());
         Ok(())
@@ -188,11 +194,11 @@ impl CodexPromptExecution for Runner {
     }
 
     fn interrupt_codex_turn(&self, run_id: &str) -> Result<(), PublicProviderRunError> {
-        self.state
-            .lock()
-            .unwrap()
-            .turn_interrupts
-            .push(run_id.into());
+        let mut state = self.state.lock().unwrap();
+        if state.turn_pending {
+            return Err(PublicProviderRunError::Failed("turn not active".into()));
+        }
+        state.turn_interrupts.push(run_id.into());
         Ok(())
     }
 

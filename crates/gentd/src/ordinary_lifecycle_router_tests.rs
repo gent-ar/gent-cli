@@ -369,7 +369,7 @@ fn a_host_that_finishes_its_turn_wakes_its_idle_peers_once() {
     assert!(!router.finished_work());
     assert!(!router.drive_once().unwrap());
     assert!(router.finished_work());
-    router.wake_idle_hosts();
+    router.wake_idle_hosts(false);
     assert!(!router.finished_work());
     assert!(!router.drive_once().unwrap());
     assert!(!router.finished_work());
@@ -388,11 +388,47 @@ fn a_prompt_that_fails_within_one_drive_still_wakes_idle_peers_once() {
     router.wake_after_prompt_commit(wake()).unwrap();
     assert!(!router.drive_once().unwrap());
     assert!(router.finished_work());
-    router.wake_idle_hosts();
+    router.wake_idle_hosts(false);
     assert!(!router.drive_once().unwrap());
     assert!(!router.finished_work());
     assert_eq!(&*claude_calls.lock().unwrap(), &["wake", "drive"]);
     assert_eq!(&*codex_calls.lock().unwrap(), &["wake", "drive"]);
+}
+
+#[test]
+fn hosts_that_finish_together_wake_each_other_once() {
+    let claude_calls = Arc::new(Mutex::new(Vec::new()));
+    let codex_calls = Arc::new(Mutex::new(Vec::new()));
+    let mut router = router(
+        AgentChatProvider::Claude,
+        host(AgentChatProvider::Claude, Arc::clone(&claude_calls)),
+        host(AgentChatProvider::Codex, Arc::clone(&codex_calls)),
+    );
+    for host in &mut router.hosts {
+        host.wake().unwrap();
+    }
+    assert!(!router.drive_once().unwrap());
+    router.wake_idle_hosts(false);
+    assert!(!router.drive_once().unwrap());
+    assert!(!router.finished_work());
+    for calls in [claude_calls, codex_calls] {
+        assert_eq!(&*calls.lock().unwrap(), &["wake", "drive", "wake", "drive"]);
+    }
+}
+
+#[test]
+fn a_host_that_finishes_together_with_claurst_is_woken_again() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let mut router = router(
+        AgentChatProvider::Claude,
+        host(AgentChatProvider::Claude, Arc::clone(&calls)),
+        host(AgentChatProvider::Codex, Arc::default()),
+    );
+    router.wake_after_prompt_commit(wake()).unwrap();
+    assert!(!router.drive_once().unwrap());
+    router.wake_idle_hosts(true);
+    assert!(!router.drive_once().unwrap());
+    assert_eq!(&*calls.lock().unwrap(), &["wake", "drive", "wake", "drive"]);
 }
 
 struct Unprovisioned {
@@ -437,7 +473,7 @@ fn a_peer_that_cannot_start_never_fails_the_wake_of_idle_hosts() {
     );
     assert!(!router.drive_once().unwrap());
     assert!(router.finished_work());
-    router.wake_idle_hosts();
+    router.wake_idle_hosts(false);
     assert!(!router.drive_once().unwrap());
     assert!(!router.finished_work());
     assert_eq!(*wakes.lock().unwrap(), 1);

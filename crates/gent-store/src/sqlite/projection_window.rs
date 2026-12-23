@@ -62,7 +62,7 @@ impl SqliteLedger {
                 "turn cursor page limit is out of range".into(),
             ));
         }
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let hidden = HiddenTurns::load(&connection, conversation_id)?;
         let mut statement = connection
             .prepare_cached(TURN_CURSOR_PAGE)
@@ -120,7 +120,7 @@ impl SqliteLedger {
         conversation_id: &str,
         from_cursor: u64,
     ) -> Result<ProjectionWindowCarry, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let turns = carried_turns(&connection, conversation_id, from_cursor)?;
         let mut events = Vec::new();
         for turn in &turns {

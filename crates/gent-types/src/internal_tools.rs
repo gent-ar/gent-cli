@@ -38,18 +38,23 @@ gent_chat_wait take it.";
 
 const SEND_DESCRIPTION: &str = "Say something to another Gent chat you created or were created by. \
 This is the only way to talk to it. If that chat is idle the message starts its next turn; if it \
-is already working the message is steered into the turn in flight. Returns how it was delivered.";
+is already working the message is steered into the turn in flight. Name it by its conversationId or \
+by its name from gent_chat_list. Returns how it was delivered.";
 
 const WAIT_DESCRIPTION: &str = "Block until the named Gent chats finish what they are doing, or \
 until timeoutSeconds elapses. This call does not return while they are still working, so do not \
-call it before you have given them something to do. On timeout it returns honestly, reporting \
+call it before you have given them something to do. Name each chat by its conversationId or by its \
+name from gent_chat_list. On timeout it returns honestly, reporting \
 each chat's phase and timedOut true, rather than failing, and Gent sends you a message when a \
 chat you created finishes later, so do not wait again in a loop. Returns each chat's final phase and the \
 last thing it said.";
 
 const LIST_DESCRIPTION: &str = "List the Gent chats in this conversation's thread: the chat that \
-created this one, if any, and every chat this one created, with each one's label, current phase \
-and last activity time. Use it to recover conversationIds after a restart. It also lists every \
+created this one, if any, and every chat this one created, with each one's label, name, current \
+phase and last activity time. Use it to recover conversationIds after a restart. The top-level \
+name is this conversation's own. A chat without a title yet has no name. workspacePeers names the \
+other recent chats of this workspace so you can recognize them, and nothing more: they are not \
+linked to this conversation, so do not message them, wait for them or read them. It also lists every \
 provider a new chat can run on, whether that provider is ready, and the model ids it offers, which \
 are the values gent_chat_create accepts for provider and model.";
 
@@ -122,7 +127,7 @@ fn chat_tools() -> Vec<Value> {
                 "type": "object",
                 "required": ["targetConversationId", "message"],
                 "properties": {
-                    "targetConversationId": {"type": "string"},
+                    "targetConversationId": {"type": "string", "description": "conversationId or name of a chat linked to this one"},
                     "message": {"type": "string"}
                 }
             }
@@ -134,7 +139,7 @@ fn chat_tools() -> Vec<Value> {
                 "type": "object",
                 "required": ["conversationIds"],
                 "properties": {
-                    "conversationIds": {"type": "array", "items": {"type": "string"}, "maxItems": 16},
+                    "conversationIds": {"type": "array", "items": {"type": "string"}, "maxItems": 16, "description": "conversationIds or names of chats linked to this one"},
                     "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 900}
                 }
             }
@@ -251,6 +256,13 @@ mod tests {
         }
         assert!(CHAT_INSTRUCTION.contains("gent_chat_list"));
         assert!(CREATE_DESCRIPTION.contains("gent_chat_list"));
+    }
+
+    #[test]
+    fn the_chat_list_says_workspace_peers_are_not_linked_and_not_to_be_messaged() {
+        for text in ["workspacePeers", "not linked", "do not message them"] {
+            assert!(LIST_DESCRIPTION.contains(text), "{text}");
+        }
     }
 
     #[test]

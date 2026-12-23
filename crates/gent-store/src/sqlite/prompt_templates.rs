@@ -18,7 +18,7 @@ impl PromptTemplateLedger for SqliteLedger {
     }
 
     fn list_prompt_templates(&self) -> Result<Vec<PromptTemplateRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection.prepare("SELECT template_id, schema_version, name, body FROM prompt_templates ORDER BY creation_order").map_err(storage_error)?;
         let rows = statement
             .query_map([], |row| {
@@ -38,7 +38,7 @@ impl PromptTemplateLedger for SqliteLedger {
         &self,
         template_id: &str,
     ) -> Result<Option<PromptTemplateRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         connection.query_row("SELECT template_id, schema_version, name, body FROM prompt_templates WHERE template_id = ?1", [template_id], |row| Ok(PromptTemplateRecord { schema_version: row.get(1)?, template_id: row.get(0)?, name: row.get(2)?, body: row.get(3)? })).optional().map_err(storage_error)?.map(validate).transpose()
     }
 

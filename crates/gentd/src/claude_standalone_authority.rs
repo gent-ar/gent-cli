@@ -15,7 +15,7 @@ use crate::{
         PrivateClaudeEscalation, PrivateClaudeShutdown, PrivateClaudeSupervisor, PrivateClaudeWake,
     },
     claude_prompt_lifecycle::ClaudePromptRunner,
-    claude_summary_runner::{ClaudeSummaryRunner, ClaudeSummarySchedulerHook},
+    claude_summary_runner::ClaudeSummaryRunner,
     local_provider_locks::{LocalProviderLockError, LocalProviderLocks},
     private_lifecycle_loop::PrivateLifecycleOwner,
     public_driver_runtime::{PublicDriversRuntime, PublicDriversRuntimeError},
@@ -183,10 +183,12 @@ where
     let resolver = config
         .executables
         .locks(gent_types::AgentChatProvider::Claude)?;
-    let summary_hook = Arc::new(ClaudeSummarySchedulerHook::new(
-        ledger.clone(),
-        ClaudeSummaryRunner::new(Arc::new(resolver.clone()), config.accounts.clone()),
-    ));
+    let summaries =
+        crate::conversation_summary_log::in_background("claude", ledger.clone(), |subject| {
+            ClaudeSummaryRunner::new(Arc::new(resolver.clone()), config.accounts.clone())
+                .about(subject)
+        });
+
     let runner = ClaudePromptRunner::new(
         launcher,
         BufferPolicy::new(BUFFERED_FRAMES, BUFFERED_BYTES, 0, 0)
@@ -215,7 +217,7 @@ where
             config.coordinator_id.clone(),
             config.host_epoch,
             MAX_ACTIVE_CLAUDE_RUNS,
-            Some(summary_hook),
+            Some(summaries),
         )),
     })
 }

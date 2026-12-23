@@ -42,6 +42,36 @@ where
             .claim_excluding_runs(coordinator_id, host_epoch, provider, excluded_run_ids)
     }
 
+    pub(crate) fn claim_joining_prompt(
+        &self,
+        coordinator_id: &str,
+        host_epoch: HostEpoch,
+        run_id: &AgentChatRunId,
+        turn_id: &str,
+    ) -> Result<Option<gent_types::AgentChatPromptSaved>, RuntimeError> {
+        let ledger = self.ledger();
+        let Some(next) = ledger.next_steered_agent_chat_prompt_for_turn(run_id, turn_id)? else {
+            return Ok(None);
+        };
+        if self.dispatches.holds(&next) {
+            return Ok(None);
+        }
+        let claimed = ledger.claim_steered_agent_chat_prompt_for_turn(
+            coordinator_id,
+            host_epoch,
+            run_id,
+            turn_id,
+        )?;
+        if let Some(other) = claimed
+            .as_ref()
+            .filter(|prompt| prompt.message.message_id != next)
+        {
+            self.release_prompt_claim(&other.message.message_id, coordinator_id, host_epoch)?;
+            return Ok(None);
+        }
+        Ok(claimed)
+    }
+
     pub(crate) fn holds_launches(&self) -> bool {
         self.dispatches.holds_launches()
     }

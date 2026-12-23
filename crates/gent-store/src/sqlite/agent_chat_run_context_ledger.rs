@@ -15,7 +15,7 @@ impl AgentChatRunContextReader for SqliteLedger {
         conversation_id: &AgentChatConversationId,
         run_id: &AgentChatRunId,
     ) -> Result<AgentChatRunContext, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         context(&connection, conversation_id, run_id)
     }
 }

@@ -10,7 +10,8 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::super::SqliteLedger;
 use super::super::agent_chat_workspace_changes::append_workspace_baseline;
-use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
+use super::super::liveness::conversation_has_open_turn;
+use super::super::queries::{find_receipt, insert_receipt, receipt_repeats_command, storage_error};
 use super::prompt_dispatch::require_open;
 #[path = "prompt_identity.rs"]
 mod identity;
@@ -28,24 +29,28 @@ impl AgentChatPromptLedger for SqliteLedger {
     fn save_agent_chat_prompt_for_steer(
         &self,
         prompt: &AgentChatPromptCreate,
-        run: &AgentChatRunId,
-        turn: &str,
-    ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(
-            self,
-            prompt,
-            Some(run),
-            &user_origin(prompt),
-            Some(turn),
-            None,
-        )
+    ) -> Result<(AgentChatPromptSaved, AgentChatRunId, Option<String>), LedgerError> {
+        let mut connection = self.lock()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let saved = save_in(&transaction, prompt, None, &user_origin(prompt), true, None)?;
+        let (run_id, turn_id) = super::super::agent_chat_send_now::apply(
+            &transaction,
+            &prompt.receipt_id,
+            prompt.host_epoch,
+            &prompt.conversation_id,
+            &saved.message.message_id,
+        )?;
+        transaction.commit().map_err(storage_error)?;
+        Ok((saved, run_id, turn_id))
     }
 
     fn save_agent_chat_prompt(
         &self,
         prompt: &AgentChatPromptCreate,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, &user_origin(prompt), None, None)
+        save(self, prompt, None, &user_origin(prompt), None)
     }
 
     fn save_agent_chat_prompt_with_workspace_baseline(
@@ -54,11 +59,11 @@ impl AgentChatPromptLedger for SqliteLedger {
         tree: &str,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
         let origin = user_origin(prompt);
-        let result = save(self, prompt, None, &origin, None, Some(tree));
+        let result = save(self, prompt, None, &origin, Some(tree));
         if matches!(result, Err(LedgerError::Busy(_))) {
             // Preserve the snapshot across one transient writer timeout. The receipt fence
             // keeps the operation idempotent if the original result was already settled.
-            return save(self, prompt, None, &origin, None, Some(tree));
+            return save(self, prompt, None, &origin, Some(tree));
         }
         result
     }
@@ -68,7 +73,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         prompt: &AgentChatPromptCreate,
         origin: &AgentChatPromptOrigin,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, origin, None, None)
+        save(self, prompt, None, origin, None)
     }
 
     fn save_agent_chat_prompt_for_run(
@@ -82,7 +87,6 @@ impl AgentChatPromptLedger for SqliteLedger {
             Some(expected_run_id),
             &user_origin(prompt),
             None,
-            None,
         )
     }
 }
@@ -92,7 +96,6 @@ fn save(
     prompt: &AgentChatPromptCreate,
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
-    steer_turn: Option<&str>,
     workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     let mut connection = ledger.lock()?;
@@ -104,7 +107,7 @@ fn save(
         prompt,
         expected_run_id,
         origin,
-        steer_turn,
+        false,
         workspace_baseline,
     )?;
     transaction.commit().map_err(storage_error)?;
@@ -116,22 +119,19 @@ pub(in crate::sqlite) fn save_in(
     prompt: &AgentChatPromptCreate,
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
-    steer_turn: Option<&str>,
+    steer: bool,
     workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     validate(prompt)?;
     let mut command = command_for(prompt);
-    if let Some(turn) = steer_turn {
+    if steer {
         command.kind = "agentChatSteerPromptForTurn".into();
-        command.payload["expectedRunId"] =
-            serde_json::to_value(expected_run_id).map_err(storage_error)?;
-        command.payload["expectedTurnId"] = turn.into();
         command.payload["toolSourceIds"] =
             serde_json::to_value(&prompt.tool_source_ids).map_err(storage_error)?;
     }
     require_open(transaction, prompt.host_epoch)?;
     if let Some(saved) = existing(transaction, prompt)? {
-        if !receipt_matches_command(transaction, &command)? {
+        if !receipt_repeats_command(transaction, &command)? {
             return Err(LedgerError::Invariant(
                 "agent chat prompt request is bound to another command".into(),
             ));
@@ -146,27 +146,7 @@ pub(in crate::sqlite) fn save_in(
     }
     reject_receipt_id_collision(transaction, prompt)?;
     let run_id = current_run(transaction, &prompt.conversation_id.0)?;
-    let steer_target = match (steer_turn, expected_run_id) {
-        (Some(turn), Some(run))
-            if prompt.disposition == AgentChatPromptDisposition::Queue
-                && super::super::agent_chat_steer_target::live(
-                    transaction,
-                    &prompt.conversation_id.0,
-                    &run.0,
-                    turn,
-                    prompt.host_epoch,
-                )? =>
-        {
-            Some((run, turn))
-        }
-        (Some(_), _) => {
-            return Err(LedgerError::Rejected(
-                gent_types::AgentChatRejection::QueuedPromptNotSteerable,
-            ));
-        }
-        (None, _) => None,
-    };
-    if steer_target.is_none() && expected_run_id.is_some_and(|expected| expected.0 != run_id) {
+    if expected_run_id.is_some_and(|expected| expected.0 != run_id) {
         return Err(LedgerError::Invariant(
             "agent chat prompt run is no longer the durable current run".into(),
         ));
@@ -179,6 +159,11 @@ pub(in crate::sqlite) fn save_in(
             prompt.host_epoch,
         )?;
     }
+    let saved_as = if conversation_has_open_turn(transaction, &prompt.conversation_id.0)? {
+        AgentChatPromptDisposition::Queue
+    } else {
+        prompt.disposition
+    };
     let message = insert_prompt(transaction, prompt, &run_id)?;
     attach_available(transaction, &message.turn_id, &prompt.attachment_ids)?;
     transaction.execute("INSERT INTO agent_chat_transcript_events (conversation_id, cursor, event_id, turn_id, run_id, kind, text, is_partial, origin_json, recorded_at_unix_ms) VALUES (?1, (SELECT COALESCE(MAX(cursor), 0) + 1 FROM agent_chat_transcript_events WHERE conversation_id = ?1), ?2, ?3, ?4, 'userMessage', ?5, 0, ?6, CAST(unixepoch('subsec') * 1000 AS INTEGER))", params![message.conversation_id, format!("user:{}", message.message_id), message.turn_id, message.run_id, message.text, serde_json::to_string(origin).map_err(storage_error)?]).map_err(storage_error)?;
@@ -189,13 +174,12 @@ pub(in crate::sqlite) fn save_in(
         host_epoch: prompt.host_epoch,
     };
     insert_receipt(transaction, &receipt, &command)?;
-    transaction.execute("INSERT INTO agent_chat_prompt_receipts (request_id, idempotency_key, conversation_id, run_id, turn_id, message_id, disposition, tool_source_ids_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![prompt.request_id.0, receipt.idempotency_key, prompt.conversation_id.0, run_id, message.turn_id, message.message_id, disposition(prompt.disposition), serde_json::to_string(&prompt.tool_source_ids).map_err(storage_error)?]).map_err(storage_error)?;
+    transaction.execute("INSERT INTO agent_chat_prompt_receipts (request_id, idempotency_key, conversation_id, run_id, turn_id, message_id, disposition, tool_source_ids_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![prompt.request_id.0, receipt.idempotency_key, prompt.conversation_id.0, run_id, message.turn_id, message.message_id, disposition(saved_as), serde_json::to_string(&prompt.tool_source_ids).map_err(storage_error)?]).map_err(storage_error)?;
     transaction.execute("INSERT INTO agent_chat_prompt_dispatches (message_id, state, coordinator_id, host_epoch, created_rowid) VALUES (?1, 'awaiting_readiness', NULL, NULL, (SELECT COALESCE(MAX(created_rowid), 0) + 1 FROM agent_chat_prompt_dispatches))", params![message.message_id]).map_err(storage_error)?;
-    if prompt.disposition == AgentChatPromptDisposition::Queue {
+    if saved_as == AgentChatPromptDisposition::Queue {
         let (delivery, cancelable) = super::super::agent_chat_steer_target::queue_delivery(
             transaction,
             &message.conversation_id,
-            prompt.host_epoch,
         )?;
         super::super::agent_chat_queue_activity::append(
             transaction,
@@ -215,17 +199,6 @@ pub(in crate::sqlite) fn save_in(
             },
         )?;
     }
-    if let Some((steer_run, turn)) = steer_target {
-        super::super::agent_chat_steer_target::bind(
-            transaction,
-            &prompt.receipt_id,
-            prompt.host_epoch,
-            &prompt.conversation_id,
-            &message.message_id,
-            steer_run,
-            turn,
-        )?;
-    }
     super::super::linked_conversation_state::report(
         transaction,
         &message.conversation_id,
@@ -235,8 +208,8 @@ pub(in crate::sqlite) fn save_in(
         receipt,
         run_id: AgentChatRunId(run_id),
         message,
-        disposition: prompt.disposition,
-        delivery: prompt.disposition.delivery(),
+        disposition: saved_as,
+        delivery: saved_as.delivery(),
         tool_source_ids: prompt.tool_source_ids.clone(),
     })
 }

@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::phase::{CodexSessionPhase, matches_response};
 use super::wire::{encode, response_id_at, thread_request};
-use super::{CodexAppServerSession, CodexSessionError, CodexSessionIngress};
+use super::{CodexAppServerSession, CodexSessionConfig, CodexSessionError, CodexSessionIngress};
 
 const JSON_RPC_INVALID_REQUEST: i64 = -32600;
 
@@ -95,6 +95,27 @@ impl CodexAppServerSession {
         }
     }
 
+    pub(super) fn open_thread(
+        &mut self,
+        config: CodexSessionConfig,
+    ) -> Result<Vec<u8>, CodexSessionError> {
+        let request_id = self.take_request_id()?;
+        if config.turn_options.model().is_none() {
+            self.phase = CodexSessionPhase::AwaitDefaultModel {
+                request_id,
+                discovery: super::default_model::DefaultModelDiscovery::new(config),
+            };
+            return super::default_model::request(request_id, None);
+        }
+        let (method, params, resumed_thread_id, turn_options) = thread_request(config);
+        self.phase = CodexSessionPhase::AwaitThread {
+            request_id,
+            resumed_thread_id,
+            turn_options,
+        };
+        encode(&json!({"id": request_id, "method": method, "params": params}))
+    }
+
     fn settle(
         &mut self,
         phase: CodexSessionPhase,
@@ -105,28 +126,18 @@ impl CodexAppServerSession {
                 if frame.get("result").is_none() {
                     return Err(CodexSessionError::MalformedResponse);
                 }
-                if config.turn_options.model().is_none() {
-                    let request_id = self.take_request_id()?;
-                    self.phase = CodexSessionPhase::AwaitDefaultModel {
-                        request_id,
-                        discovery: super::default_model::DefaultModelDiscovery::new(config),
-                    };
-                    return Ok(CodexSessionIngress::Send(vec![
-                        encode(&json!({"method": "initialized", "params": {}}))?,
-                        super::default_model::request(request_id, None)?,
-                    ]));
-                }
-                let thread_request_id = self.take_request_id()?;
-                let (method, params, resumed_thread_id, turn_options) = thread_request(config);
-                self.phase = CodexSessionPhase::AwaitThread {
-                    request_id: thread_request_id,
-                    resumed_thread_id,
-                    turn_options,
+                let next = if config.turn_options.is_text_only() {
+                    self.read_user_config(config)?
+                } else {
+                    self.open_thread(config)?
                 };
                 Ok(CodexSessionIngress::Send(vec![
                     encode(&json!({"method": "initialized", "params": {}}))?,
-                    encode(&json!({"id": thread_request_id, "method": method, "params": params}))?,
+                    next,
                 ]))
+            }
+            CodexSessionPhase::AwaitUserConfig { config, .. } => {
+                self.settle_user_config(config, frame)
             }
             CodexSessionPhase::AwaitDefaultModel { discovery, .. } => {
                 self.settle_provider_default(discovery, frame)

@@ -113,7 +113,7 @@ where
         outcome: gent_types::DecisionOutcome,
     ) -> Result<(), gent_runtime::RuntimeError> {
         self.ledger
-            .settle_delivered_permission(&response.binding, grant, outcome)?;
+            .settle_delivered_permission(&response.binding, grant, outcome, &[])?;
         Ok(())
     }
 

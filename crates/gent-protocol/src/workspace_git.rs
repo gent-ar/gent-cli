@@ -1,9 +1,13 @@
 use gent_types::{
-    WorkspaceGitErrorCode, WorkspaceGitOperation, WorkspaceGitResult, WorkspaceGitStatus,
+    WorkspaceGitDiffScope, WorkspaceGitErrorCode, WorkspaceGitOperation, WorkspaceGitResult,
+    WorkspaceGitStatus,
 };
 use serde::{Deserialize, Serialize};
 
 pub const WORKSPACE_GIT_CAPABILITY: &str = "workspace-git-v2";
+pub const WORKSPACE_GIT_TEXT_CAPABILITY: &str = "workspace-git-text-v1";
+pub const WORKSPACE_GIT_PULL_REQUEST_CAPABILITY: &str = "workspace-git-pull-request-v1";
+pub const WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY: &str = "workspace-git-branch-diff-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -60,6 +64,33 @@ pub enum WorkspaceGitFrame {
         workspace_id: String,
         canonical_path: String,
     },
+}
+
+impl WorkspaceGitFrame {
+    #[must_use]
+    pub const fn operation_capability(&self) -> Option<&'static str> {
+        match self {
+            Self::GitRequest {
+                operation:
+                    WorkspaceGitOperation::Diff {
+                        scope: WorkspaceGitDiffScope::Branch,
+                        ..
+                    },
+                ..
+            } => Some(WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY),
+            Self::GitRequest {
+                operation: WorkspaceGitOperation::WriteText { .. },
+                ..
+            } => Some(WORKSPACE_GIT_TEXT_CAPABILITY),
+            Self::GitRequest {
+                operation:
+                    WorkspaceGitOperation::PullRequestState { .. }
+                    | WorkspaceGitOperation::CreatePullRequest { .. },
+                ..
+            } => Some(WORKSPACE_GIT_PULL_REQUEST_CAPABILITY),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

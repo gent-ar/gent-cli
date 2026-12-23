@@ -64,6 +64,7 @@ fn claude(frame: &Value) -> Vec<PublicWireFact> {
                 | "task_updated"
                 | "background_tasks_changed"
                 | "session_state_changed"
+                | "session_title_changed"
                 | "thinking_tokens"
                 | "hook_started"
                 | "hook_progress"

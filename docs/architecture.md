@@ -40,10 +40,12 @@ activity lookups by turn, by tool and by prompt message that recording a tool ph
 a prompt read, so a long conversation never rescans all of its activity.
 
 Startup writes only the epoch fence: `host_state.epoch` and `epoch_floor`, the last event cursor
-of the previous epoch. Nothing is settled on restart. `gent-store` `liveness.rs` owns the rule
+of the previous epoch. The same transaction settles one thing, the prompts written into a running
+turn whose provider never reported them as taken up (`agent_chat_ledger/prompt_steer_cut.rs`):
+each is recorded as steered into that turn and ends with it, or, when that turn had already ended,
+they share one turn of their own that the restart cut. `gent-store` `liveness.rs` owns the rule
 every reader and every dispatch step applies: work of an earlier epoch reads ended, an unlaunched
-claim reads pending, and a launch that may have reached the provider reads unprovable and is never
-sent again. Restore and window replies report the result as `liveness`, so startup and status
+claim reads pending, and a prompt that was launched reads unprovable and is never sent again. Restore and window replies report the result as `liveness`, so startup and status
 reads cost the same however long the history is.
 
 The store's single shared connection guard bumps a commit watch whenever a write changed rows,
@@ -56,7 +58,13 @@ Liveness is derived when read, by one rule in `gent-store` `liveness.rs`. A turn
 the host epoch that began it (claim, steer claim or provider start). An open turn is running only
 when that epoch is current or its prompt has not begun (held, provisioning, pending, or claimed in
 an earlier epoch); otherwise it reads `interrupted`. An earlier epoch's `claimed` dispatch reads
-`pending` and its `launching`/`started` dispatch reads `unprovable`. Activity, lifecycle work and
+`pending`. Its `launching` or `started` dispatch reads `unprovable`: `launching` is committed
+before anything is written to the provider, so the message may have run and is never asked again.
+
+Nothing keeps a prompt queued in an idle conversation. A provider lifecycle stays armed until a
+claim returns nothing, a settled provider install releases every prompt held for it in queue order,
+and each `promptQueued` ends with `promptReleased`, `promptSteered`, `promptCanceled` or
+`promptWithdrawn` (`gentd` `queue_invariant_tests.rs`). Activity, lifecycle work and
 background tools count only after `host_state.epoch_floor`, the last event cursor when the epoch
 was fenced, and a pending permission counts only when its binding names the current epoch. Every
 serving mode fences a reopened ledger at startup, except a runtime-update successor, which opens
@@ -78,7 +86,13 @@ files changed since the previous checkpoint; each conversation keeps its newest 
 `beforeRestore` checkpoint, and evicted references are deleted, as are all references of a
 permanently removed conversation. Files flagged skip-worktree or assume-unchanged and files outside
 a sparse checkout are captured as they are on disk; files behind a directory link are not captured
-on Windows, where Git would follow it. The snapshot
+on Windows, where Git would follow it. A
+message queued behind or into a running turn stays `pending` until its own snapshot is complete, so
+the snapshot never holds an edit the message caused. The snapshot runs on its own thread: only that
+message waits, never the lifecycle loop or another conversation; Stop or a restart meanwhile finds an
+ordinary waiting prompt. Titles and recaps are written the same way beside the loop, one at a time
+per provider; removing the conversation ends the run, and a title the user chose meanwhile wins
+because an artifact must supersede the latest one. The snapshot
 taken at a launch also ends the turn before it when that turn has no end checkpoint yet. A snapshot
 that fails leaves `filesAvailable: false` and one `notice` in its turn. On Windows every Git command Gentd
 runs sets `core.createObject=link`, so writing an object another process has just written succeeds;

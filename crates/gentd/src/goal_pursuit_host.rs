@@ -9,10 +9,10 @@ use gent_types::{AgentChatPromptDisposition, HostEpoch};
 
 use crate::agent_chat_api::{PromptCommitWake, PromptWake};
 use crate::ordinary_lifecycle_cadence::OrdinaryPromptIngress;
-use crate::ordinary_lifecycle_control::OrdinaryLifecycleControl;
+use crate::ordinary_lifecycle_control::{OrdinaryLifecycleControl, retry_after};
 use crate::workspace_git_gate::occupancy;
 
-pub(crate) const GOAL_PURSUIT_INTERVAL: Duration = Duration::from_millis(500);
+const COMMIT_SETTLE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug)]
 pub(crate) struct GoalPursuitHost {
@@ -58,20 +58,36 @@ impl GoalPursuitHost {
         if control.wait_until_ready().await.is_err() {
             return;
         }
+        let mut commits = self.ledger.commits();
+        let mut recheck = None;
         loop {
-            tokio::select! {
-                () = control.shutdown_requested() => return,
-                () = tokio::time::sleep(GOAL_PURSUIT_INTERVAL) => {}
-            }
+            commits.borrow_and_update();
             let host = self.clone();
-            match tokio::task::spawn_blocking(move || host.tick()).await {
+            recheck = match tokio::task::spawn_blocking(move || host.tick()).await {
                 Ok(Ok(tick)) => {
-                    for failure in tick.failures {
+                    for failure in &tick.failures {
                         eprintln!("goal pursuit could not continue a goal: {failure}");
                     }
+                    if tick.workspace_held {
+                        Some(COMMIT_SETTLE)
+                    } else {
+                        (!tick.failures.is_empty()).then(|| retry_after(recheck))
+                    }
                 }
-                Ok(Err(error)) => eprintln!("goal pursuit tick failed: {error}"),
-                Err(_) => eprintln!("goal pursuit tick task failed"),
+                Ok(Err(error)) => {
+                    eprintln!("goal pursuit tick failed: {error}");
+                    Some(retry_after(recheck))
+                }
+                Err(_) => {
+                    eprintln!("goal pursuit tick task failed");
+                    Some(retry_after(recheck))
+                }
+            };
+            if !control
+                .next_commit(&mut commits, COMMIT_SETTLE, recheck)
+                .await
+            {
+                return;
             }
         }
     }
@@ -96,7 +112,7 @@ impl GoalPursuitHost {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "goal_pursuit_test_support.rs"]
 pub(crate) mod test_support;
 

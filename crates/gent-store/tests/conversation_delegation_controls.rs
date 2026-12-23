@@ -131,7 +131,7 @@ fn a_childs_pending_request_is_carried_in_the_parent_until_it_is_answered() {
     let command = asked("Command", "decision-1", &turn);
     ledger.save_pending_permission(&command).unwrap();
     ledger
-        .settle_delivered_permission(&command.binding, None, DecisionOutcome::Allowed)
+        .settle_delivered_permission(&command.binding, None, DecisionOutcome::Allowed, &[])
         .unwrap();
     let question = asked("AskUserQuestion", "decision-2", &turn);
     ledger.save_pending_permission(&question).unwrap();

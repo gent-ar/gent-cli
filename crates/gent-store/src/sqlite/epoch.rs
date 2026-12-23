@@ -11,6 +11,20 @@ pub(super) fn require_epoch(command: HostEpoch, active: HostEpoch) -> Result<(),
     }
 }
 
+pub(crate) fn require_open(
+    transaction: &rusqlite::Transaction<'_>,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let ingress = host_ingress(transaction)?;
+    require_epoch(host_epoch, ingress.epoch)?;
+    if ingress.mode == IngressMode::Closed {
+        return Err(LedgerError::IngressClosed {
+            epoch: ingress.epoch,
+        });
+    }
+    Ok(())
+}
+
 pub(super) fn close_ingress(
     ledger: &SqliteLedger,
     epoch: HostEpoch,
@@ -53,6 +67,10 @@ pub(super) fn fence_and_open(
             .checked_add(1)
             .ok_or_else(|| LedgerError::Invariant("host epoch overflow".into()))?,
     );
+    super::agent_chat_ledger::prompt_dispatch::steer_cut::end_with_their_turns(
+        &transaction,
+        epoch,
+    )?;
     transaction
         .execute(FENCE, [next.0])
         .map_err(storage_error)?;

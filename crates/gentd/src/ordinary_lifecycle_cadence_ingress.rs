@@ -12,6 +12,10 @@ impl<L> OrdinaryPromptIngress<L> {
     }
 
     pub(crate) fn permission_policy_saved(&self) {
+        self.notify_providers();
+    }
+
+    pub(crate) fn notify_providers(&self) {
         self.wake.notify.notify_one();
         if let Some(notify) = &self.async_claurst_notify {
             notify.notify_one();
@@ -152,6 +156,16 @@ impl<L> OrdinaryPromptIngress<L> {
             }
             return Ok(());
         }
+        self.interrupt_begun_turn(provider, run_id, turn_id, goal_stop)
+    }
+
+    pub(super) fn interrupt_begun_turn(
+        &self,
+        provider: AgentChatProvider,
+        run_id: &str,
+        turn_id: &str,
+        goal_stop: Option<InterruptGoalStop>,
+    ) -> Result<(), String> {
         if provider == AgentChatProvider::Claurst {
             return self.interrupt_claurst(run_id, Some(turn_id.to_owned()), goal_stop);
         }

@@ -136,15 +136,15 @@ where
             .runs
             .get_mut(run_id)
             .ok_or(ClaudeRunnerError::NotActive)?;
-        let identity = run.messages.identity(message_id);
+        let uuid = messages::fresh_uuid();
         let input = match run.pending_resume_session.as_deref() {
             Some(session_id) => {
-                input::resumed_first_input_frame(&identity, prompt, content, session_id)?
+                input::resumed_first_input_frame(&uuid, prompt, content, session_id)?
             }
-            None => input::follow_up_input_frame(&identity, prompt, content)?,
+            None => input::follow_up_input_frame(&uuid, prompt, content)?,
         };
         run.process.write_frame(&input)?;
-        run.messages.written(message_id);
+        run.messages.written(uuid, message_id);
         run.pending_resume_session = None;
         Ok(())
     }
@@ -160,9 +160,10 @@ where
             .runs
             .get_mut(run_id)
             .ok_or(ClaudeRunnerError::NotActive)?;
-        let input = input::steer_input_frame(&run.messages.identity(message_id), prompt, content)?;
+        let uuid = messages::fresh_uuid();
+        let input = input::follow_up_input_frame(&uuid, prompt, content)?;
         run.process.write_frame(&input)?;
-        run.messages.written(message_id);
+        run.messages.joined(uuid, message_id);
         Ok(())
     }
 

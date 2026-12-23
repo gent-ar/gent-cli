@@ -142,18 +142,11 @@ pub(super) async fn steer_queued(
     no_autostart: bool,
     conversation_id: String,
     message_ids: Vec<String>,
-    target: gent_types::ConversationRunStatus,
 ) -> Result<terminal::UiRequestResult, String> {
     let count = message_ids.len();
-    chat_cli::queue::deliver(
-        data_dir,
-        no_autostart,
-        &conversation_id,
-        message_ids,
-        Some(&target),
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    chat_cli::queue::deliver(data_dir, no_autostart, &conversation_id, message_ids, true)
+        .await
+        .map_err(|error| error.to_string())?;
     Ok(result(conversation_id, None, steer_notice(count)))
 }
 
@@ -176,7 +169,7 @@ pub(super) async fn cancel_queued(
         no_autostart,
         &conversation_id,
         vec![message_id],
-        None,
+        false,
     )
     .await
     .map_err(|error| error.to_string())?;

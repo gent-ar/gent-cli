@@ -32,6 +32,7 @@ mod conversation_context;
 mod conversation_context_compaction;
 pub mod conversation_delegation;
 mod conversation_links;
+pub mod conversation_names;
 mod conversation_prompts;
 mod conversation_state;
 mod conversations;
@@ -231,9 +232,7 @@ pub use provider_auth::{
     ProviderAuthLifecycle, ProviderAuthMethod, ProviderAuthMethodSelection, ProviderAuthProvider,
     ProviderAuthStatus,
 };
-pub use provider_auth_handoff::{
-    ProviderAuthHandoff, ProviderAuthHandoffMethod, ProviderAuthHandoffState,
-};
+pub use provider_auth_handoff::*;
 pub use provider_install_progress::ProviderInstallProgress;
 pub use provider_lifecycle_values::{
     NormalizedProviderEvent, ProviderEvent, ProviderFailureClassification,

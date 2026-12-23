@@ -81,7 +81,7 @@ fn offered(port: &StandaloneProviderAuthPort) -> gent_types::ProviderAuthHandoff
             panic!("handoff response expected")
         };
         if state.handoff.is_some() {
-            return state;
+            return *state;
         }
         assert!(
             Instant::now() < deadline,

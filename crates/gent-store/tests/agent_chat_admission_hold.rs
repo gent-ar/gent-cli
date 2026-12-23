@@ -278,3 +278,46 @@ fn a_readiness_failure_still_settles_the_held_prompt_as_failed() {
         DurableTurnPhase::Failed
     );
 }
+
+#[test]
+fn a_queued_prompt_whose_hold_fails_leaves_the_queue() {
+    let (ledger, _) = held();
+    let queued = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("queued".into()),
+            receipt_id: ReceiptId("queued-receipt".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: AgentChatConversationId(CONVERSATION.into()),
+            disposition: AgentChatPromptDisposition::Queue,
+            text: "then the tests".into(),
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+        })
+        .unwrap();
+    ledger
+        .hold_agent_chat_prompt_for_admission(
+            &queued.receipt.receipt_id,
+            HostEpoch(1),
+            PromptHoldReason::ModelDownload,
+        )
+        .unwrap();
+    let (binding, command, terminal) = admission_exit(&queued, PromptAdmissionExit::Failed);
+
+    ledger
+        .fail_verified_agent_chat_prompt_after_readiness(&command, &terminal, &binding)
+        .unwrap();
+
+    let facts = restored(&ledger);
+    let of = |name: &str| {
+        facts
+            .iter()
+            .map(|fact| serde_json::to_value(fact).unwrap())
+            .filter(|fact| {
+                fact["type"] == name && fact["messageId"] == queued.message.message_id.as_str()
+            })
+            .count()
+    };
+    assert_eq!(of("promptHeld"), 1);
+    assert_eq!(of("promptCanceled"), 1);
+    assert_eq!(of("promptReleased"), 0);
+}

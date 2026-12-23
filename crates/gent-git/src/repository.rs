@@ -44,6 +44,9 @@ impl Repository {
             return Err(crate::classify::classify(&output.stderr, ""));
         }
         let text = output.text()?;
+        if let Some(failure) = crate::classify::outdated(text) {
+            return Err(failure);
+        }
         let mut lines = text.lines();
         let (Some(root), Some(git_dir), Some(common_dir)) =
             (lines.next(), lines.next(), lines.next())
@@ -178,13 +181,7 @@ fn main_root(
     if git_dir == common_dir {
         return Ok(root.to_path_buf());
     }
-    let configured = git(["config", "--file"])
-        .args([common_dir.join("config").as_os_str()])
-        .args(["--get", "core.worktree"])
-        .run(root)?;
-    let configured = String::from_utf8_lossy(&configured.stdout)
-        .trim()
-        .to_owned();
+    let configured = configured_worktree(root, &common_dir.join("config"))?;
     if !configured.is_empty() {
         let worktree = common_dir.join(&configured);
         return Ok(if worktree.is_dir() {
@@ -199,6 +196,23 @@ fn main_root(
             .map_or_else(|| root.to_path_buf(), Path::to_path_buf));
     }
     Ok(common_dir.with_extension(""))
+}
+
+fn configured_worktree(root: &Path, config: &Path) -> Result<String, WorkspaceGitFailure> {
+    let mentioned = std::fs::read(config).map_or(true, |text| {
+        text.windows(8)
+            .any(|word| word.eq_ignore_ascii_case(b"worktree"))
+    });
+    if !mentioned {
+        return Ok(String::new());
+    }
+    let configured = git(["config", "--file"])
+        .args([config.as_os_str()])
+        .args(["--get", "core.worktree"])
+        .run(root)?;
+    Ok(String::from_utf8_lossy(&configured.stdout)
+        .trim()
+        .to_owned())
 }
 
 #[cfg(test)]

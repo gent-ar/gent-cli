@@ -177,7 +177,11 @@ fn a_group_left_by_a_killed_daemon_is_stopped_with_its_escaped_descendants() {
     let (directory, groups) = ledger();
     let (mut leader, escaped) = provider_group(&escaped_session_script("wait"));
     groups
-        .record(leader.id(), std::path::Path::new("sh"))
+        .record(
+            leader.id(),
+            std::path::Path::new("sh"),
+            gent_drivers::process::Ownership::Tree,
+        )
         .unwrap();
     assert_ne!(process_group(escaped), leader.id());
 
@@ -208,7 +212,11 @@ fn a_group_left_by_a_killed_daemon_is_stopped_on_the_next_start() {
     let (directory, groups) = ledger();
     let (mut leader, grandchild) = provider_group("sleep 60 & echo $!; wait");
     groups
-        .record(leader.id(), std::path::Path::new("sh"))
+        .record(
+            leader.id(),
+            std::path::Path::new("sh"),
+            gent_drivers::process::Ownership::Tree,
+        )
         .unwrap();
 
     let restarted = ProcessGroups::open(&directory.path().join("process-groups")).unwrap();
@@ -224,7 +232,11 @@ fn a_group_whose_leader_already_exited_is_still_stopped() {
     let (directory, groups) = ledger();
     let (mut leader, grandchild) = provider_group("sleep 60 & echo $!");
     groups
-        .record(leader.id(), std::path::Path::new("sh"))
+        .record(
+            leader.id(),
+            std::path::Path::new("sh"),
+            gent_drivers::process::Ownership::Tree,
+        )
         .unwrap();
     leader.wait().unwrap();
     assert!(alive(grandchild));
@@ -262,7 +274,11 @@ fn a_panicking_daemon_stops_its_recorded_groups_while_unwinding() {
     let (_directory, groups) = ledger();
     let (mut leader, grandchild) = provider_group("sleep 60 & echo $!; wait");
     groups
-        .record(leader.id(), std::path::Path::new("sh"))
+        .record(
+            leader.id(),
+            std::path::Path::new("sh"),
+            gent_drivers::process::Ownership::Tree,
+        )
         .unwrap();
 
     let unwound = std::panic::catch_unwind(|| {

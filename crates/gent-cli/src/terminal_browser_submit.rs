@@ -107,11 +107,7 @@ async fn resolve(
         UiRequest::SteerQueued {
             conversation_id,
             message_ids,
-            target,
-        } => {
-            requests::steer_queued(data_dir, no_autostart, conversation_id, message_ids, target)
-                .await
-        }
+        } => requests::steer_queued(data_dir, no_autostart, conversation_id, message_ids).await,
         UiRequest::CancelQueued {
             conversation_id,
             message_id,

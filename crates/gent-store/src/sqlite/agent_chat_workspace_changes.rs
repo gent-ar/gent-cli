@@ -51,7 +51,7 @@ pub(super) fn append_workspace_baseline(
 
 impl SqliteLedger {
     pub fn agent_chat_projection_head(&self) -> Result<u64, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
                 [],
@@ -64,7 +64,7 @@ impl SqliteLedger {
         &self,
         conversation_id: &str,
     ) -> Result<Option<String>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_conversations c JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE c.conversation_id = ?1",
                 [conversation_id],
@@ -75,7 +75,7 @@ impl SqliteLedger {
     }
 
     pub fn has_workspace_baseline(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        Ok(find_event(&*self.lock()?, &baseline_event_id(conversation_id))?.is_some())
+        Ok(find_event(&*self.read()?, &baseline_event_id(conversation_id))?.is_some())
     }
 
     pub fn record_workspace_baseline(
@@ -97,7 +97,7 @@ impl SqliteLedger {
         after_cursor: u64,
         limit: usize,
     ) -> Result<(Vec<WorkspaceChangeTurn>, u64), LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let head: u64 = connection
             .query_row(
                 "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",

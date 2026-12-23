@@ -29,6 +29,7 @@ fn state() -> ProviderAuthHandoffState {
             user_code: "ABCD-EFGH".into(),
             expires_at_unix_seconds: 100,
         }),
+        sign_in_page: None,
     }
 }
 
@@ -44,6 +45,34 @@ fn public_device_view_roundtrips_but_debug_never_exposes_instructions() {
     let debug = format!("{state:?}");
     assert!(!debug.contains("ABCD-EFGH"));
     assert!(!debug.contains("https://"));
+}
+
+#[test]
+fn a_sign_in_page_belongs_only_to_a_running_browser_sign_in() {
+    let device = state();
+    assert!(
+        !serde_json::to_string(&device)
+            .unwrap()
+            .contains("signInPage")
+    );
+    let page = ProviderAuthSignInPage::new(
+        crate::ProviderAuthProvider::Codex,
+        "https://auth.openai.com/oauth/authorize",
+    )
+    .unwrap();
+    let mut browser = device.clone();
+    browser.handoff = None;
+    browser.sign_in_page = Some(page.clone());
+    assert!(browser.validate().is_err());
+    browser.status.selected_method = Some(crate::ProviderAuthMethod::AccountBrowser);
+    assert_eq!(browser.validate(), Ok(()));
+    let wire = serde_json::to_value(&browser).unwrap();
+    assert_eq!(
+        wire["signInPage"],
+        serde_json::json!({"url": page.url, "acceptsCode": false})
+    );
+    browser.status.lifecycle = crate::ProviderAuthLifecycle::ChallengeOffered;
+    assert!(browser.validate().is_err());
 }
 
 #[test]

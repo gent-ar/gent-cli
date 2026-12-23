@@ -41,6 +41,7 @@ fn fixture() -> (
         response: PermissionDecisionResponseKind::ApproveExactTool,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     (policy, pending, response)
 }

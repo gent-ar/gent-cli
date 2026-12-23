@@ -67,6 +67,8 @@ mod targeted_steer;
 mod transcript_import;
 #[path = "runtime_facade_user_commands.rs"]
 mod user_commands;
+#[path = "runtime_facade_workspace_git.rs"]
+mod workspace_git;
 pub(crate) use model_catalog::transport::ModelCatalogPort;
 
 #[cfg(test)]
@@ -107,6 +109,7 @@ pub(crate) struct RuntimeFacade {
     orchestration: OrchestrationService<SqliteLedger>,
     runtime_maintenance: RuntimeMaintenanceService<SqliteLedger>,
     attachments: AttachmentService<SqliteLedger, FileAttachmentBlobs>,
+    github: workspace_git::GithubCli,
     agent_chat_checkpoints: crate::agent_chat_checkpoint_api::AgentChatCheckpoints,
     agent_chat_side_questions: gent_runtime::AgentChatSideQuestionService<SqliteLedger>,
     agent_chat_side_question_runners:
@@ -263,6 +266,7 @@ impl RuntimeFacade {
             public_runs: observer_service(coordinator.clone(), compatibility.clone()),
             runtime_update_checks,
             attachments,
+            github: workspace_git::GithubCli::default(),
             agent_chat_checkpoints,
             agent_chat_side_questions: gent_runtime::AgentChatSideQuestionService::new(
                 ledger.clone(),

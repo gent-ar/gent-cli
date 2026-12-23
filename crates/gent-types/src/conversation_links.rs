@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::DurableTurnPhase;
+use crate::{DurableTurnPhase, conversation_names::WorkspacePeer};
 
 pub const MAX_CONVERSATION_LABEL_BYTES: usize = 120;
 pub const MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES: usize = 200;
@@ -68,6 +68,8 @@ pub struct ConversationThreadState {
     pub conversation_id: String,
     pub run_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
@@ -98,6 +100,8 @@ impl ConversationThreadState {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedConversationSummary {
     pub conversation_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<DurableTurnPhase>,
@@ -110,8 +114,12 @@ pub struct LinkedConversationSummary {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedConversations {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<LinkedConversationSummary>,
     pub children: Vec<LinkedConversationSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspace_peers: Vec<WorkspacePeer>,
 }
 
 #[must_use]

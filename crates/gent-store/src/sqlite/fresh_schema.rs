@@ -69,13 +69,7 @@ pub(super) fn apply(connection: &mut Connection) -> Result<(), LedgerError> {
         }
         containment::add_liveness(&transaction)?;
         containment::add_stream_fragment_purge(&transaction)?;
-        transaction
-            .execute(
-                "UPDATE gent_schema SET identity = ?1 WHERE singleton = 1",
-                [SCHEMA_ID],
-            )
-            .map_err(storage_error)?;
-        return containment::ensure_status_indexes(transaction);
+        return containment::finish_upgrade(transaction, SCHEMA_ID);
     }
     if has_user_tables(&transaction)? {
         return Err(LedgerError::Invariant(

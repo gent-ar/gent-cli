@@ -216,6 +216,24 @@ fn max_turns_and_disallowed_tools_append_when_configured() {
 }
 
 #[test]
+fn a_session_name_is_passed_only_when_the_conversation_has_one() {
+    let named = |name: Option<&str>| {
+        let mut arguments = Vec::new();
+        ClaudeTurnOptions::from_selection(&selection(AgentChatMode::Agent))
+            .unwrap()
+            .with_session_name(name.map(str::to_owned))
+            .append_arguments(&mut arguments);
+        arguments
+    };
+    assert!(
+        named(Some("spanish-storms"))
+            .windows(2)
+            .any(|entry| entry == ["--name", "spanish-storms"])
+    );
+    assert!(!named(None).iter().any(|argument| argument == "--name"));
+}
+
+#[test]
 fn summary_turn_is_fresh_and_has_no_tools_or_persistence() {
     let mut arguments = Vec::new();
     ClaudeTurnOptions::summary("haiku")

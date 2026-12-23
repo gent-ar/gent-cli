@@ -24,6 +24,8 @@ use crate::{
     ordinary_lifecycle_router::{OrdinaryLifecycleHost, OrdinaryPublicLifecycleRouter},
 };
 
+#[path = "agent_chat_answer_attachments_tests.rs"]
+mod answer_attachments;
 #[path = "agent_chat_permission_linked_tests.rs"]
 mod linked_tests;
 
@@ -238,6 +240,22 @@ fn codex_decision(ledger: &SqliteLedger) -> PermissionDecisionResponse {
 }
 
 fn codex_decision_for(ledger: &SqliteLedger, tool_name: &str) -> PermissionDecisionResponse {
+    decision_in(
+        ledger,
+        AgentChatProvider::Codex,
+        tool_name,
+        None,
+        "/workspace",
+    )
+}
+
+fn decision_in(
+    ledger: &SqliteLedger,
+    provider: AgentChatProvider,
+    tool_name: &str,
+    input: Option<serde_json::Value>,
+    workspace: &str,
+) -> PermissionDecisionResponse {
     ledger
         .create_agent_chat_conversation_in_workspace(
             &AgentChatConversationCreate {
@@ -247,7 +265,7 @@ fn codex_decision_for(ledger: &SqliteLedger, tool_name: &str) -> PermissionDecis
                 conversation_id: AgentChatConversationId("conversation".into()),
                 run_id: AgentChatRunId("run".into()),
                 selection: AgentChatSelection {
-                    provider: AgentChatProvider::Codex,
+                    provider,
                     model: "gpt-5".into(),
                     effort: AgentChatEffort::Medium,
                     mode: AgentChatMode::Agent,
@@ -255,7 +273,7 @@ fn codex_decision_for(ledger: &SqliteLedger, tool_name: &str) -> PermissionDecis
             },
             &WorkspaceRecord {
                 workspace_id: "workspace".into(),
-                canonical_path: "/workspace".into(),
+                canonical_path: workspace.into(),
             },
         )
         .unwrap();
@@ -274,13 +292,14 @@ fn codex_decision_for(ledger: &SqliteLedger, tool_name: &str) -> PermissionDecis
         request_digest_sha256: PermissionRequestDigest("a".repeat(64)),
     };
     ledger
-        .save_pending_permission(&pending(&binding, tool_name, None))
+        .save_pending_permission(&pending(&binding, tool_name, input))
         .unwrap();
     PermissionDecisionResponse {
         binding,
         response: PermissionDecisionResponseKind::ApproveOnce,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     }
 }
 
@@ -288,12 +307,20 @@ fn port_with(
     ledger: &SqliteLedger,
     host: Box<dyn OrdinaryLifecycleHost>,
 ) -> StandaloneAgentChatPermissionPort {
+    port_reading(ledger, host, "attachments".into())
+}
+
+fn port_reading(
+    ledger: &SqliteLedger,
+    host: Box<dyn OrdinaryLifecycleHost>,
+    attachments: std::path::PathBuf,
+) -> StandaloneAgentChatPermissionPort {
     let router = Arc::new(Mutex::new(
         OrdinaryPublicLifecycleRouter::new(AgentChatReadService::new(ledger.clone()), vec![host])
             .unwrap(),
     ));
     let (_, ingress, _) = pair_with_standalone_readiness(router, ledger.clone(), HostEpoch(1));
-    StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress)
+    StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress, attachments)
 }
 
 type Failing = (
@@ -702,7 +729,8 @@ async fn codex_response_is_receipted_and_relayed_through_typed_ipc() {
         .unwrap(),
     ));
     let (_, ingress, _) = pair_with_standalone_readiness(router, ledger.clone(), HostEpoch(1));
-    let port = StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress);
+    let port =
+        StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress, "attachments".into());
     let pending = AgentChatPermissionFrame::PendingRead {
         request_id: gent_types::AgentChatRequestId("pending".into()),
         conversation_id: binding.conversation_id.clone(),
@@ -715,6 +743,7 @@ async fn codex_response_is_receipted_and_relayed_through_typed_ipc() {
             response: PermissionDecisionResponseKind::ApproveOnce,
             input: Some(serde_json::json!({"q1":"A"})),
             command_pattern: None,
+            answer_attachments: Vec::new(),
         },
     };
     let (mut reader, mut writer) = duplex(4096);
@@ -816,12 +845,14 @@ async fn claude_response_is_receipted_without_forwarding_provider_grants() {
         .unwrap(),
     ));
     let (_, ingress, _) = pair_with_standalone_readiness(router, ledger.clone(), HostEpoch(1));
-    let port = StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress);
+    let port =
+        StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress, "attachments".into());
     let response = PermissionDecisionResponse {
         binding: binding.clone(),
         response: PermissionDecisionResponseKind::ApproveExactTool,
         input: Some(serde_json::json!({"plan":"approved"})),
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     let receipt = port
         .respond_claude_with_receipt(&response, &ReceiptId("receipt".into()))
@@ -940,12 +971,14 @@ fn canonical_grant_fixture(
             .unwrap(),
     ));
     let (_, ingress, _) = pair_with_standalone_readiness(router, ledger.clone(), HostEpoch(1));
-    let port = StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress);
+    let port =
+        StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress, "attachments".into());
     let response = PermissionDecisionResponse {
         binding,
         response: PermissionDecisionResponseKind::ApproveExactTool,
         input: None,
         command_pattern: None,
+        answer_attachments: Vec::new(),
     };
     (ledger, port, response, codex, claude)
 }
@@ -1061,7 +1094,8 @@ async fn pending_permission_of_a_running_turn_is_readable_after_a_mid_turn_switc
             .unwrap(),
     ));
     let (_, ingress, _) = pair_with_standalone_readiness(router, ledger.clone(), HostEpoch(1));
-    let port = StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress);
+    let port =
+        StandaloneAgentChatPermissionPort::new(ledger.clone(), ingress, "attachments".into());
     assert_eq!(
         ledger
             .read_agent_chat_detail("conversation")

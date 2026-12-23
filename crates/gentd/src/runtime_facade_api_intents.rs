@@ -227,43 +227,6 @@ impl RuntimeFacade {
                     },
                 )))
             }
-            AgentChatIntentFrame::SteerQueuedPrompt {
-                request_id,
-                receipt_id,
-                conversation_id,
-                message_id,
-            } => {
-                let ingress = self
-                    .ordinary_prompt_ingress
-                    .as_ref()
-                    .ok_or("agent-chat provider lifecycle is not configured")?;
-                let (receipt, run_id, turn_id) = self
-                    .agent_chat_prompts
-                    .steer_queued(&receipt_id, host_epoch, &conversation_id, &message_id)?
-                    .ok_or("agent-chat authority is disabled")?;
-                let provider = self
-                    .agent_chat_reads
-                    .as_ref()
-                    .ok_or("agent-chat reads are unavailable")?
-                    .run_selection(&conversation_id.0, &run_id.0)?
-                    .provider;
-                ingress.steer_run(
-                    provider,
-                    crate::agent_chat_api::PromptWake {
-                        conversation_id: conversation_id.clone(),
-                        run_id,
-                        receipt_id: receipt.receipt_id.clone(),
-                        disposition: gent_types::AgentChatPromptDisposition::Queue,
-                    },
-                    turn_id.as_deref(),
-                )?;
-                Ok(Some(AgentChatIntentFrame::QueuedPromptSteered {
-                    request_id,
-                    receipt,
-                    conversation_id,
-                    message_id,
-                }))
-            }
             _ => Ok(None),
         }
     }

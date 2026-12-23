@@ -9,7 +9,7 @@ use gent_types::{
     AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptOrigin, AgentChatPromptSaved,
     AgentChatProvider, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
     ConversationActivityFact, ConversationActivityScope, GoalDispatchState, GoalRecord, GoalStatus,
-    HostEpoch, ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
+    HostEpoch, PromptHoldReason, ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
 };
 use rusqlite::params;
 
@@ -306,6 +306,90 @@ fn goal_c4_a_queued_prompt_canceled_before_delivery_is_observed_as_withdrawn() {
     assert_eq!(turns.len(), 1);
     assert!(turns[0].withdrawn);
     assert!(turns[0].phase.is_terminal());
+}
+
+type ObservedPromptCase = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    (bool, bool),
+);
+
+#[test]
+fn held_released_canceled_and_withdrawn_prompts_are_observed_from_their_own_run() {
+    let ledger = ledger();
+    ledger
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO runs (run_id, parent_run_id, provider, conversation_id) VALUES ('run-2', 'run-1', 'claude', 'conversation-1')",
+            [],
+        )
+        .unwrap();
+    let cases: [ObservedPromptCase; 7] = [
+        ("plain", &[], (false, false)),
+        ("held", &[("held", "run-1")], (true, false)),
+        (
+            "released",
+            &[("held", "run-1"), ("released", "run-1")],
+            (false, false),
+        ),
+        (
+            "canceled",
+            &[("held", "run-1"), ("canceled", "run-1")],
+            (false, true),
+        ),
+        ("withdrawn", &[("withdrawn", "run-1")], (false, true)),
+        ("held-before-switch", &[("held", "run-2")], (false, false)),
+        (
+            "withdrawn-before-switch",
+            &[("withdrawn", "run-2")],
+            (false, false),
+        ),
+    ];
+    let mut cursor = 9_000;
+    let mut expected = Vec::new();
+    for (request_id, facts, observed) in cases {
+        let saved = prompt(&ledger, request_id);
+        let message_id = saved.message.message_id;
+        for (kind, run_id) in facts {
+            cursor += 1;
+            let scope = ConversationActivityScope {
+                conversation_id: "conversation-1".into(),
+                run_id: (*run_id).into(),
+                turn_id: saved.message.turn_id.clone(),
+                host_epoch: HostEpoch(1),
+                cursor,
+            };
+            let message_id = message_id.clone();
+            let receipt_id = format!("receipt-{request_id}");
+            let fact = match *kind {
+                "held" => ConversationActivityFact::PromptHeld {
+                    scope,
+                    message_id,
+                    receipt_id,
+                    reason: PromptHoldReason::ProviderInstall,
+                },
+                "released" => ConversationActivityFact::PromptReleased { scope, message_id },
+                "canceled" => ConversationActivityFact::PromptCanceled { scope, message_id },
+                _ => ConversationActivityFact::PromptWithdrawn {
+                    scope,
+                    message_id,
+                    receipt_id,
+                    text: "work".into(),
+                    attachments: vec![],
+                },
+            };
+            ledger.append_conversation_activity(&fact).unwrap();
+        }
+        expected.push((message_id, observed));
+    }
+    let observed = ledger
+        .goal_turns("conversation-1", 0)
+        .unwrap()
+        .into_iter()
+        .map(|turn| (turn.message_id, (turn.held, turn.withdrawn)))
+        .collect::<Vec<_>>();
+    assert_eq!(observed, expected);
 }
 
 #[test]

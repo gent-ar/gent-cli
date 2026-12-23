@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use gent_ports::{ConversationDelegationLedger, ConversationWake, LedgerError};
 use gent_protocol::AgentChatIntentFrame;
+use gent_store::SqliteLedger;
 use gent_types::{AgentChatConversationId, AgentChatRequestId, AgentChatRunId, ReceiptId};
 
 use super::{RuntimeFacade, ledger_error};
@@ -9,41 +10,39 @@ use crate::{
     agent_chat_api::{PromptCommitWake, PromptWake},
     agent_chat_intent_error::AgentChatIntentError,
     api::RuntimeApi,
-    ordinary_lifecycle_control::OrdinaryLifecycleControl,
+    ordinary_lifecycle_control::{OrdinaryLifecycleControl, retry_after},
     workspace_git_gate::occupancy,
 };
 
-const WAKE_INTERVAL: Duration = Duration::from_millis(500);
+const COMMIT_SETTLE: Duration = Duration::from_millis(500);
 
 impl RuntimeFacade {
     pub(crate) async fn run_linked_wakes(self, control: OrdinaryLifecycleControl) {
-        let mut handled = None;
+        let Ok(mut commits) = self.conversation_links().map(SqliteLedger::commits) else {
+            return;
+        };
+        let mut recheck = None;
         loop {
-            tokio::select! {
-                () = control.shutdown_requested() => return,
-                () = tokio::time::sleep(WAKE_INTERVAL) => {}
-            }
+            commits.borrow_and_update();
             let runtime = self.clone();
-            handled = match tokio::task::spawn_blocking(move || runtime.wake_since(handled)).await {
-                Ok(Ok(commits)) => commits,
+            recheck = match tokio::task::spawn_blocking(move || runtime.wake_delegators()).await {
+                Ok(Ok(())) => None,
                 Ok(Err(error)) => {
                     eprintln!("linked conversation wake failed: {}", error.message);
-                    None
+                    Some(retry_after(recheck))
                 }
                 Err(_) => {
                     eprintln!("linked conversation wake task failed");
-                    None
+                    Some(retry_after(recheck))
                 }
             };
+            if !control
+                .next_commit(&mut commits, COMMIT_SETTLE, recheck)
+                .await
+            {
+                return;
+            }
         }
-    }
-
-    fn wake_since(&self, handled: Option<u64>) -> Result<Option<u64>, AgentChatIntentError> {
-        let commits = self.conversation_links()?.commit_count();
-        if handled != Some(commits) {
-            self.wake_delegators()?;
-        }
-        Ok(Some(commits))
     }
 
     pub(super) fn wake_delegators(&self) -> Result<(), AgentChatIntentError> {
@@ -62,7 +61,7 @@ impl RuntimeFacade {
                 Ok(Some(saved)) => saved,
                 Ok(None) => continue,
                 Err(error) => {
-                    self.report_undelivered(&wake, &error)?;
+                    self.report_undelivered(&wake, error)?;
                     continue;
                 }
             };
@@ -85,14 +84,14 @@ impl RuntimeFacade {
     fn report_undelivered(
         &self,
         wake: &ConversationWake,
-        error: &LedgerError,
+        error: LedgerError,
     ) -> Result<(), AgentChatIntentError> {
         eprintln!(
             "conversation {} was not told that its chats settled: {error}",
             wake.parent_conversation_id
         );
         if matches!(error, LedgerError::Busy(_)) {
-            return Ok(());
+            return Err(ledger_error(error));
         }
         let children: Vec<_> = wake
             .settled

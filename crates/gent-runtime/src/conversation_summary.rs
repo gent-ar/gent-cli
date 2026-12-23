@@ -12,6 +12,7 @@ const OMITTED_TRANSCRIPT: &str =
 const MAX_OUTPUT_BYTES: usize = 16 * 1024;
 const MAX_TITLE_BYTES: usize = 60;
 const MAX_RECAP_BYTES: usize = 200;
+const RECAP_EVERY_TURNS: usize = 6;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConversationSummaryKind {
@@ -20,6 +21,14 @@ pub enum ConversationSummaryKind {
 }
 
 impl ConversationSummaryKind {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Recap => "recap",
+        }
+    }
+
     pub(crate) fn artifact_kind(self) -> ConversationArtifactKind {
         match self {
             Self::Title => ConversationArtifactKind::Title,
@@ -60,12 +69,20 @@ pub enum ConversationSummaryError {
     EmptyResponse,
 }
 
-#[must_use]
-pub const fn summary_due(kind: ConversationSummaryKind, completed_turns: usize) -> bool {
+fn due(
+    kind: ConversationSummaryKind,
+    completed_turn_ids: &[String],
+    current: Option<&ConversationArtifact>,
+) -> bool {
     match kind {
-        ConversationSummaryKind::Title => completed_turns >= 1,
+        ConversationSummaryKind::Title => current.is_none() && !completed_turn_ids.is_empty(),
         ConversationSummaryKind::Recap => {
-            completed_turns >= 6 && (completed_turns - 6).is_multiple_of(6)
+            let recapped = current.map_or(&[][..], |recap| &recap.source_turn_ids);
+            completed_turn_ids
+                .iter()
+                .filter(|turn| !recapped.contains(turn))
+                .count()
+                >= RECAP_EVERY_TURNS
         }
     }
 }
@@ -78,34 +95,29 @@ pub fn scheduled_requests(
     artifacts: &[ConversationArtifact],
 ) -> Result<Vec<ConversationSummaryRequest>, ConversationSummaryError> {
     let source_turn_ids = completed_turn_ids(events);
-    let completed_turns = source_turn_ids.len();
-    let mut requests = Vec::new();
-    if summary_due(ConversationSummaryKind::Title, completed_turns)
-        && completed_artifact(artifacts, ConversationArtifactKind::Title).is_none()
-    {
-        requests.push(request(
+    [
+        ConversationSummaryKind::Title,
+        ConversationSummaryKind::Recap,
+    ]
+    .into_iter()
+    .filter(|kind| {
+        due(
+            *kind,
+            &source_turn_ids,
+            completed_artifact(artifacts, kind.artifact_kind()),
+        )
+    })
+    .map(|kind| {
+        request(
             conversation_id,
-            ConversationSummaryKind::Title,
+            kind,
             source_turn_ids.clone(),
             provider,
             model_version,
             events,
-        )?);
-    }
-    if summary_due(ConversationSummaryKind::Recap, completed_turns)
-        && completed_artifact(artifacts, ConversationArtifactKind::Recap)
-            .is_none_or(|artifact| artifact.source_turn_ids != source_turn_ids)
-    {
-        requests.push(request(
-            conversation_id,
-            ConversationSummaryKind::Recap,
-            source_turn_ids,
-            provider,
-            model_version,
-            events,
-        )?);
-    }
-    Ok(requests)
+        )
+    })
+    .collect()
 }
 
 pub fn request(

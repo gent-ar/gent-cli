@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 import json
 import os
-import select
+import queue
 import signal
 import sys
+import threading
 import time
 import uuid
 
@@ -15,7 +16,7 @@ REPLAY = "--replay-user-messages" in ARGV
 PENDING = []
 QUEUED = []
 BACKGROUND_SUBAGENT = os.path.join(ROOT, "background-subagent.jsonl")
-BUFFER = bytearray()
+LINES = queue.Queue()
 
 
 def emit(frame):
@@ -29,18 +30,31 @@ class Interrupted(Exception):
         self.request_id = request_id
 
 
+def read_input():
+    for line in sys.stdin.buffer:
+        if not heard_before(json.loads(line)):
+            LINES.put(line)
+    LINES.put(None)
+
+
+def heard_marker(frame):
+    return os.path.join(ROOT, "heard-" + str(frame.get("uuid")))
+
+
+def heard_before(frame):
+    if not os.path.exists(heard_marker(frame)):
+        return False
+    emit({"type": "command_lifecycle", "command_uuid": frame["uuid"], "state": "completed"})
+    return True
+
+
 def read_frame(timeout):
-    while b"\n" not in BUFFER:
-        ready, _, _ = select.select([0], [], [], timeout)
-        if not ready:
-            return None
-        chunk = os.read(0, 65536)
-        if not chunk:
-            sys.exit(0)
-        BUFFER.extend(chunk)
-    index = BUFFER.index(b"\n")
-    line = bytes(BUFFER[:index])
-    del BUFFER[: index + 1]
+    try:
+        line = LINES.get(timeout=timeout)
+    except queue.Empty:
+        return None
+    if line is None:
+        sys.exit(0)
     return json.loads(line)
 
 
@@ -68,10 +82,11 @@ def user_text(frame):
 
 def accept(session_id, frame):
     if REPLAY:
-        replay = {"type": "user", "message": frame["message"], "session_id": session_id}
-        replay.update({"isReplay": True, "uuid": frame.get("uuid") or str(uuid.uuid4())})
-        emit(replay)
+        heard_as = frame.get("uuid") or str(uuid.uuid4())
+        emit({"type": "user", "message": frame["message"], "session_id": session_id, "isReplay": True, "uuid": heard_as})
     remember(session_id, user_text(frame))
+    if PERSISTENT and "uuid" in frame:
+        open(heard_marker(frame), "w").close()
 
 
 def chunks(session_id, text):
@@ -82,13 +97,9 @@ def chunks(session_id, text):
 
 
 def result(session_id, failed):
-    emit({
-        "type": "result",
-        "subtype": "error_during_execution" if failed else "success",
-        "is_error": failed,
-        "session_id": session_id,
-        "usage": {"input_tokens": 10, "cache_creation_input_tokens": 8680, "cache_read_input_tokens": 13607, "output_tokens": 113},
-    })
+    usage = {"input_tokens": 10, "cache_creation_input_tokens": 8680, "cache_read_input_tokens": 13607, "output_tokens": 113}
+    subtype = "error_during_execution" if failed else "success"
+    emit({"type": "result", "subtype": subtype, "is_error": failed, "session_id": session_id, "usage": usage})
 
 
 def request_permission(session_id):
@@ -98,11 +109,11 @@ def request_permission(session_id):
 
 
 def propose_plan(session_id):
-    plan = "1. Create README.md\n2. Add a usage section"
-    tool = {"type": "tool_use", "id": "toolu-plan", "name": "ExitPlanMode", "input": {"plan": plan}}
+    plan = {"plan": "1. Create README.md\n2. Add a usage section"}
+    tool = {"type": "tool_use", "id": "toolu-plan", "name": "ExitPlanMode", "input": plan}
     emit({"type": "assistant", "message": {"content": [tool]}, "session_id": session_id})
     PENDING.append("plan-" + str(uuid.uuid4()))
-    request = {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "toolu-plan", "input": {"plan": plan}}
+    request = {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "toolu-plan", "input": plan}
     emit({"type": "control_request", "request_id": PENDING[0], "request": request, "session_id": session_id})
 
 
@@ -145,8 +156,24 @@ def listen(seconds, join):
             return
         if interrupt_request(frame):
             raise Interrupted(frame["request_id"])
+        if withdraw_request(frame):
+            withdraw(frame)
         if frame.get("type") == "user":
             join(frame)
+
+
+def withdraw_request(frame):
+    return frame.get("type") == "control_request" and frame["request"].get("subtype") == "cancel_async_message"
+
+
+def withdraw(frame):
+    message_uuid = frame["request"]["message_uuid"]
+    held = [queued for queued in QUEUED if queued.get("uuid") == message_uuid]
+    for queued in held:
+        QUEUED.remove(queued)
+        emit({"type": "command_lifecycle", "command_uuid": message_uuid, "state": "cancelled"})
+    answer = {"subtype": "success", "request_id": frame["request_id"], "response": {"cancelled": bool(held)}}
+    emit({"type": "control_response", "response": answer})
 
 
 def interrupt(session_id, request_id):
@@ -161,20 +188,30 @@ def interrupt(session_id, request_id):
     emit({"type": "control_response", "response": {"subtype": "success", "request_id": request_id}})
 
 
-def slow_steps(session_id):
-    for step in range(4):
-        delta(session_id, "step %d " % step)
-        listen(0.4, lambda frame: accept(session_id, frame))
+def cross(session_id):
+    waiting = []
+    while True:
+        frame = read_frame(None)
+        if interrupt_request(frame):
+            QUEUED.extend(waiting)
+            emit({"type": "control_response", "response": {"subtype": "success", "request_id": frame["request_id"]}})
+            return
+        if frame.get("type") == "user":
+            waiting.append(frame)
 
 
 def turn(session_id, text, message_uuid=None):
     if message_uuid is not None:
         emit({"type": "command_lifecycle", "command_uuid": message_uuid, "state": "started"})
+    if text.startswith("MUTE"):
+        listen(None, QUEUED.append)
     if "SUBAGENT" in text:
         return background_subagent(session_id)
     announced = str(uuid.uuid4()) if "ROTATE" in text else session_id
     emit({"type": "system", "subtype": "init", "session_id": announced})
     emit({"type": "stream_event", "event": {"type": "message_start", "message": {}}, "session_id": session_id})
+    if text.startswith("SILENT"):
+        listen(None, QUEUED.append)
     if "PERMISSION" in text:
         return request_permission(session_id)
     if "PLAN" in text and "plan" in ARGV:
@@ -183,10 +220,15 @@ def turn(session_id, text, message_uuid=None):
         delta(session_id, "holding ")
         listen(None, QUEUED.append)
     if "SLOW" in text:
-        slow_steps(session_id)
+        for step in range(4):
+            delta(session_id, "step %d " % step)
+            listen(0.4, lambda frame: accept(session_id, frame))
+    if "CROSS" in text:
+        delta(session_id, "crossing ")
+        cross(session_id)
     if "RACE" in text:
         delta(session_id, "racing ")
-    late = read_frame(None) if "RACE" in text else None
+        QUEUED.insert(0, read_frame(None))
     reply = chunks(session_id, text)
     for chunk in reply:
         delta(session_id, chunk)
@@ -194,8 +236,6 @@ def turn(session_id, text, message_uuid=None):
     content = [{"type": "text", "text": "".join(reply)}]
     emit({"type": "assistant", "message": {"content": content}, "session_id": session_id})
     result(session_id, False)
-    if late is not None:
-        QUEUED.insert(0, late)
     while QUEUED and not PENDING:
         taken = QUEUED.pop(0)
         accept(session_id, taken)
@@ -221,6 +261,9 @@ def main():
     if chosen is not None and os.path.exists(transcript(chosen)):
         sys.stderr.write("Error: Session ID " + chosen + " is already in use.\n")
         sys.exit(1)
+    while not PERSISTENT and os.path.exists(os.path.join(ROOT, "titles-wait")):
+        open(os.path.join(ROOT, "title-running"), "w").close()
+        time.sleep(0.05)
     session_id = resumed or chosen or str(uuid.uuid4())
     if resumed is None and PERSISTENT:
         open(transcript(session_id), "a").close()
@@ -230,22 +273,23 @@ def main():
     def interrupted(*_):
         for request_id in PENDING:
             emit({"type": "control_cancel_request", "request_id": request_id})
-        result(session_id, True)
-        sys.exit(0)
+        sys.exit(result(session_id, True))
 
     signal.signal(signal.SIGINT, interrupted)
+    threading.Thread(target=read_input, daemon=True).start()
     while True:
         frame = read_frame(None)
-        if interrupt_request(frame) and PENDING:
+        if withdraw_request(frame):
+            withdraw(frame)
+        elif interrupt_request(frame) and PENDING:
             interrupt(session_id, frame["request_id"])
         elif interrupt_request(frame):
             emit({"type": "control_response", "response": {"subtype": "success", "request_id": frame["request_id"]}})
-        elif frame.get("type") == "user" and PENDING:
-            accept(session_id, frame)
         elif frame.get("type") == "user":
             accept(session_id, frame)
             try:
-                turn(session_id, user_text(frame), frame.get("uuid"))
+                if not PENDING:
+                    turn(session_id, user_text(frame), frame.get("uuid"))
             except Interrupted as interruption:
                 interrupt(session_id, interruption.request_id)
         elif frame.get("type") == "control_response" and PENDING:

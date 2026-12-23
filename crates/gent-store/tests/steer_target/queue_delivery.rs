@@ -80,9 +80,9 @@ fn a_prompt_queued_behind_a_send_now_interrupt_waits_for_the_next_turn() {
         SqliteLedger::in_memory().unwrap(),
         AgentChatProvider::Claude,
     );
-    let current = active_for(&ledger, &conversation, AgentChatProvider::Claude);
+    active_for(&ledger, &conversation, AgentChatProvider::Claude);
     let pressed = prompt(&ledger, &conversation, "pressed", Disposition::Queue);
-    request(&ledger, &conversation, &pressed, &current, "send-now").unwrap();
+    request(&ledger, &conversation, &pressed, "send-now").unwrap();
     let behind = prompt(&ledger, &conversation, "behind", Disposition::Queue);
     assert_eq!(
         delivery(&ledger, &conversation, &behind),

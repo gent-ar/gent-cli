@@ -120,9 +120,9 @@ where
         let binding = self.active.get(run_id).ok_or_else(missing_binding)?;
         if settled
             && phase == DurableTurnPhase::Completed
-            && let Some(hook) = &self.summary_hook
+            && let Some(summaries) = &self.summaries
         {
-            let _ = hook.schedule(&binding.prompt.message.conversation_id);
+            summaries.add(binding.prompt.message.conversation_id.clone());
         }
         Ok(())
     }

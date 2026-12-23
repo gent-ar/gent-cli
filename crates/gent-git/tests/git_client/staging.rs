@@ -106,6 +106,8 @@ fn crlf_files_stage_and_diff_without_normalizing_content() {
             scope: gent_types::WorkspaceGitDiffScope::Worktree,
             path: Some("windows.txt".into()),
             commit: None,
+            base: None,
+            include_uncommitted: false,
         })
     else {
         panic!("expected a diff");

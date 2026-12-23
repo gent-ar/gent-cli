@@ -8,6 +8,7 @@ use crate::{
     claurst_side_question_runner::{ClaurstSideQuestionModels, ClaurstSideQuestionRunner},
     codex_summary_runner::CodexSummaryRunner,
     provider_executables::ProviderExecutables,
+    text_only_run::TextOnlyRun,
 };
 
 const STREAM_CAPTURE_BYTES: usize = 64 * 1024;
@@ -21,6 +22,22 @@ pub(crate) struct AgentChatSideQuestionRunnerSources {
 }
 
 impl AgentChatSideQuestionRunnerSources {
+    pub(crate) fn text_only(
+        &self,
+        provider: AgentChatProvider,
+        run: TextOnlyRun,
+    ) -> Result<Box<dyn ConversationSummaryRunner>, PortError> {
+        Ok(match provider {
+            AgentChatProvider::Claude => Box::new(self.claude_runner()?.text_only(run)),
+            AgentChatProvider::Codex => Box::new(self.codex_runner(None)?.text_only(run)),
+            AgentChatProvider::Claurst => {
+                return Err(PortError::Unavailable(
+                    "a local model does not write Git texts yet".into(),
+                ));
+            }
+        })
+    }
+
     pub(crate) fn resolve(
         &self,
         provider: AgentChatProvider,
@@ -28,8 +45,8 @@ impl AgentChatSideQuestionRunnerSources {
         conversation_id: &str,
     ) -> Result<Box<dyn ConversationSummaryRunner>, PortError> {
         match provider {
-            AgentChatProvider::Claude => self.claude_runner(),
-            AgentChatProvider::Codex => self.codex_runner(workspace_path),
+            AgentChatProvider::Claude => Ok(Box::new(self.claude_runner()?)),
+            AgentChatProvider::Codex => Ok(Box::new(self.codex_runner(workspace_path)?)),
             AgentChatProvider::Claurst => self
                 .claurst_models
                 .clone()
@@ -41,32 +58,29 @@ impl AgentChatSideQuestionRunnerSources {
         }
     }
 
-    fn claude_runner(&self) -> Result<Box<dyn ConversationSummaryRunner>, PortError> {
+    fn claude_runner(&self) -> Result<ClaudeSummaryRunner, PortError> {
         let resolver = self
             .executables
             .locks(AgentChatProvider::Claude)
             .map_err(|error| PortError::Unavailable(error.to_string()))?;
-        Ok(Box::new(ClaudeSummaryRunner::new(
+        Ok(ClaudeSummaryRunner::new(
             Arc::new(resolver),
             self.accounts.clone(),
-        )))
+        ))
     }
 
-    fn codex_runner(
-        &self,
-        workspace_path: Option<&str>,
-    ) -> Result<Box<dyn ConversationSummaryRunner>, PortError> {
+    fn codex_runner(&self, workspace_path: Option<&str>) -> Result<CodexSummaryRunner, PortError> {
         let resolver = self
             .executables
             .locks(AgentChatProvider::Codex)
             .map_err(|error| PortError::Unavailable(error.to_string()))?;
         let workspace_root = workspace_path.map_or_else(|| self.data_dir.clone(), PathBuf::from);
-        Ok(Box::new(CodexSummaryRunner::new(
+        Ok(CodexSummaryRunner::new(
             crate::node_runtime_lock::standalone_provider_launcher(STREAM_CAPTURE_BYTES),
             Arc::new(resolver),
             workspace_root,
             self.accounts.clone(),
-        )))
+        ))
     }
 }
 

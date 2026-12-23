@@ -2,7 +2,11 @@ use std::path::{Path, PathBuf};
 
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
-use crate::{repository::native, runner::git};
+use crate::{
+    repository::native,
+    runner::git,
+    together::{each, together},
+};
 
 const MAX_DEPTH: usize = 3;
 const MAX_DIRECTORIES: usize = 10_000;
@@ -14,29 +18,46 @@ pub fn workspace_repositories(workspace: &Path) -> Result<Vec<String>, Workspace
             format!("{} is not an accessible directory", workspace.display()),
         )
     })?;
-    let own = repository(&workspace).map(|found| found.common_dir);
-    let mut nested = Vec::new();
-    let mut pending = vec![(workspace.clone(), 0)];
+    let candidates = marked_directories(&workspace);
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (own, found) = together(
+        || repository(&workspace).map(|found| found.common_dir),
+        || each(&candidates, |candidate| repository(candidate)),
+    );
+    let nested = candidates
+        .into_iter()
+        .zip(found)
+        .filter(|(candidate, found)| {
+            found.as_ref().is_some_and(|found| {
+                found.top_level == *candidate && Some(&found.common_dir) != own.as_ref()
+            })
+        })
+        .map(|(candidate, _)| candidate)
+        .collect();
+    Ok(presented(&workspace, own.is_some(), nested))
+}
+
+fn marked_directories(workspace: &Path) -> Vec<PathBuf> {
+    let mut marked = Vec::new();
+    let mut pending = vec![(workspace.to_path_buf(), 0)];
     let mut visited = 0;
     while let Some((directory, depth)) = pending.pop() {
         for child in child_directories(&directory) {
             visited += 1;
             if visited > MAX_DIRECTORIES {
-                return Ok(presented(&workspace, own.is_some(), nested));
+                return marked;
             }
-            if child.join(".git").exists()
-                && let Some(found) = repository(&child)
-                && found.top_level == child
-                && Some(&found.common_dir) != own.as_ref()
-            {
-                nested.push(child.clone());
+            if child.join(".git").exists() {
+                marked.push(child.clone());
             }
             if depth + 1 < MAX_DEPTH {
                 pending.push((child, depth + 1));
             }
         }
     }
-    Ok(presented(&workspace, own.is_some(), nested))
+    marked
 }
 
 struct Repository {

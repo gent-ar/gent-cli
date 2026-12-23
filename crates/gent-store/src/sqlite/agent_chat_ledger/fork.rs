@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::SqliteLedger;
 use super::super::agent_chat_runs::{NewRun, SelectionColumns};
-use super::super::queries::{find_receipt, insert_receipt, receipt_matches_command, storage_error};
+use super::super::queries::{find_receipt, insert_receipt, receipt_repeats_command, storage_error};
 use super::prompt_dispatch::require_open;
 
 #[path = "fork_messages.rs"]
@@ -44,7 +44,7 @@ fn persist(
         .map_err(storage_error)?;
     require_open(&transaction, fork.host_epoch)?;
     if let Some(result) = existing(&transaction, &idempotency_key, fork)? {
-        if !receipt_matches_command(&transaction, &command)? {
+        if !receipt_repeats_command(&transaction, &command)? {
             return Err(conflict());
         }
         return Ok(result);

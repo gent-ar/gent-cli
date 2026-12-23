@@ -18,7 +18,7 @@ impl RunLifecycleFactLedger for SqliteLedger {
         after_cursor: u64,
         limit: usize,
     ) -> Result<RunLifecycleFactPage, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         read(&connection, run_id, after_cursor, limit)
     }
 
@@ -32,7 +32,7 @@ impl RunLifecycleFactLedger for SqliteLedger {
     }
 
     fn run_live_status(&self, run_id: &str) -> Result<Option<RunLiveStatus>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         super::run_live_status::read(&connection, run_id)
     }
 
@@ -57,7 +57,7 @@ impl RunLifecycleFactLedger for SqliteLedger {
     }
 
     fn run_active_turn(&self, run_id: &str) -> Result<Option<String>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         super::run_live_status::latest_turn(&connection, run_id).map(|turn| {
             turn.filter(|(_, phase)| !phase.is_terminal())
                 .map(|(turn_id, _)| turn_id)

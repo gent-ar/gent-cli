@@ -33,6 +33,7 @@ pub(crate) struct State {
     pub(crate) active: bool,
     pub(crate) effects: VecDeque<Vec<ClaudeRunnerEffect>>,
     pub(crate) poll_failure: bool,
+    pub(crate) start_fails: bool,
     pub(crate) signals: Vec<gent_drivers::interrupt::ProcessTreeSignal>,
     pub(crate) protocol_interrupts: usize,
     pub(crate) withdrawals: Vec<String>,
@@ -52,6 +53,9 @@ impl PublicProviderRunner for Runner {
         assert_eq!(lock.provider, "claude");
         let mut state = self.0.lock().unwrap();
         assert!(state.pending.take().is_some());
+        if state.start_fails {
+            return Err(PublicProviderRunError::Failed("start failed".into()));
+        }
         state.starts += 1;
         state.active = true;
         Ok(())
@@ -60,6 +64,9 @@ impl PublicProviderRunner for Runner {
     fn resume(&self, _: &str, _: &RunVersionLock, _: &str) -> Result<(), PublicProviderRunError> {
         let mut state = self.0.lock().unwrap();
         assert!(state.pending.take().is_some());
+        if state.start_fails {
+            return Err(PublicProviderRunError::Failed("start failed".into()));
+        }
         state.resumes += 1;
         state.active = true;
         Ok(())
@@ -93,7 +100,12 @@ impl ClaudePromptExecution for Runner {
                 "private runner detail".into(),
             ));
         }
-        Ok(state.effects.pop_front())
+        let effects = state.effects.pop_front();
+        state.active &= !effects
+            .iter()
+            .flatten()
+            .any(|effect| matches!(effect, ClaudeRunnerEffect::Exited { .. }));
+        Ok(effects)
     }
     fn has_claude_session(&self, _: &str) -> bool {
         self.0.lock().unwrap().active
@@ -196,6 +208,8 @@ mod identity;
 mod permission_queue;
 #[path = "claude_policy_binding_tests.rs"]
 mod policy_binding;
+#[path = "queue_invariant_tests.rs"]
+mod queue_invariant;
 #[path = "claude_restart_notice_tests.rs"]
 mod restart_notice;
 #[path = "claude_steer_lifecycle_tests.rs"]

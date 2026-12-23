@@ -5,7 +5,10 @@ use gent_types::CapabilitySet;
 use serde_json::Value;
 use tokio::io::AsyncWrite;
 
-use crate::{api::RuntimeApi, transport::write_error};
+use crate::{
+    api::RuntimeApi,
+    transport::{off_runtime, write_error},
+};
 
 /// Dispatches one goal request after an authority-gated capability negotiation.
 pub(crate) async fn dispatch<S, R>(
@@ -28,7 +31,8 @@ where
         write_error(stream, "invalidGoal", "goal request is invalid").await?;
         return Ok(true);
     }
-    write_json_frame(stream, &runtime.goal(frame)).await?;
+    let reply = off_runtime(runtime, move |runtime| runtime.goal(frame)).await?;
+    write_json_frame(stream, &reply).await?;
     Ok(true)
 }
 

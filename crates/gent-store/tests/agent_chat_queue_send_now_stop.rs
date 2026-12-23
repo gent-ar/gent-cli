@@ -371,3 +371,6 @@ fn claude_and_next_turn_prompts_are_queued_as_cancelable() {
         [(json!("joinTurn"), json!(true))]
     );
 }
+
+#[path = "send_now/states.rs"]
+mod send_now_states;

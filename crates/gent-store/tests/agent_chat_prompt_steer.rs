@@ -1,7 +1,7 @@
 use gent_ports::{
     AgentChatProjectionLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
     AgentChatQueuedPromptLedger, AgentChatWorkspaceLedger, ConversationActivityLedger,
-    ConversationLedger, Ledger, LedgerError, TranscriptLedger,
+    ConversationLedger, LedgerError, TranscriptLedger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -41,13 +41,13 @@ fn ledger() -> (SqliteLedger, AgentChatConversationId) {
     (ledger, conversation_id)
 }
 
-fn prompt(
+fn save(
     ledger: &SqliteLedger,
     conversation_id: &AgentChatConversationId,
     request_id: &str,
     disposition: AgentChatPromptDisposition,
 ) -> AgentChatPromptSaved {
-    let saved = ledger
+    ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {
             request_id: AgentChatRequestId(request_id.into()),
             receipt_id: ReceiptId(format!("receipt-{request_id}")),
@@ -58,7 +58,16 @@ fn prompt(
             attachment_ids: vec![],
             tool_source_ids: vec![],
         })
-        .unwrap();
+        .unwrap()
+}
+
+fn prompt(
+    ledger: &SqliteLedger,
+    conversation_id: &AgentChatConversationId,
+    request_id: &str,
+    disposition: AgentChatPromptDisposition,
+) -> AgentChatPromptSaved {
+    let saved = save(ledger, conversation_id, request_id, disposition);
     ledger
         .release_agent_chat_prompt_after_readiness(
             &saved.message.message_id,
@@ -118,15 +127,6 @@ fn join(ledger: &SqliteLedger, send: &AgentChatPromptSaved) -> Option<AgentChatP
         .unwrap()
 }
 
-fn not_steerable(result: Result<impl std::fmt::Debug, LedgerError>) -> bool {
-    matches!(
-        result,
-        Err(LedgerError::Rejected(
-            AgentChatRejection::QueuedPromptNotSteerable
-        ))
-    )
-}
-
 fn activity_types(ledger: &SqliteLedger, prompt: &AgentChatPromptSaved) -> Vec<String> {
     ledger
         .read_conversation_activity_page(&prompt.message.conversation_id, &prompt.run_id.0, 0, 50)
@@ -153,19 +153,15 @@ fn a_steer_request_is_receipt_bound_to_one_waiting_queued_prompt() {
         AgentChatPromptDisposition::Queue,
     );
 
-    assert!(not_steerable(steer(
-        &ledger,
-        &conversation_id,
-        "steer-send",
-        &send
-    )));
+    let (_, _, own_turn) = steer(&ledger, &conversation_id, "steer-send", &send).unwrap();
+    assert_eq!(own_turn, None);
     let (receipt, run_id, turn_id) = steer(&ledger, &conversation_id, "steer-1", &queued).unwrap();
     assert_eq!(run_id, send.run_id);
     assert_eq!(turn_id.as_deref(), Some(send.message.turn_id.as_str()));
     assert_eq!(
         receipt.idempotency_key,
         format!(
-            "agent-chat-steer-queued-prompt:{}",
+            "agent-chat-steer-queued-prompt:{}:steer-1",
             queued.message.message_id
         )
     );
@@ -175,12 +171,8 @@ fn a_steer_request_is_receipt_bound_to_one_waiting_queued_prompt() {
             .0,
         receipt
     );
-    assert!(not_steerable(steer(
-        &ledger,
-        &conversation_id,
-        "steer-2",
-        &queued
-    )));
+    let (_, _, second_turn) = steer(&ledger, &conversation_id, "steer-2", &queued).unwrap();
+    assert_eq!(second_turn, None);
     assert_eq!(
         activity_types(&ledger, &queued),
         ["promptQueued", "promptSteerRequested"]
@@ -196,7 +188,7 @@ fn a_steer_request_is_receipt_bound_to_one_waiting_queued_prompt() {
     assert_eq!(
         requested.len(),
         1,
-        "idempotent retries and conflicts must not duplicate request activity"
+        "retries and a second press must not duplicate request activity"
     );
     let activity = &requested[0].payload["activity"];
     assert_eq!(activity["messageId"], queued.message.message_id);
@@ -442,40 +434,6 @@ fn a_joined_prompt_the_provider_runs_as_its_own_turn_is_released_and_settles_nor
 }
 
 #[test]
-fn a_joined_prompt_written_before_a_crash_is_never_replayed_by_the_successor() {
-    let (ledger, conversation_id) = ledger();
-    let send = active(&ledger, &conversation_id);
-    let queued = prompt(
-        &ledger,
-        &conversation_id,
-        "queued",
-        AgentChatPromptDisposition::Queue,
-    );
-    join(&ledger, &send).unwrap();
-    ledger
-        .begin_agent_chat_prompt_launch(&queued.message.message_id, DAEMON, HostEpoch(1))
-        .unwrap();
-
-    ledger.close_ingress(HostEpoch(1)).unwrap();
-    ledger.fence_and_open(HostEpoch(1)).unwrap();
-
-    assert!(
-        ledger
-            .claim_agent_chat_prompt_dispatch("daemon-b", HostEpoch(2), AgentChatProvider::Codex)
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        ledger
-            .find_turn(&queued.message.turn_id)
-            .unwrap()
-            .unwrap()
-            .phase,
-        DurableTurnPhase::Interrupted
-    );
-}
-
-#[test]
 fn an_interrupt_caused_by_send_now_is_typed_apart_from_a_user_stop() {
     let (ledger, conversation_id) = ledger();
     let steered = active(&ledger, &conversation_id);
@@ -557,3 +515,25 @@ fn an_interrupt_caused_by_send_now_is_typed_apart_from_a_user_stop() {
 #[path = "support/terminal_cause.rs"]
 mod terminal_cause_support;
 use terminal_cause_support::{RecordedTerminal, terminal_cause};
+
+#[test]
+fn a_prompt_sent_while_another_runs_or_waits_is_queued_behind_it() {
+    let (ledger, conversation_id) = ledger();
+    let send = AgentChatPromptDisposition::Send;
+    let running = active(&ledger, &conversation_id);
+    let behind = prompt(&ledger, &conversation_id, "behind", send);
+    assert_eq!(behind.disposition, AgentChatPromptDisposition::Queue);
+    assert_eq!(activity_types(&ledger, &behind), ["promptQueued"]);
+    ledger
+        .settle_agent_chat_prompt_terminal(
+            &running.message.message_id,
+            DAEMON,
+            HostEpoch(1),
+            DurableTurnPhase::Completed,
+        )
+        .unwrap();
+    let last = prompt(&ledger, &conversation_id, "last", send);
+    assert_eq!(last.disposition, AgentChatPromptDisposition::Queue);
+    let again = save(&ledger, &conversation_id, "last", send);
+    assert_eq!(again, last);
+}

@@ -2,7 +2,10 @@ use super::{ClaudeRunStart, ClaudeRunnerError};
 use crate::conversation_context_input::{fresh_input_limit, render_fresh_conversation_input};
 use crate::launch_spec::LaunchIntent;
 
-pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunnerError> {
+pub(super) fn input_frame(
+    start: &ClaudeRunStart,
+    uuid: &str,
+) -> Result<Vec<u8>, ClaudeRunnerError> {
     if start.run_id.trim().is_empty()
         || start.message_id.trim().is_empty()
         || start.prompt.trim().is_empty()
@@ -24,7 +27,7 @@ pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunne
     let content = std::iter::once(serde_json::json!({"type":"text","text":prompt}))
         .chain(start.content.clone())
         .collect::<Vec<_>>();
-    let mut value = serde_json::json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"uuid":message_uuid(&start.message_id)});
+    let mut value = serde_json::json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"uuid":uuid});
     if let LaunchIntent::Resume { session_id } = &start.intent {
         value["session_id"] = serde_json::Value::String(session_id.clone());
     }
@@ -34,42 +37,20 @@ pub(super) fn input_frame(start: &ClaudeRunStart) -> Result<Vec<u8>, ClaudeRunne
 }
 
 pub(super) fn follow_up_input_frame(
-    message_id: &str,
+    uuid: &str,
     prompt: &str,
     content: &[serde_json::Value],
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(prompt, content, &message_uuid(message_id), None)
+    user_frame(prompt, content, uuid, None)
 }
 
 pub(super) fn resumed_first_input_frame(
-    message_id: &str,
+    uuid: &str,
     prompt: &str,
     content: &[serde_json::Value],
     session_id: &str,
 ) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(prompt, content, &message_uuid(message_id), Some(session_id))
-}
-
-pub(super) fn message_uuid(message_id: &str) -> String {
-    use sha2::Digest;
-    let digest = sha2::Sha256::digest(format!("gent-claude-message\0{message_id}").as_bytes());
-    let hex = format!("{digest:x}");
-    format!(
-        "{}-{}-4{}-8{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[13..16],
-        &hex[17..20],
-        &hex[20..32]
-    )
-}
-
-pub(super) fn steer_input_frame(
-    message_id: &str,
-    prompt: &str,
-    content: &[serde_json::Value],
-) -> Result<Vec<u8>, ClaudeRunnerError> {
-    user_frame(prompt, content, &message_uuid(message_id), None)
+    user_frame(prompt, content, uuid, Some(session_id))
 }
 
 fn user_frame(
@@ -100,9 +81,11 @@ pub(super) fn interrupt_frame(request_id: &str) -> Vec<u8> {
     )
 }
 
+pub(super) const WITHDRAW_REQUEST_PREFIX: &str = "gent-withdraw-";
+
 pub(super) fn withdraw_frame(message_uuid: &str) -> Vec<u8> {
     control_frame(
-        &format!("gent-withdraw-{message_uuid}"),
+        &format!("{WITHDRAW_REQUEST_PREFIX}{message_uuid}"),
         serde_json::json!({"subtype": "cancel_async_message", "message_uuid": message_uuid}),
     )
 }

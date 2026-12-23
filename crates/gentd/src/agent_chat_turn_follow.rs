@@ -9,7 +9,10 @@ use gent_types::{AgentChatConversationId, AgentChatRequestId, AgentChatRunId, Ho
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::{api::RuntimeApi, transport::write_error};
+use crate::{
+    api::RuntimeApi,
+    transport::{off_runtime, write_error},
+};
 
 const PAGE_LIMIT: u16 = 100;
 
@@ -105,15 +108,17 @@ where
         {
             return Err(AgentChatTurnFollowEnd::ResyncRequired);
         }
-        let read = runtime
-            .read(TurnFollowRequest {
-                conversation_id: scope.conversation_id.0.clone(),
-                run_id: scope.run_id.0.clone(),
-                turn_id: scope.turn_id.clone(),
-                after_cursor: *cursor,
-                expected_host_epoch: scope.expected_epoch,
-                limit: PAGE_LIMIT,
-            })
+        let request = TurnFollowRequest {
+            conversation_id: scope.conversation_id.0.clone(),
+            run_id: scope.run_id.0.clone(),
+            turn_id: scope.turn_id.clone(),
+            after_cursor: *cursor,
+            expected_host_epoch: scope.expected_epoch,
+            limit: PAGE_LIMIT,
+        };
+        let read = off_runtime(runtime, move |runtime| runtime.read(request))
+            .await
+            .map_err(|_| AgentChatTurnFollowEnd::ServerClosing)?
             .map_err(|_| AgentChatTurnFollowEnd::ServerClosing)?;
         if read.host_epoch != scope.expected_epoch {
             return Err(AgentChatTurnFollowEnd::ResyncRequired);

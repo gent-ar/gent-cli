@@ -62,7 +62,7 @@ pub(super) fn find(
     ledger: &SqliteLedger,
     decision_id: &str,
 ) -> Result<Option<DecisionSettlement>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     connection
         .query_row(
             "SELECT decision_id, idempotency_key, phase FROM decisions WHERE decision_id = ?1",

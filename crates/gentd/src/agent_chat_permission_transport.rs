@@ -1,5 +1,6 @@
 use gent_protocol::{
-    AGENT_CHAT_PERMISSIONS_CAPABILITY, AgentChatPermissionFrame, write_json_frame,
+    AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY, AGENT_CHAT_PERMISSIONS_CAPABILITY,
+    AgentChatPermissionFrame, write_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::Value;
@@ -11,6 +12,8 @@ use crate::{
 
 pub(crate) const PERMISSION_EXPIRED: &str = "agentChatPermissionExpired";
 pub(crate) const PERMISSION_NOT_LINKED: &str = "agentChatPermissionNotLinked";
+pub(crate) const ANSWER_ATTACHMENT_UNAVAILABLE: &str = "answerAttachmentUnavailable";
+pub(crate) const ANSWER_ATTACHMENT_NEEDS_WORKSPACE: &str = "answerAttachmentNeedsWorkspace";
 pub(crate) const PERMISSION_INPUT_INVALID: &str = "agentChatPermissionInputInvalid";
 
 pub(crate) async fn dispatch<S, R>(
@@ -23,11 +26,8 @@ where
     S: AsyncWrite + Unpin,
     R: RuntimeApi,
 {
-    if !capabilities
-        .0
-        .iter()
-        .any(|capability| capability == AGENT_CHAT_PERMISSIONS_CAPABILITY)
-    {
+    let negotiated = |wanted: &str| capabilities.0.iter().any(|capability| capability == wanted);
+    if !negotiated(AGENT_CHAT_PERMISSIONS_CAPABILITY) {
         return Ok(false);
     }
     let Ok(frame) = serde_json::from_value::<AgentChatPermissionFrame>(raw.clone()) else {
@@ -45,6 +45,9 @@ where
         .await?;
         return Ok(true);
     }
+    if attaches_files(&frame) && !negotiated(AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY) {
+        return Ok(false);
+    }
     let Some(port) = runtime.agent_chat_permission_port() else {
         write_error(
             stream,
@@ -55,6 +58,16 @@ where
         return Ok(true);
     };
     dispatch_port(stream, port.as_ref(), raw).await
+}
+
+fn attaches_files(frame: &AgentChatPermissionFrame) -> bool {
+    match frame {
+        AgentChatPermissionFrame::Respond { response, .. }
+        | AgentChatPermissionFrame::RespondLinked { response, .. } => {
+            !response.answer_attachments.is_empty()
+        }
+        _ => false,
+    }
 }
 
 pub(crate) async fn dispatch_port<S, P>(
@@ -104,6 +117,22 @@ where
                 stream,
                 PERMISSION_NOT_LINKED,
                 "the conversation that asked is not a child of the named conversation",
+            )
+            .await?;
+        }
+        Err(PermissionExchangeError::AttachmentUnavailable) => {
+            write_error(
+                stream,
+                ANSWER_ATTACHMENT_UNAVAILABLE,
+                "an attached file is no longer available; the request is still pending",
+            )
+            .await?;
+        }
+        Err(PermissionExchangeError::AttachmentNeedsWorkspace) => {
+            write_error(
+                stream,
+                ANSWER_ATTACHMENT_NEEDS_WORKSPACE,
+                "the chat has no folder that can hold the attached files; the request is still pending",
             )
             .await?;
         }

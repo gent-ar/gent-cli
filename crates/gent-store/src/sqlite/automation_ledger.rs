@@ -23,7 +23,7 @@ impl AutomationLedger for SqliteLedger {
         &self,
         id: &AutomationId,
     ) -> Result<Option<AutomationDefinition>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let definition = connection.query_row("SELECT automation_id, workspace_id, name, working_directory, enabled, action, trigger, condition, selection, chain_target, notifications, created_at, updated_at FROM automation_definitions WHERE automation_id = ?1", [&id.0], decode_definition).optional().map_err(storage_error)?;
         drop(connection);
         definition.map_or(Ok(None), |definition| {
@@ -35,7 +35,7 @@ impl AutomationLedger for SqliteLedger {
         &self,
         workspace_id: &str,
     ) -> Result<Vec<AutomationDefinition>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection.prepare("SELECT automation_id, workspace_id, name, working_directory, enabled, action, trigger, condition, selection, chain_target, notifications, created_at, updated_at FROM automation_definitions WHERE workspace_id = ?1 ORDER BY rowid").map_err(storage_error)?;
         let definitions = statement
             .query_map([workspace_id], decode_definition)
@@ -72,7 +72,7 @@ impl AutomationLedger for SqliteLedger {
         &self,
         id: &AutomationRunId,
     ) -> Result<Option<AutomationRun>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 &format!("{} WHERE r.run_id = ?1", run_select()),
                 [&id.0],
@@ -88,7 +88,7 @@ impl AutomationLedger for SqliteLedger {
         limit: u16,
     ) -> Result<Vec<AutomationRun>, LedgerError> {
         let limit = i64::from(limit.clamp(1, 100));
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
                 "{} WHERE r.automation_id = ?1 ORDER BY r.started_at DESC LIMIT ?2",

@@ -165,12 +165,12 @@ impl ClaurstRuntimeFactory for Arc<StandaloneClaurstRuntimeFactory> {
     }
 
     async fn after_prompt_settled(&self, conversation_id: &str) -> Result<(), String> {
-        if let Err(error) =
+        crate::conversation_summary_log::log_failures(
+            "claurst",
+            conversation_id,
             ConversationSummaryScheduler::new(self.ledger.clone(), ClaurstMetadataSummaryRunner)
-                .schedule(conversation_id)
-        {
-            eprintln!("Claurst summary failed: {error}");
-        }
+                .schedule(conversation_id),
+        );
         Ok(())
     }
 

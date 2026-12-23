@@ -27,6 +27,8 @@ mod interrupt_ended_tests;
 mod interrupt_idle_tests;
 #[path = "runtime_facade_linked_mcp_tests.rs"]
 mod linked_mcp_tests;
+#[path = "runtime_facade_conversation_names_tests.rs"]
+mod names_tests;
 #[path = "runtime_facade_projection_window_tests.rs"]
 mod projection_window_tests;
 #[path = "runtime_facade_provider_accounts_tests.rs"]

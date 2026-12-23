@@ -11,6 +11,12 @@ pub(crate) struct ResolvedTurnAttachment {
     bytes: Vec<u8>,
 }
 
+impl ResolvedTurnAttachment {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
 pub(crate) fn resolve<L, B>(
     ledger: &L,
     blobs: &B,
@@ -24,16 +30,21 @@ where
         .turn_attachments(turn_id)
         .map_err(|_| "turn attachments are unavailable".to_owned())?
         .into_iter()
-        .map(|metadata| {
-            let bytes = blobs
-                .read_attachment_blob(&metadata.storage_key)
-                .map_err(|_| "attachment content is unavailable".to_owned())?;
-            (bytes.len() as u64 == metadata.byte_len
-                && hex::encode(Sha256::digest(&bytes)) == metadata.digest_sha256)
-                .then_some(ResolvedTurnAttachment { metadata, bytes })
-                .ok_or_else(|| "attachment content verification failed".to_owned())
-        })
+        .map(|metadata| read_verified(blobs, metadata))
         .collect()
+}
+
+pub(crate) fn read_verified<B: AttachmentBlobStore>(
+    blobs: &B,
+    metadata: AttachmentMetadata,
+) -> Result<ResolvedTurnAttachment, String> {
+    let bytes = blobs
+        .read_attachment_blob(&metadata.storage_key)
+        .map_err(|_| "attachment content is unavailable".to_owned())?;
+    (bytes.len() as u64 == metadata.byte_len
+        && hex::encode(Sha256::digest(&bytes)) == metadata.digest_sha256)
+        .then_some(ResolvedTurnAttachment { metadata, bytes })
+        .ok_or_else(|| "attachment content verification failed".to_owned())
 }
 
 pub(crate) fn claude_content(attachments: &[ResolvedTurnAttachment]) -> Vec<Value> {
@@ -93,7 +104,7 @@ pub(crate) fn turn_files(
     })
 }
 
-fn saved_file(workspace: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(crate) fn saved_file(workspace: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let unavailable = || "attachment file storage in the workspace is unavailable".to_owned();
     let root = workspace.join(".gent");
     let attachments = root.join("attachments");

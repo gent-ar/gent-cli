@@ -281,6 +281,7 @@ async fn claurst_commits_canonical_grant_and_answers_after_a_newer_revision() {
             },
             input: None,
             command_pattern: None,
+            answer_attachments: Vec::new(),
         };
         let result = ingress.respond_permission(response).await;
         if stale {

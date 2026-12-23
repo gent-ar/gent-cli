@@ -10,7 +10,7 @@ use super::queries::{decode_status, storage_error};
 
 impl SqliteLedger {
     pub fn lookup_receipt(&self, receipt_id: &ReceiptId) -> Result<ReceiptLookup, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let row = connection
             .query_row(
                 "SELECT r.idempotency_key, r.status, r.host_epoch, r.kind, p.conversation_id, p.run_id, p.turn_id, p.message_id, p.disposition FROM receipts r LEFT JOIN agent_chat_prompt_receipts p ON p.idempotency_key = r.idempotency_key WHERE r.receipt_id = ?1",

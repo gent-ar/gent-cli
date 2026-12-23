@@ -51,7 +51,7 @@ impl AgentChatSideQuestionLedger for SqliteLedger {
         &self,
         side_question_id: &str,
     ) -> Result<Option<AgentChatSideQuestionRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         find(&connection, side_question_id)
     }
 
@@ -59,7 +59,7 @@ impl AgentChatSideQuestionLedger for SqliteLedger {
         &self,
         conversation_id: &AgentChatConversationId,
     ) -> Result<Vec<AgentChatSideQuestionRecord>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
                 "{} WHERE q.conversation_id = ?1 ORDER BY q.created_at_unix_ms DESC, q.side_question_id DESC",

@@ -183,7 +183,7 @@ pub(super) fn list(
     ledger: &SqliteLedger,
     conversation_id: &str,
 ) -> Result<Vec<ConversationArtifact>, LedgerError> {
-    let connection = ledger.lock()?;
+    let connection = ledger.read()?;
     let mut statement = connection.prepare("SELECT artifact_id, conversation_id, kind, source_turn_ids, provider, model_version, input_digest, status, text, supersedes_artifact_id FROM conversation_artifacts WHERE conversation_id = ?1 ORDER BY rowid").map_err(storage_error)?;
     statement
         .query_map([conversation_id], decode)

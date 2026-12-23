@@ -8,10 +8,9 @@ use gent_ports::{
 };
 use gent_runtime::RuntimeError;
 use gent_types::HostEpoch;
-use std::sync::Arc;
 
 use crate::claude_prompt_lifecycle::{
-    ClaudeLifecycleTick, ClaudePromptExecution, ClaudePromptLifecycle, ClaudeSummaryHook,
+    ClaudeLifecycleTick, ClaudePromptExecution, ClaudePromptLifecycle,
 };
 use crate::public_driver_runtime::PublicDriversRuntime;
 
@@ -57,14 +56,14 @@ where
         coordinator_id: String,
         host_epoch: HostEpoch,
         max_active: usize,
-        summary_hook: Option<Arc<dyn ClaudeSummaryHook>>,
+        summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
     ) -> Self {
         Self {
             lifecycle: {
                 let lifecycle = ClaudePromptLifecycle::new(runtime, coordinator_id)
                     .with_warm_capacity(max_active);
-                match summary_hook {
-                    Some(hook) => lifecycle.with_summary_hook(hook),
+                match summaries {
+                    Some(summaries) => lifecycle.with_summaries(summaries),
                     None => lifecycle,
                 }
             },

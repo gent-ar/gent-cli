@@ -4,6 +4,7 @@ mod inline_items;
 mod inline_live;
 mod inline_loop;
 mod inline_popups;
+mod inline_screen;
 mod inline_tools;
 mod inline_view;
 mod input;
@@ -29,6 +30,7 @@ mod state_switch;
 mod state_view;
 mod terminal_loop;
 mod view;
+mod window_title;
 
 pub(crate) use inline_loop::run_inline;
 pub(crate) use state::{UiRequest, UiRequestResult, UiState};

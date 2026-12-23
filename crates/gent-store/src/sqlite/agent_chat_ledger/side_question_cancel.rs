@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::super::super::SqliteLedger;
 use super::super::super::queries::{
-    find_receipt, insert_receipt, receipt_matches_command, storage_error,
+    find_receipt, insert_receipt, receipt_repeats_command, storage_error,
 };
 use super::super::prompt_dispatch::require_open;
 use super::records::{failure_code_name, find};
@@ -76,7 +76,7 @@ pub(super) fn persist_cancel(
         .map_err(storage_error)?;
     require_open(&transaction, cancel.host_epoch)?;
     if let Some(existing) = existing_cancel(&transaction, &idempotency_key, cancel)? {
-        if !receipt_matches_command(&transaction, &command)? {
+        if !receipt_repeats_command(&transaction, &command)? {
             return Err(conflict("cancel"));
         }
         return Ok(existing);

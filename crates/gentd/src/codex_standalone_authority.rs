@@ -16,7 +16,7 @@ use crate::{
     codex_authority_supervisor::{
         PrivateCodexEscalation, PrivateCodexShutdown, PrivateCodexSupervisor, PrivateCodexWake,
     },
-    codex_summary_runner::{CodexSummaryRunner, CodexSummarySchedulerHook},
+    codex_summary_runner::CodexSummaryRunner,
     local_provider_locks::{LocalProviderLockError, LocalProviderLocks},
     private_lifecycle_loop::PrivateLifecycleOwner,
     public_driver_runtime::{PublicDriversRuntime, PublicDriversRuntimeError},
@@ -24,6 +24,7 @@ use crate::{
 
 const BUFFERED_FRAMES: usize = 16;
 const BUFFERED_BYTES: usize = gent_drivers::MAX_PROVIDER_FRAME_BYTES;
+const STREAM_CAPTURE_BYTES: usize = 64 * 1024;
 const MAX_ACTIVE_CODEX_RUNS: usize = 4;
 const STANDALONE_EVIDENCE_REFERENCE: &str = "standalone-local-codex-v1";
 
@@ -154,21 +155,23 @@ pub(crate) fn compose_standalone_codex<L>(
     launcher: L,
 ) -> Result<StandaloneCodexHost<L>, StandaloneCodexError>
 where
-    L: ProcessLauncher + Clone + std::fmt::Debug + 'static,
+    L: ProcessLauncher + 'static,
 {
     validate(config)?;
     let resolver = config
         .executables
         .locks(gent_types::AgentChatProvider::Codex)?;
-    let summary_hook = Arc::new(CodexSummarySchedulerHook::new(
-        ledger.clone(),
-        CodexSummaryRunner::new(
-            launcher.clone(),
-            Arc::new(resolver.clone()),
-            std::env::temp_dir(),
-            config.accounts.clone(),
-        ),
-    ));
+    let summaries =
+        crate::conversation_summary_log::in_background("codex", ledger.clone(), |subject| {
+            CodexSummaryRunner::new(
+                crate::node_runtime_lock::standalone_provider_launcher(STREAM_CAPTURE_BYTES),
+                Arc::new(resolver.clone()),
+                std::env::temp_dir(),
+                config.accounts.clone(),
+            )
+            .about(subject)
+        });
+
     let runner = CodexPromptRunner::new(
         launcher,
         BufferPolicy::new(BUFFERED_FRAMES, BUFFERED_BYTES, 0, 0)
@@ -200,7 +203,7 @@ where
                 config.host_epoch,
                 MAX_ACTIVE_CODEX_RUNS,
             )
-            .with_summary_hook(summary_hook),
+            .with_summaries(summaries),
         ),
     })
 }

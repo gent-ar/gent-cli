@@ -46,10 +46,24 @@ where
             prompt: prompt_text,
             fresh_context,
             content,
-            ..start
+            ..named(&runtime.ledger(), start)?
         },
         permission,
     ))
+}
+
+pub(super) fn named(
+    ledger: &impl gent_ports::AgentChatReadLedger,
+    start: ClaudePromptStart,
+) -> Result<ClaudePromptStart, RuntimeError> {
+    let name = ledger
+        .read_agent_chat_summary(&start.conversation_id)?
+        .title
+        .and_then(|title| gent_types::conversation_names::conversation_name(&title));
+    Ok(ClaudePromptStart {
+        turn_options: start.turn_options.with_session_name(name),
+        ..start
+    })
 }
 
 pub(super) fn fresh_input(

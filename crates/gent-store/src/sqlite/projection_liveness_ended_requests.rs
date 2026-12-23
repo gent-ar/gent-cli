@@ -69,33 +69,28 @@ impl Ends<'_> {
         let state = self
             .connection
             .query_row(
-                "SELECT d.state, d.host_epoch, s.state FROM agent_chat_prompt_dispatches d LEFT JOIN agent_chat_steer_targets s ON s.message_id = d.message_id WHERE d.message_id = ?1",
+                "SELECT d.state, d.host_epoch, s.state IS NOT NULL FROM agent_chat_prompt_dispatches d LEFT JOIN agent_chat_steer_targets s ON s.message_id = d.message_id WHERE d.message_id = ?1",
                 [message_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<u64>>(1)?, row.get::<_, Option<String>>(2)?)),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<u64>>(1)?, row.get::<_, bool>(2)?)),
             )
             .optional()
             .map_err(storage_error)?;
-        let Some((dispatch, epoch, target)) = state else {
+        let Some((dispatch, epoch, targeted)) = state else {
             return Ok(None);
         };
         let earlier = epoch.is_some_and(|epoch| epoch < self.bounds.epoch.0);
-        let outcome = match (dispatch.as_str(), target.as_deref()) {
-            ("claimed", _) if earlier => SteerEndOutcome::Requeued,
-            ("launching" | "started", Some("claimed" | "requested")) if earlier => {
-                SteerEndOutcome::Rejected
-            }
-            ("pending" | "awaiting_readiness", None) if opened.epoch < self.bounds.epoch.0 => {
-                SteerEndOutcome::Requeued
-            }
-            _ => return Ok(None),
+        let requeued = match (dispatch.as_str(), targeted) {
+            ("claimed", _) => earlier,
+            ("pending" | "awaiting_readiness", false) => opened.epoch < self.bounds.epoch.0,
+            _ => false,
         };
-        Ok(Some(EndedItem::Steer {
+        Ok(requeued.then(|| EndedItem::Steer {
             run_id: opened.run_id.clone(),
             turn_id: opened.turn_id.clone().unwrap_or_default(),
             message_id: message_id.into(),
             receipt_id: opened.receipt_id.clone().unwrap_or_default(),
-            outcome,
-            reason: (outcome == SteerEndOutcome::Rejected).then(|| "deliveryUnprovable".into()),
+            outcome: SteerEndOutcome::Requeued,
+            reason: None,
         }))
     }
 

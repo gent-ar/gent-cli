@@ -91,7 +91,7 @@ impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
         mut reap: Option<&mut tokio::time::Interval>,
     ) -> Result<(), String> {
         let shutting_down = reap.is_none();
-        let mut wake_idle_hosts =
+        let mut claurst_finished =
             !shutting_down && self.claurst_finished.swap(false, Ordering::AcqRel);
         loop {
             if !shutting_down && self.control.is_quiesced() {
@@ -102,8 +102,8 @@ impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
                 let mut router = router
                     .lock()
                     .map_err(|_| "ordinary lifecycle router is unavailable".to_owned())?;
-                if wake_idle_hosts {
-                    router.wake_idle_hosts();
+                if !shutting_down {
+                    router.wake_idle_hosts(claurst_finished);
                 }
                 let active = router
                     .drive_once()
@@ -115,9 +115,9 @@ impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
             if router_finished {
                 self.async_claurst_notify.notify_one();
             }
-            wake_idle_hosts = !shutting_down
-                && (router_finished || self.claurst_finished.swap(false, Ordering::AcqRel));
-            if !active && !wake_idle_hosts {
+            claurst_finished =
+                !shutting_down && self.claurst_finished.swap(false, Ordering::AcqRel);
+            if !active && !claurst_finished && (shutting_down || !router_finished) {
                 return Ok(());
             }
             match reap.as_deref_mut() {

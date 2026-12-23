@@ -4,7 +4,7 @@ use rusqlite::TransactionBehavior;
 
 use super::super::SqliteLedger;
 use super::super::queries::{find_event, storage_error};
-use super::prompt_admission_hold::{held_send_prompt, scope};
+use super::prompt_admission_hold::{held_prompt, scope};
 use super::prompt_dispatch::require_open;
 use crate::sqlite::agent_chat_queue_activity;
 
@@ -28,7 +28,7 @@ impl SqliteLedger {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         require_open(&transaction, host_epoch)?;
-        let Some(prompt) = held_send_prompt(&transaction, prompt_receipt_id)? else {
+        let Some(prompt) = held_prompt(&transaction, prompt_receipt_id)? else {
             return Ok(());
         };
         let event_id = format!(

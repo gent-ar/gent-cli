@@ -25,7 +25,7 @@ fn chrome_takes_at_most_five_rows_and_the_live_area_shows_the_running_tool() {
     }
 }
 
-fn permission_state() -> UiState {
+pub(super) fn permission_state() -> UiState {
     let request = gent_types::PermissionDecisionRequest {
         binding: gent_types::PermissionDecisionBinding {
             decision_id: gent_types::AgentChatDecisionId("decision-1".into()),

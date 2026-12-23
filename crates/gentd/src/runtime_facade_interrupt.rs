@@ -1,7 +1,8 @@
 use gent_ports::{AgentChatReadLedger, ConversationLedger, RunLifecycleFactLedger};
 use gent_protocol::{AgentChatIntentFrame, agent_chat_interrupt::InterruptTurnEnded};
 use gent_types::{
-    AgentChatConversationId, AgentChatRejection, AgentChatRunId, HostEpoch, ToolPhase,
+    AgentChatConversationId, AgentChatRejection, AgentChatRunId, DurableTurnPhase, HostEpoch,
+    ToolPhase,
 };
 
 use super::RuntimeFacade;
@@ -45,11 +46,18 @@ impl RuntimeFacade {
         let running = self.running_turn_run(&conversation_id.0)?;
         let target = running.clone().unwrap_or_else(|| run_id.clone());
         let halted = running.is_none() && self.halt_idle_conversation(&conversation_id.0)?;
-        let awaited_turn = expected_turn_id.as_deref().filter(|_| !halted);
+        let queue_follows = self
+            .transcript_import_ledger
+            .queue_follows(&conversation_id.0)
+            .map_err(|error| error.to_string())?;
+        let mut awaited_turn = expected_turn_id.as_deref().filter(|_| !halted);
         if let Some(turn_id) = awaited_turn
             && let Some(ended) = self.ended_turn(&conversation_id, &[&run_id, &target], turn_id)?
         {
-            return Err(ended.into());
+            if !queue_follows {
+                return Err(ended.into());
+            }
+            awaited_turn = None;
         }
         let ingress = self
             .ordinary_prompt_ingress
@@ -94,17 +102,27 @@ impl RuntimeFacade {
             self.stop_goal(&conversation_id, host_epoch);
             ingress.interrupt_run(selection.provider, &target.0)
         };
+        let interrupted = interrupted.or_else(|error| {
+            if awaited_turn.is_some() && queue_follows {
+                return ingress.interrupt_run(selection.provider, &target.0);
+            }
+            Err(error)
+        });
         if let Err(error) = interrupted {
             if let Some(turn_id) = awaited_turn
                 && let Some(ended) =
                     self.ended_turn(&conversation_id, &[&run_id, &target], turn_id)?
+                && !queue_follows
+                && ended.turn_phase != DurableTurnPhase::Interrupted
             {
                 return Err(ended.into());
             }
             if running.is_none() {
                 self.settle_idle_run(&target)?;
             }
-            if !halted {
+            let ended_by_stop =
+                running.is_some() && self.running_turn_run(&conversation_id.0)?.is_none();
+            if !(halted || queue_follows || ended_by_stop) {
                 return Err(match running {
                     Some(_) => error.into(),
                     None => AgentChatRejection::NothingToInterrupt.into(),

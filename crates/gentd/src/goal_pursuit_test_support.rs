@@ -1,12 +1,10 @@
-use gent_ports::{AgentChatPromptDispatchLedger, GoalLedger};
+use gent_ports::AgentChatPromptDispatchLedger;
 use gent_runtime::{
     GoalAuthority, GoalContinuationAdmission, GoalContinuationWake, GoalPursuitService,
     GoalPursuitTick, GoalResult, GoalService,
 };
 use gent_store::SqliteLedger;
-use gent_types::{
-    AgentChatConversationId, AgentChatPromptDisposition, GoalRecord, GoalTurnObservation, HostEpoch,
-};
+use gent_types::{AgentChatConversationId, AgentChatPromptDisposition, GoalRecord, HostEpoch};
 
 use crate::agent_chat_api::{PromptCommitWake, PromptWake};
 use crate::ordinary_lifecycle_router::OrdinaryPublicLifecycleRouter;
@@ -77,27 +75,6 @@ impl GoalDriver {
         goal
     }
 
-    pub(crate) fn current(&self) -> GoalRecord {
-        self.ledger
-            .current_goal(&self.conversation.0)
-            .unwrap()
-            .unwrap()
-    }
-
-    pub(crate) fn turns(&self) -> Vec<GoalTurnObservation> {
-        self.ledger.goal_turns(&self.conversation.0, 0).unwrap()
-    }
-
-    pub(crate) fn busy(&self) -> bool {
-        self.ledger
-            .goal_conversation_busy(&self.conversation.0)
-            .unwrap()
-    }
-
-    pub(crate) fn idle(&self) -> bool {
-        self.turns().iter().all(|turn| turn.phase.is_terminal())
-    }
-
     pub(crate) fn tick(
         &self,
         router: &mut OrdinaryPublicLifecycleRouter<SqliteLedger>,
@@ -116,5 +93,36 @@ impl GoalDriver {
                 |_| Ok(Some(())),
             )
             .unwrap()
+    }
+}
+
+#[cfg(unix)]
+mod observed {
+    use gent_ports::GoalLedger;
+    use gent_types::{GoalRecord, GoalTurnObservation};
+
+    use super::GoalDriver;
+
+    impl GoalDriver {
+        pub(crate) fn current(&self) -> GoalRecord {
+            self.ledger
+                .current_goal(&self.conversation.0)
+                .unwrap()
+                .unwrap()
+        }
+
+        pub(crate) fn turns(&self) -> Vec<GoalTurnObservation> {
+            self.ledger.goal_turns(&self.conversation.0, 0).unwrap()
+        }
+
+        pub(crate) fn busy(&self) -> bool {
+            self.ledger
+                .goal_conversation_busy(&self.conversation.0)
+                .unwrap()
+        }
+
+        pub(crate) fn idle(&self) -> bool {
+            self.turns().iter().all(|turn| turn.phase.is_terminal())
+        }
     }
 }

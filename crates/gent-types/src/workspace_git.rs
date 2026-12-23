@@ -6,6 +6,9 @@ pub use graph::*;
 #[path = "workspace_path.rs"]
 mod path;
 pub use path::*;
+#[path = "workspace_git_writing.rs"]
+mod writing;
+pub use writing::*;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -106,6 +109,14 @@ pub enum WorkspaceGitErrorCode {
     NoOperationInProgress,
     StashChanged,
     GraphChanged,
+    NoBaseBranch,
+    NothingToDescribe,
+    TextProviderUnavailable,
+    TextFailed,
+    BranchNotPushed,
+    HeadChanged,
+    PullRequestExists,
+    CreatorUnavailable,
     GitFailed,
 }
 
@@ -134,6 +145,14 @@ impl WorkspaceGitErrorCode {
             Self::NoOperationInProgress => "noOperationInProgress",
             Self::StashChanged => "stashChanged",
             Self::GraphChanged => "graphChanged",
+            Self::NoBaseBranch => "noBaseBranch",
+            Self::NothingToDescribe => "nothingToDescribe",
+            Self::TextProviderUnavailable => "textProviderUnavailable",
+            Self::TextFailed => "textFailed",
+            Self::BranchNotPushed => "branchNotPushed",
+            Self::HeadChanged => "headChanged",
+            Self::PullRequestExists => "pullRequestExists",
+            Self::CreatorUnavailable => "creatorUnavailable",
             Self::GitFailed => "gitFailed",
         }
     }
@@ -184,6 +203,14 @@ mod tests {
             Code::NoOperationInProgress,
             Code::StashChanged,
             Code::GraphChanged,
+            Code::NoBaseBranch,
+            Code::NothingToDescribe,
+            Code::TextProviderUnavailable,
+            Code::TextFailed,
+            Code::BranchNotPushed,
+            Code::HeadChanged,
+            Code::PullRequestExists,
+            Code::CreatorUnavailable,
             Code::GitFailed,
         ] {
             assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());

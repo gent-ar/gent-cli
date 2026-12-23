@@ -20,9 +20,7 @@ fn a_primary_steer_whose_target_ends_before_claim_runs_as_the_next_turn() {
     let (ledger, conversation) = ledger();
     let original = active(&ledger, &conversation);
     let create = input(&conversation);
-    let queued = ledger
-        .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-        .unwrap();
+    let (queued, _, _) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
     finish(&ledger, &original);
     ledger
         .release_agent_chat_prompt_after_readiness(
@@ -31,16 +29,7 @@ fn a_primary_steer_whose_target_ends_before_claim_runs_as_the_next_turn() {
             HostEpoch(1),
         )
         .unwrap();
-    assert!(
-        request(
-            &ledger,
-            &conversation,
-            &queued,
-            &original,
-            "arrived-after-terminal"
-        )
-        .is_err()
-    );
+    assert!(request(&ledger, &conversation, &queued, "arrived-after-terminal").is_ok());
     let dispatched = ledger
         .claim_agent_chat_prompt_dispatch(
             DAEMON,
@@ -57,17 +46,11 @@ fn a_primary_steer_whose_target_ends_before_claim_runs_as_the_next_turn() {
             .phase,
         DurableTurnPhase::Active
     );
-    let replay = ledger
-        .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-        .unwrap();
+    let (replay, _, turn) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
+    assert_eq!(turn, None);
     assert_eq!(replay.message, queued.message);
     assert_eq!(replay.receipt, queued.receipt);
     assert!(claim(&ledger, &original).is_none());
-    assert!(
-        ledger
-            .save_agent_chat_prompt_for_steer(&create, &original.run_id, "newer-turn")
-            .is_err()
-    );
 }
 
 #[test]
@@ -75,9 +58,7 @@ fn atomic_primary_interrupts_its_target_and_runs_as_the_next_turn() {
     let (ledger, conversation) = ledger();
     let original = active(&ledger, &conversation);
     let create = input(&conversation);
-    let queued = ledger
-        .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-        .unwrap();
+    let (queued, _, _) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
     ledger
         .release_agent_chat_prompt_after_readiness(
             &queued.message.message_id,
@@ -122,34 +103,46 @@ fn atomic_primary_interrupts_its_target_and_runs_as_the_next_turn() {
 }
 
 #[test]
-fn target_expired_before_atomic_enqueue_rejects_without_a_prompt_or_dispatch() {
+fn text_steered_after_its_target_ended_runs_as_the_next_turn() {
     let (ledger, conversation) = ledger();
     let original = active(&ledger, &conversation);
     finish(&ledger, &original);
     let create = input(&conversation);
-    assert!(
-        ledger
-            .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-            .is_err()
-    );
-    assert!(
-        ledger
-            .claim_agent_chat_prompt_dispatch(
-                DAEMON,
-                HostEpoch(1),
-                gent_types::AgentChatProvider::Codex
-            )
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        ledger
-            .read_agent_chat_transcript(&conversation.0, None, 100)
-            .unwrap()
-            .events
-            .iter()
-            .all(|event| event.text != create.text)
-    );
+    let (saved, run, turn) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
+    assert_eq!((run, turn), (saved.run_id.clone(), None));
+    ledger
+        .release_agent_chat_prompt_after_readiness(
+            &saved.message.message_id,
+            &saved.run_id,
+            HostEpoch(1),
+        )
+        .unwrap();
+    let next = ledger
+        .claim_agent_chat_prompt_dispatch(
+            DAEMON,
+            HostEpoch(1),
+            gent_types::AgentChatProvider::Codex,
+        )
+        .unwrap();
+    assert_eq!(next.unwrap().message, saved.message);
+}
+
+#[test]
+fn a_lost_reply_retry_returns_the_saved_text_even_after_gentd_restarted() {
+    let (ledger, conversation) = ledger();
+    active(&ledger, &conversation);
+    let create = input(&conversation);
+    let (saved, _, _) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
+    ledger.close_ingress(HostEpoch(1)).unwrap();
+    ledger.fence_and_open(HostEpoch(1)).unwrap();
+    let retry = AgentChatPromptCreate {
+        host_epoch: HostEpoch(2),
+        ..create
+    };
+    let (replay, _, turn) = ledger.save_agent_chat_prompt_for_steer(&retry).unwrap();
+    assert_eq!(replay.message, saved.message);
+    assert_eq!(turn, None);
+    assert_eq!(steer_requests(&ledger, &conversation), 1);
 }
 
 #[test]
@@ -158,11 +151,7 @@ fn atomic_validation_failure_rolls_back_message_receipt_and_target_together() {
     let original = active(&ledger, &conversation);
     let mut create = input(&conversation);
     create.attachment_ids = vec!["missing-attachment".into()];
-    assert!(
-        ledger
-            .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-            .is_err()
-    );
+    assert!(ledger.save_agent_chat_prompt_for_steer(&create).is_err());
     assert!(
         ledger
             .read_agent_chat_transcript(&conversation.0, None, 100)
@@ -172,8 +161,7 @@ fn atomic_validation_failure_rolls_back_message_receipt_and_target_together() {
             .all(|event| event.text != create.text)
     );
     create.attachment_ids.clear();
-    let saved = ledger
-        .save_agent_chat_prompt_for_steer(&create, &original.run_id, &original.message.turn_id)
-        .unwrap();
+    let (saved, _, turn) = ledger.save_agent_chat_prompt_for_steer(&create).unwrap();
+    assert_eq!(turn, Some(original.message.turn_id));
     assert_eq!(saved.receipt.receipt_id, create.receipt_id);
 }

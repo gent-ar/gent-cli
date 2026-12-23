@@ -32,14 +32,14 @@ impl AgentChatCheckpointLedger for SqliteLedger {
         &self,
         conversation_id: &str,
     ) -> Result<Vec<AgentChatFileCheckpoint>, LedgerError> {
-        list(&*self.lock()?, conversation_id)
+        list(&*self.read()?, conversation_id)
     }
 
     fn latest_checkpoint_commit(
         &self,
         conversation_id: &str,
     ) -> Result<Option<String>, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT commit_oid FROM agent_chat_file_checkpoints WHERE conversation_id = ?1 ORDER BY created_at_unix_ms DESC, rowid DESC LIMIT 1",
                 [conversation_id],

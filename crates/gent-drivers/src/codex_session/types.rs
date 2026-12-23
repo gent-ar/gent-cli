@@ -9,6 +9,7 @@ pub struct CodexTurnOptions {
     sandbox: CodexSandboxPolicy,
     approval: CodexApprovalPolicy,
     plan: bool,
+    text_only: bool,
     configured_append_system_prompt: Option<String>,
 }
 
@@ -96,6 +97,7 @@ impl CodexTurnOptions {
             sandbox,
             approval,
             plan: selection.mode == AgentChatMode::Plan,
+            text_only: false,
             configured_append_system_prompt: None,
         })
     }
@@ -109,9 +111,17 @@ impl CodexTurnOptions {
                 sandbox: CodexSandboxPolicy::ReadOnly,
                 approval: CodexApprovalPolicy::Never,
                 plan: false,
+                text_only: false,
                 configured_append_system_prompt: None,
             })
             .ok_or(CodexSessionError::InvalidModel)
+    }
+
+    pub fn text(model: impl Into<String>) -> Result<Self, CodexSessionError> {
+        Self::summary(model).map(|options| Self {
+            text_only: true,
+            ..options
+        })
     }
 
     #[must_use]
@@ -122,6 +132,10 @@ impl CodexTurnOptions {
     ) -> Self {
         self.configured_append_system_prompt = system_prompt.filter(|_| append_system_prompt);
         self
+    }
+
+    pub(crate) const fn is_text_only(&self) -> bool {
+        self.text_only
     }
 
     pub(crate) fn model(&self) -> Option<&str> {

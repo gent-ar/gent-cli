@@ -111,7 +111,7 @@ where
             false,
             None,
         )?;
-        ledger.settle_delivered_permission(&pending.binding, None, automatic.outcome())?;
+        ledger.settle_delivered_permission(&pending.binding, None, automatic.outcome(), &[])?;
         Ok(())
     }
 

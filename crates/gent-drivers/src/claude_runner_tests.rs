@@ -5,7 +5,7 @@ use gent_types::{
 
 use super::{
     ClaudeRunStart, ClaudeRunnerError,
-    input::{follow_up_input_frame, input_frame, message_uuid, steer_input_frame},
+    input::{follow_up_input_frame, input_frame},
 };
 use crate::claude_turn_options::ClaudeTurnOptions;
 
@@ -21,7 +21,7 @@ fn fresh_claude_context_cannot_resume_a_native_session() {
         ..start()
     };
     assert!(matches!(
-        input_frame(&start),
+        input_frame(&start, "uuid"),
         Err(ClaudeRunnerError::InvalidPrompt)
     ));
 }
@@ -34,7 +34,8 @@ fn cleared_fresh_claude_context_uses_no_native_session_field() {
         ))),
         ..start()
     };
-    let value: serde_json::Value = serde_json::from_slice(&input_frame(&start).unwrap()).unwrap();
+    let value: serde_json::Value =
+        serde_json::from_slice(&input_frame(&start, "uuid").unwrap()).unwrap();
     assert!(value.get("session_id").is_none());
     assert!(
         value["message"]["content"][0]["text"]
@@ -52,7 +53,8 @@ fn claude_input_keeps_image_blocks_after_the_text_prompt() {
         ],
         ..start()
     };
-    let value: serde_json::Value = serde_json::from_slice(&input_frame(&start).unwrap()).unwrap();
+    let value: serde_json::Value =
+        serde_json::from_slice(&input_frame(&start, "uuid").unwrap()).unwrap();
     assert_eq!(value["message"]["content"][0]["type"], "text");
     assert_eq!(value["message"]["content"][1]["type"], "image");
     assert_eq!(
@@ -108,35 +110,21 @@ fn start() -> ClaudeRunStart {
 }
 
 #[test]
-fn every_user_frame_carries_the_stable_uuid_of_its_message() {
-    let uuid = message_uuid("message-1");
-    assert_eq!(uuid, message_uuid("message-1"));
-    assert_ne!(uuid, message_uuid("message-2"));
-    let groups = uuid.split('-').map(str::len).collect::<Vec<_>>();
-    assert_eq!(groups, [8, 4, 4, 4, 12]);
-    assert!(uuid.chars().nth(14) == Some('4') && uuid.chars().nth(19) == Some('8'));
+fn every_user_frame_carries_its_uuid_and_a_prompt_without_an_id_is_refused() {
     let uuid_of = |frame: Vec<u8>| {
         serde_json::from_slice::<serde_json::Value>(&frame).unwrap()["uuid"].clone()
     };
-    let first = ClaudeRunStart {
-        message_id: "message-1".into(),
-        ..start()
-    };
-    assert_eq!(uuid_of(input_frame(&first).unwrap()), uuid);
+    assert_eq!(uuid_of(input_frame(&start(), "first").unwrap()), "first");
     assert_eq!(
-        uuid_of(follow_up_input_frame("message-1", "next", &[]).unwrap()),
-        uuid
-    );
-    assert_eq!(
-        uuid_of(steer_input_frame("message-1", "also this", &[]).unwrap()),
-        uuid
+        uuid_of(follow_up_input_frame("second", "next", &[]).unwrap()),
+        "second"
     );
     let missing = ClaudeRunStart {
         message_id: String::new(),
         ..start()
     };
     assert!(matches!(
-        input_frame(&missing),
+        input_frame(&missing, "uuid"),
         Err(ClaudeRunnerError::InvalidPrompt)
     ));
 }
@@ -150,17 +138,11 @@ fn a_warm_process_first_input_matches_the_cold_launch_frame() {
     };
 
     assert_eq!(
-        follow_up_input_frame(&fresh.message_id, &fresh.prompt, &[]).unwrap(),
-        input_frame(&fresh).unwrap()
+        follow_up_input_frame("uuid", &fresh.prompt, &[]).unwrap(),
+        input_frame(&fresh, "uuid").unwrap()
     );
     assert_eq!(
-        super::input::resumed_first_input_frame(
-            &resumed.message_id,
-            &resumed.prompt,
-            &[],
-            "session-1"
-        )
-        .unwrap(),
-        input_frame(&resumed).unwrap()
+        super::input::resumed_first_input_frame("uuid", &resumed.prompt, &[], "session-1").unwrap(),
+        input_frame(&resumed, "uuid").unwrap()
     );
 }

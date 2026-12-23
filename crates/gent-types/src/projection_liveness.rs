@@ -5,8 +5,7 @@ use crate::{
     TurnTerminalCause, WorkPhase,
 };
 
-pub const GENTD_RESTARTED_TURN_NOTICE: &str =
-    "Gentd restarted while this turn was running. Send the prompt again to continue.";
+pub const GENTD_RESTARTED_TURN_NOTICE: &str = "Gentd restarted while this turn was running.";
 pub const GENTD_RESTARTED_COMMAND_NOTICE: &str =
     "Gentd restarted, which stopped a background command this turn had started.";
 

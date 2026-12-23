@@ -17,11 +17,17 @@ impl<L: AgentChatReadLedger> OrdinaryPromptIngress<L> {
         &self,
         provider: AgentChatProvider,
         prompt: PromptWake,
-        expected_turn_id: Option<&str>,
-    ) -> Result<(), String> {
-        match expected_turn_id {
-            Some(turn_id) => self.interrupt_turn(provider, &prompt.run_id.0, turn_id, None),
-            None => self.wake_run(provider, prompt),
+        interrupt: Option<&str>,
+    ) {
+        if let Some(turn_id) = interrupt {
+            match self.interrupt_begun_turn(provider, &prompt.run_id.0, turn_id, None) {
+                Ok(()) => return,
+                Err(error) => eprintln!("send now did not interrupt turn {turn_id}: {error}"),
+            }
+        }
+        if let Err(error) = self.wake_run(provider, prompt) {
+            eprintln!("send now did not wake {provider:?}: {error}");
+            self.notify_providers();
         }
     }
 
@@ -60,7 +66,7 @@ impl<L> ProvisionedPromptWake<L> {
     }
 }
 
-impl<L: AgentChatReadLedger + Send + Sync + 'static> PromptProviderProvisionPort
+impl<L: AgentChatReadLedger + Clone + Send + Sync + 'static> PromptProviderProvisionPort
     for ProvisionedPromptWake<L>
 {
     fn managed_plan(
@@ -73,13 +79,18 @@ impl<L: AgentChatReadLedger + Send + Sync + 'static> PromptProviderProvisionPort
         &self,
         request: gent_protocol::DependencyActionRequest,
     ) -> Option<Result<gent_protocol::DependencyActionResult, String>> {
-        if request.action != gent_protocol::DependencyAction::Update {
-            return self.provision.managed_action(request);
+        let result = if request.action == gent_protocol::DependencyAction::Update {
+            crate::private_provider_provisioning::managed_actions::with_operation(
+                &self.ingress.control,
+                || self.provision.managed_action(request),
+            )
+        } else {
+            self.provision.managed_action(request)
+        };
+        if matches!(result, Some(Ok(_))) {
+            self.ingress.release_provider_holds();
         }
-        crate::private_provider_provisioning::managed_actions::with_operation(
-            &self.ingress.control,
-            || self.provision.managed_action(request),
-        )
+        result
     }
     fn confirm(
         &self,
@@ -115,6 +126,7 @@ impl<L: AgentChatReadLedger + Send + Sync + 'static> PromptProviderProvisionPort
                 }
                 .wake_after_prompt_commit(prompt)?,
             }
+            self.ingress.release_provider_holds();
         }
         Ok(reply)
     }

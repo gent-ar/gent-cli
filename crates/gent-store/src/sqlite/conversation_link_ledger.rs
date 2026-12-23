@@ -73,18 +73,18 @@ impl ConversationLinkLedger for SqliteLedger {
         &self,
         conversation_id: &str,
     ) -> Result<Option<ConversationThreadState>, LedgerError> {
-        thread_state(&*self.lock()?, conversation_id)
+        thread_state(&*self.read()?, conversation_id)
     }
 
     fn read_conversation_parent(
         &self,
         child_conversation_id: &str,
     ) -> Result<Option<ConversationLink>, LedgerError> {
-        read_parent(&*self.lock()?, child_conversation_id)
+        read_parent(&*self.read()?, child_conversation_id)
     }
 
     fn conversation_projection_head(&self) -> Result<u64, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
                 "SELECT COALESCE(MAX(cursor), 0) FROM agent_chat_projection_events",
                 [],
@@ -98,9 +98,9 @@ impl ConversationLinkLedger for SqliteLedger {
         conversation_id: &str,
         cursor: u64,
     ) -> Result<bool, LedgerError> {
-        self.lock()?
+        self.read()?
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_chat_projection_events WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') IN ('interruptRequested', 'terminal') AND coalesce(json_extract(payload, '$.activity.phase'), '') <> 'ready' AND cursor > ?2)",
+                "SELECT EXISTS(SELECT 1 FROM agent_chat_projection_events INDEXED BY agent_chat_projection_events_by_activity_type WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') IN ('interruptRequested', 'terminal') AND coalesce(json_extract(payload, '$.activity.phase'), '') <> 'ready' AND cursor > ?2)",
                 params![conversation_id, cursor],
                 |row| row.get(0),
             )
@@ -111,7 +111,7 @@ impl ConversationLinkLedger for SqliteLedger {
         &self,
         parent_conversation_id: &str,
     ) -> Result<Vec<ConversationLink>, LedgerError> {
-        let connection = self.lock()?;
+        let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
                 "{COLUMNS} WHERE parent_conversation_id = ?1 ORDER BY created_at_unix_seconds ASC, child_conversation_id ASC LIMIT 256"
@@ -242,6 +242,7 @@ pub(super) fn thread_state(
         run_id: latest
             .as_ref()
             .map_or(root_run_id, |(_, run_id, _)| run_id.clone()),
+        title: super::agent_chat_read_ledger::metadata(connection, conversation_id, "title")?,
         turn_id: latest.as_ref().map(|(turn_id, _, _)| turn_id.clone()),
         workspace_id,
         phase: latest.map(|(_, _, phase)| phase),

@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::super::agent_chat_runs::{self, NewRun, changes_account};
 use super::super::epoch::require_epoch;
-use super::super::queries::{host_ingress, insert_receipt, receipt_matches_command, storage_error};
+use super::super::queries::{host_ingress, insert_receipt, receipt_repeats_command, storage_error};
 use super::super::{SqliteLedger, usage_limit_resume};
 
 impl AgentChatSelectionLedger for SqliteLedger {
@@ -40,7 +40,7 @@ fn persist(
         });
     }
     if let Some(result) = existing(&transaction, switch)? {
-        if !receipt_matches_command(&transaction, &command)? {
+        if !receipt_repeats_command(&transaction, &command)? {
             return Err(conflict());
         }
         return Ok(result);

@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use super::{OrdinaryLifecycleControl, OrdinaryLifecyclePhase, OrdinaryPromptAdmissionError};
+use super::{
+    OrdinaryLifecycleControl, OrdinaryLifecyclePhase, OrdinaryPromptAdmissionError, retry_after,
+};
 
 #[test]
 fn quiesce_rejects_active_operations_without_closing_admission() {
@@ -162,4 +164,82 @@ async fn shutdown_wait_observes_a_prior_or_later_request() {
         .unwrap()
         .unwrap();
     control.shutdown_requested().await;
+}
+
+const SETTLE: Duration = Duration::from_millis(500);
+
+#[tokio::test(start_paused = true)]
+async fn a_loop_that_follows_commits_never_wakes_while_nothing_is_written() {
+    let control = OrdinaryLifecycleControl::new();
+    let (_ledger, mut commits) = tokio::sync::watch::channel(0_u64);
+    let idle = control.next_commit(&mut commits, SETTLE, None);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(24 * 3600), idle)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_loop_that_follows_commits_wakes_once_for_a_burst_of_writes() {
+    let control = OrdinaryLifecycleControl::new();
+    let (ledger, mut commits) = tokio::sync::watch::channel(0_u64);
+    let started = tokio::time::Instant::now();
+    ledger.send_replace(1);
+    ledger.send_replace(2);
+    assert!(control.next_commit(&mut commits, SETTLE, None).await);
+    assert_eq!(started.elapsed(), SETTLE);
+    commits.borrow_and_update();
+    let idle = control.next_commit(&mut commits, SETTLE, None);
+    assert!(tokio::time::timeout(SETTLE * 10, idle).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn work_that_waits_for_something_outside_the_ledger_is_checked_again() {
+    let control = OrdinaryLifecycleControl::new();
+    let (_ledger, mut commits) = tokio::sync::watch::channel(0_u64);
+    let started = tokio::time::Instant::now();
+    assert!(
+        control
+            .next_commit(&mut commits, SETTLE, Some(SETTLE))
+            .await
+    );
+    assert_eq!(started.elapsed(), SETTLE);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_loop_that_follows_commits_stops_when_the_owner_or_its_ledger_closes() {
+    let control = OrdinaryLifecycleControl::new();
+    let (ledger, mut commits) = tokio::sync::watch::channel(0_u64);
+    control.request_shutdown();
+    assert!(!control.next_commit(&mut commits, SETTLE, None).await);
+    drop(ledger);
+    let open = OrdinaryLifecycleControl::new();
+    assert!(!open.next_commit(&mut commits, SETTLE, None).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_ready_owner_refuses_prompts_only_once_its_loops_are_told_to_stop() {
+    let control = OrdinaryLifecycleControl::new();
+    control.open_after_recovery();
+    control.wait_until_ready().await.unwrap();
+    assert!(control.quiesce_if_idle(|| Err("busy".into())).is_err());
+    drop(control.acquire_prompt().unwrap());
+    control.quiesce_if_idle(|| Ok(())).unwrap();
+    assert!(control.acquire_prompt().is_err());
+    let (_ledger, mut commits) = tokio::sync::watch::channel(0_u64);
+    assert!(!control.next_commit(&mut commits, SETTLE, None).await);
+    control.open_after_recovery();
+    assert!(control.acquire_prompt().is_err());
+}
+
+#[test]
+fn repeated_failures_are_retried_ever_more_slowly_up_to_a_minute() {
+    let waits = std::iter::successors(Some(retry_after(None)), |waited| {
+        Some(retry_after(Some(*waited)))
+    })
+    .take(10)
+    .collect::<Vec<_>>();
+    assert_eq!(waits[..3], [SETTLE, SETTLE * 2, SETTLE * 4]);
+    assert_eq!(waits[9], Duration::from_secs(60));
 }
