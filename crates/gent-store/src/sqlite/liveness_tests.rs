@@ -13,6 +13,8 @@ const SEED: &str = "PRAGMA foreign_keys = OFF;
     INSERT INTO events (event_id, receipt_id, host_epoch, kind, payload) VALUES ('old', 'receipt', 1, 'old', '{}');
     INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload) VALUES ('conversation', 'old', 'activity', '{\"turnId\":\"begun\"}');
     DELETE FROM agent_chat_projection_turns;
+    DROP TRIGGER agent_chat_live_turn_begun;
+    DROP TRIGGER agent_chat_live_turn_changed;
     ALTER TABLE turns DROP COLUMN host_epoch;
     ALTER TABLE host_state DROP COLUMN epoch_floor;
     UPDATE gent_schema SET identity = 'gent-fresh-schema-v36';";

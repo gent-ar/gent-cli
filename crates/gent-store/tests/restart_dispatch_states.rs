@@ -141,7 +141,7 @@ fn withdrawn(ledger: &SqliteLedger, saved: &AgentChatPromptSaved) -> usize {
 fn rows(path: &std::path::Path) -> Vec<String> {
     let connection = rusqlite::Connection::open(path).unwrap();
     let tables: Vec<String> = connection
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'host_state' ORDER BY name")
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('host_state', 'agent_chat_projection_events', 'sqlite_sequence') ORDER BY name")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
@@ -232,8 +232,24 @@ fn a_kill_in_every_dispatch_state_delivers_each_queued_prompt_once_and_nothing_o
     );
 
     let before = rows(&path);
+    let pushed_through = ledger
+        .agent_chat_summary_changes(0, 100)
+        .unwrap()
+        .through_cursor;
     crash(&ledger);
     assert_eq!(rows(&path), before);
+    assert_eq!(
+        ledger
+            .agent_chat_summary_changes(pushed_through, 100)
+            .unwrap()
+            .changes
+            .into_iter()
+            .map(|change| change.conversation_id)
+            .collect::<BTreeSet<_>>(),
+        ["claimed", "launching", "started", "switched", "withdrawn"]
+            .map(String::from)
+            .into()
+    );
     for name in NAMES {
         assert_eq!(ledger.live_turn(name).unwrap(), None, "{name}");
     }

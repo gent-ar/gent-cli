@@ -30,6 +30,17 @@ navigation to the conversation and clears `markUnread`; `opened: false` reports 
 and does not. A completed or failed turn makes the conversation unread; an interrupted or cancelled
 one does not.
 
+# Live turn
+
+The summary's `liveTurn` is `null` while no turn runs, otherwise `{runId, turnId, state}` with
+`state` one of `running`, `waitingPermission`, `waitingQuestion` or `compacting`. A pending request
+of the current host epoch decides the waiting states; `turns.phase` never does. Database triggers
+(`fresh_schema_summary_states.sql`) append a `summary:state:` row in the transaction of every write
+that can change it, and the epoch fence appends one for each turn a restart ended, so
+`followSummaries` reports the live turn of every conversation. A summary is read when it is sent,
+so quick changes coalesce into the latest state. A background child's request can outlive its turn;
+`liveTurn` is then `null` unless another turn runs.
+
 # Provider usage
 
 Clients negotiate `provider-usage-v1`. `readProviderUsage{requestId}` replies

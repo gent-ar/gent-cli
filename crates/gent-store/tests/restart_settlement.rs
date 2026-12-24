@@ -16,7 +16,8 @@ use support::{
 };
 
 #[test]
-fn restart_writes_nothing_and_derives_the_end_of_the_work_a_previous_gentd_left_open() {
+fn restart_writes_only_the_idle_summary_and_derives_the_end_of_the_work_a_previous_gentd_left_open()
+{
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -92,7 +93,8 @@ fn restart_writes_nothing_and_derives_the_end_of_the_work_a_previous_gentd_left_
     ledger.close_ingress(HostEpoch(1)).unwrap();
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
-    assert_eq!(written(&path), before);
+    let (events, facts, projected) = before;
+    assert_eq!(written(&path), (events, facts, projected + 1));
     assert_eq!(latest(&ledger, "ended"), open);
     assert_eq!(
         ended(&ledger, "ended"),

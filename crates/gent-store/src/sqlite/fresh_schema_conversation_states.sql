@@ -23,19 +23,6 @@ BEGIN
     SET updated_at_unix_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER)
     WHERE conversation_id = NEW.conversation_id;
 END;
-CREATE TRIGGER agent_chat_conversation_state_changed
-AFTER UPDATE ON agent_chat_conversation_states
-WHEN (OLD.pinned_at_unix_ms, OLD.archived_at_unix_ms, OLD.settled_at_unix_ms, OLD.snoozed_until_unix_ms, OLD.resume_at_reset, OLD.resume_at_unix_ms, OLD.marked_unread = 1 OR OLD.completed_cursor > OLD.visited_cursor)
-    IS NOT (NEW.pinned_at_unix_ms, NEW.archived_at_unix_ms, NEW.settled_at_unix_ms, NEW.snoozed_until_unix_ms, NEW.resume_at_reset, NEW.resume_at_unix_ms, NEW.marked_unread = 1 OR NEW.completed_cursor > NEW.visited_cursor)
-BEGIN
-    INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload)
-    VALUES (
-        NEW.conversation_id,
-        'summary:state:' || (SELECT COALESCE(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'agent_chat_projection_events'),
-        'summary',
-        json_object('runId', (SELECT r.run_id FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = NEW.conversation_id ORDER BY r.rowid DESC LIMIT 1))
-    );
-END;
 CREATE TRIGGER agent_chat_conversation_state_turn_ended
 AFTER UPDATE OF phase ON turns
 WHEN NEW.phase IN ('completed', 'failed') AND NEW.phase <> OLD.phase

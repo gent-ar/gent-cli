@@ -207,7 +207,10 @@ fn settling_an_interrupted_turn_appends_its_unfinished_reply_after_every_committ
     let after = projected(&ledger);
     let kept = without(committed, &["p2", "p3"]);
     assert_eq!(&after[..kept.len()], kept.as_slice());
-    let appended = &after[kept.len()..];
+    let appended = after[kept.len()..]
+        .iter()
+        .filter(|event| event.kind != "summary")
+        .collect::<Vec<_>>();
     assert_eq!(appended[0].kind, "transcript");
     assert_eq!(appended[0].payload["eventId"], "interrupted:p3");
     assert_eq!(appended[0].payload["text"], "3, 4");
@@ -311,6 +314,7 @@ fn upgrading_a_v22_ledger_rewrites_no_committed_fact_and_adds_recency() {
         .unwrap()
         .execute_batch(
             "DROP TRIGGER agent_chat_conversation_created_recency; \
+             DROP TRIGGER agent_chat_live_turn_changed; \
              DROP TABLE agent_chat_steer_targets; \
              DROP TRIGGER agent_chat_conversation_projection_recency; \
              DROP INDEX agent_chat_transcript_events_by_turn_kind; \

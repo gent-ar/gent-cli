@@ -5,7 +5,7 @@ use gent_types::{
     ConversationActivityScope, DecisionOutcome, Event, PermissionDecisionBinding,
     PermissionDecisionRequest, PolicyRecord, Receipt, ReceiptId,
 };
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 impl PendingPermissionLedger for SqliteLedger {
     fn save_pending_permission(
@@ -60,8 +60,7 @@ impl PendingPermissionLedger for SqliteLedger {
         &self,
         conversation_id: &AgentChatConversationId,
     ) -> Result<Option<PermissionDecisionRequest>, LedgerError> {
-        let connection = self.read()?;
-        connection.query_row(&format!("SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id=?1 AND {} ORDER BY p.rowid DESC LIMIT 1", super::liveness::permission_live("p")), params![conversation_id.0], |row| row.get::<_,String>(0)).optional().map_err(queries::storage_error)?.map(|json| serde_json::from_str(&json).map_err(|e| LedgerError::Storage(e.to_string()))).transpose()
+        live_request(&*self.read()?, &conversation_id.0)
     }
     fn settle_pending_permission(
         &self,
@@ -112,6 +111,25 @@ impl PendingPermissionLedger for SqliteLedger {
     ) -> Result<Option<Receipt>, LedgerError> {
         queries::find_receipt(&*self.read()?, &binding.request_idempotency_key)
     }
+}
+
+pub(super) fn live_request(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<PermissionDecisionRequest>, LedgerError> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id = ?1 AND {} ORDER BY p.rowid DESC LIMIT 1",
+                super::liveness::permission_live("p")
+            ),
+            [conversation_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(queries::storage_error)?
+        .map(|json| serde_json::from_str(&json).map_err(queries::storage_error))
+        .transpose()
 }
 
 enum Change<'a> {

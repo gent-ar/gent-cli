@@ -48,6 +48,14 @@ pub(super) fn close_ingress(
 
 pub(super) const FENCE: &str = "UPDATE host_state SET epoch = ?1, ingress = 'open', epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events) WHERE singleton = 1";
 
+pub(super) fn report_fenced_turns() -> String {
+    format!(
+        "INSERT INTO agent_chat_summary_states (conversation_id) SELECT DISTINCT conversation_id FROM turns WHERE phase NOT IN {} AND host_epoch = {}",
+        super::liveness::TERMINAL,
+        super::liveness::EPOCH
+    )
+}
+
 pub(super) fn fence_and_open(
     ledger: &SqliteLedger,
     epoch: HostEpoch,
@@ -71,6 +79,9 @@ pub(super) fn fence_and_open(
         &transaction,
         epoch,
     )?;
+    transaction
+        .execute(&report_fenced_turns(), [])
+        .map_err(storage_error)?;
     transaction
         .execute(FENCE, [next.0])
         .map_err(storage_error)?;

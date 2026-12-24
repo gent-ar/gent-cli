@@ -384,7 +384,7 @@ fn a_provider_interruption_appends_the_unfinished_reply_before_its_terminal_fact
     assert_eq!(&after[..kept.len()], kept.as_slice());
     let appended = after[kept.len()..]
         .iter()
-        .filter(|event| event.kind != "lifecycle")
+        .filter(|event| !matches!(event.kind.as_str(), "lifecycle" | "summary"))
         .map(|event| {
             (
                 event.kind.as_str(),

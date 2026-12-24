@@ -12,7 +12,7 @@ use gent_types::{
 };
 use rusqlite::{StatementStatus, params};
 
-use super::super::epoch::FENCE;
+use super::super::epoch::{FENCE, report_fenced_turns};
 use super::super::run_live_status::WORK_FACTS;
 use super::super::{linked_conversation_state::phase_query, provider_turn::NEXT_SEQUENCE};
 use super::{RECENT_ACTIVITY, live_turn_query};
@@ -167,11 +167,13 @@ fn steps(ledger: &SqliteLedger, query: &str, values: impl rusqlite::Params) -> i
 
 fn costs(ledger: &SqliteLedger) -> Vec<(&'static str, i32)> {
     let floor = super::liveness::floor(&ledger.lock().unwrap()).unwrap();
-    let fence = {
+    let write = |query: &str, values: &[u64]| {
         let connection = ledger.lock().unwrap();
         connection.execute_batch("SAVEPOINT measure").unwrap();
-        let mut statement = connection.prepare(FENCE).unwrap();
-        statement.execute([3]).unwrap();
+        let mut statement = connection.prepare(query).unwrap();
+        statement
+            .execute(rusqlite::params_from_iter(values))
+            .unwrap();
         let cost = statement.get_status(StatementStatus::VmStep);
         drop(statement);
         connection
@@ -180,7 +182,8 @@ fn costs(ledger: &SqliteLedger) -> Vec<(&'static str, i32)> {
         cost
     };
     vec![
-        ("fence", fence),
+        ("fence", write(FENCE, &[3])),
+        ("fencedTurns", write(&report_fenced_turns(), &[])),
         ("liveTurn", steps(ledger, &live_turn_query(), [TARGET])),
         ("noLiveTurn", steps(ledger, &live_turn_query(), [IDLE])),
         (

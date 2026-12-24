@@ -1,4 +1,7 @@
-use gent_ports::ConversationArtifactLedger;
+use gent_ports::{
+    AgentChatReadLedger, ConversationArtifactLedger, Ledger, NormalizedSessionBatchLedger,
+    PendingPermissionLedger, RunLease,
+};
 use gent_protocol::{
     AGENT_CHAT_PROJECTION_CAPABILITY, AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY,
     AgentChatConversationFrame, AgentChatIntentFrame, AgentChatProjectionDelta,
@@ -6,9 +9,11 @@ use gent_protocol::{
 };
 use gent_runtime::catalog::{RuntimeCapabilityFeature, RuntimeCapabilityProfile};
 use gent_types::{
-    AgentChatConversationConfigRecord, AgentChatConversationId, AgentChatEffort, AgentChatMode,
-    AgentChatProvider, AgentChatRequestId, AgentChatSelection, CapabilitySet, ConversationArtifact,
-    ConversationArtifactKind, ConversationArtifactStatus, ReceiptId,
+    AgentChatConversationConfigRecord, AgentChatConversationId, AgentChatDecisionId,
+    AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatRequestId, AgentChatRunId,
+    AgentChatSelection, CapabilitySet, ConversationArtifact, ConversationArtifactKind,
+    ConversationArtifactStatus, DurableTurnPhase, PermissionCategory, PermissionDecisionBinding,
+    PermissionDecisionRequest, PermissionRequest, PermissionRequestDigest, ReceiptId,
 };
 
 use crate::{
@@ -151,6 +156,71 @@ async fn a_title_change_of_any_unfollowed_conversation_reaches_the_summary_follo
     );
     drop(client);
     serving.await.unwrap().unwrap();
+}
+
+#[test]
+fn a_turn_no_client_follows_reaches_the_summary_as_running_then_waiting_then_idle() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = runtime(directory.path());
+    let ledger = &runtime.transcript_import_ledger;
+    let id = conversation(&runtime, "unfollowed", directory.path());
+    let epoch = ledger.host_ingress().unwrap().epoch;
+    let changed = |after: u64| {
+        let changes = runtime.agent_chat_summary_changes(after).unwrap();
+        let [delta] = changes.deltas.as_slice() else {
+            panic!("one conversation changed: {:?}", changes.deltas);
+        };
+        let wire = serde_json::to_value(delta).unwrap();
+        assert_eq!(wire["type"], "summary");
+        let cursor = wire["body"]["cursor"]["value"].as_u64().unwrap();
+        assert!(cursor > after && cursor <= changes.through_cursor);
+        assert_eq!(wire["body"]["summary"]["conversationId"], id.0);
+        (changes.through_cursor, wire["body"].clone())
+    };
+    let run_id = ledger.read_agent_chat_detail(&id.0).unwrap().current_run_id;
+    ledger
+        .claim_run_lease(&RunLease {
+            run_id: run_id.clone(),
+            coordinator_id: "daemon".into(),
+            host_epoch: epoch,
+        })
+        .unwrap();
+    let turn_id = ledger.start_provider_turn(&id.0, &run_id, epoch).unwrap();
+    let live =
+        |state: &str| serde_json::json!({"runId": run_id, "turnId": turn_id, "state": state});
+    let (cursor, body) = changed(0);
+    assert_eq!(body["runId"], run_id);
+    assert_eq!(body["summary"]["liveTurn"], live("running"));
+
+    ledger
+        .save_pending_permission(&PermissionDecisionRequest {
+            binding: PermissionDecisionBinding {
+                decision_id: AgentChatDecisionId("question".into()),
+                request_idempotency_key: "question".into(),
+                conversation_id: id.clone(),
+                run_id: AgentChatRunId(run_id.clone()),
+                turn_id: turn_id.clone(),
+                policy_id: "policy".into(),
+                policy_revision: 1,
+                host_epoch: epoch,
+                request_digest_sha256: PermissionRequestDigest("a".repeat(64)),
+            },
+            request: PermissionRequest {
+                tool_name: "AskUserQuestion".into(),
+                category: PermissionCategory::Command,
+                input: None,
+                child_id: None,
+            },
+        })
+        .unwrap();
+    let (cursor, body) = changed(cursor);
+    assert_eq!(body["summary"]["liveTurn"], live("waitingQuestion"));
+
+    ledger
+        .settle_provider_turn(&turn_id, epoch, DurableTurnPhase::Interrupted)
+        .unwrap();
+    let (_, body) = changed(cursor);
+    assert_eq!(body["summary"]["liveTurn"], serde_json::Value::Null);
 }
 
 #[test]

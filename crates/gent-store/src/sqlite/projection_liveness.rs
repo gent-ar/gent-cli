@@ -1,7 +1,10 @@
 use std::collections::BTreeSet;
 
 use gent_ports::LedgerError;
-use gent_types::{LiveTurn, LiveTurnState, LiveWork, LiveWorkKind, ProjectionLiveness, WorkPhase};
+use gent_types::{
+    LiveTurn, LiveTurnState, LiveWork, LiveWorkKind, PermissionRequest, ProjectionLiveness,
+    WorkPhase,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::queries::{host_ingress, storage_error};
@@ -59,7 +62,7 @@ impl SqliteLedger {
 
 fn live_turn_query() -> String {
     format!(
-        "SELECT t.run_id, t.turn_id, t.phase FROM turns t WHERE t.conversation_id = ?1 AND t.phase NOT IN {} AND t.phase IN ('active', 'waitingPermission', 'waitingQuestion') AND t.host_epoch = {} AND NOT {} ORDER BY t.rowid DESC LIMIT 1",
+        "SELECT t.run_id, t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND t.phase NOT IN {} AND t.host_epoch = {} AND NOT {} ORDER BY t.rowid DESC LIMIT 1",
         liveness::TERMINAL,
         liveness::EPOCH,
         super::agent_chat_queue_commands::turn_not_begun()
@@ -70,28 +73,26 @@ pub(super) fn live_turn(
     connection: &Connection,
     conversation_id: &str,
 ) -> Result<Option<LiveTurn>, LedgerError> {
-    let Some((run_id, turn_id, phase)) = connection
+    let Some((run_id, turn_id)) = connection
         .query_row(&live_turn_query(), [conversation_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .optional()
         .map_err(storage_error)?
     else {
         return Ok(None);
     };
-    let state = match phase.as_str() {
-        "waitingPermission" => LiveTurnState::WaitingPermission,
-        "waitingQuestion" => LiveTurnState::WaitingQuestion,
-        _ if root_phase(connection, conversation_id, &run_id, &turn_id)?.as_deref()
+    let state = match super::pending_permission_ledger::live_request(connection, conversation_id)? {
+        Some(pending) if PermissionRequest::asks_user(&pending.request.tool_name) => {
+            LiveTurnState::WaitingQuestion
+        }
+        Some(_) => LiveTurnState::WaitingPermission,
+        None if root_phase(connection, conversation_id, &run_id, &turn_id)?.as_deref()
             == Some("compacting") =>
         {
             LiveTurnState::Compacting
         }
-        _ => LiveTurnState::Running,
+        None => LiveTurnState::Running,
     };
     Ok(Some(LiveTurn {
         run_id,

@@ -1,8 +1,7 @@
 use gent_ports::LedgerError;
 use gent_types::{
     ConversationActivityFact, ConversationActivityScope, DurableTurnPhase, HostEpoch,
-    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, PermissionDecisionRequest, PermissionRequest,
-    bounded_excerpt,
+    MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES, PermissionRequest, bounded_excerpt,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -53,8 +52,9 @@ pub(super) fn report(
     else {
         return Ok(());
     };
-    let request = pending_request(connection, child_conversation_id)?;
-    let phase = request.as_deref().map_or(phase, |pending| {
+    let request =
+        super::pending_permission_ledger::live_request(connection, child_conversation_id)?;
+    let phase = request.as_ref().map_or(phase, |pending| {
         if PermissionRequest::asks_user(&pending.request.tool_name) {
             DurableTurnPhase::WaitingQuestion
         } else {
@@ -62,7 +62,7 @@ pub(super) fn report(
         }
     });
     let decision_id = request
-        .as_deref()
+        .as_ref()
         .map(|pending| pending.binding.decision_id.0.clone());
     let excerpt = last_assistant_text(connection, child_conversation_id)?
         .map(|text| bounded_excerpt(text.trim(), MAX_CONVERSATION_MESSAGE_PREVIEW_BYTES))
@@ -104,7 +104,7 @@ pub(super) fn report(
             child_conversation_id: child_conversation_id.to_owned(),
             phase,
             excerpt,
-            request,
+            request: request.map(Box::new),
         },
         &format!(
             "state:{child_conversation_id}:{}",
@@ -116,25 +116,6 @@ pub(super) fn report(
         .execute(RESTORE_RECENCY, params![parent, recency])
         .map(|_| ())
         .map_err(storage_error)
-}
-
-fn pending_request(
-    connection: &Connection,
-    conversation_id: &str,
-) -> Result<Option<Box<PermissionDecisionRequest>>, LedgerError> {
-    connection
-        .query_row(
-            &format!(
-                "SELECT p.request_json FROM pending_provider_permissions p WHERE p.conversation_id = ?1 AND {} ORDER BY p.rowid DESC LIMIT 1",
-                super::liveness::permission_live("p")
-            ),
-            [conversation_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(storage_error)?
-        .map(|json| serde_json::from_str(&json).map_err(storage_error))
-        .transpose()
 }
 
 const fn phase_name(phase: DurableTurnPhase) -> &'static str {

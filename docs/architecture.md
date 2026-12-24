@@ -39,8 +39,9 @@ the same upgrade transaction. Every open also creates any missing status index, 
 activity lookups by turn, by tool and by prompt message that recording a tool phase and admitting
 a prompt read, so a long conversation never rescans all of its activity.
 
-Startup writes only the epoch fence: `host_state.epoch` and `epoch_floor`, the last event cursor
-of the previous epoch. The same transaction settles one thing, the prompts written into a running
+Startup writes the epoch fence, `host_state.epoch` and `epoch_floor` (the last event cursor
+of the previous epoch), and one `summary:state:` row for each conversation whose turn the fence ended.
+The same transaction settles one thing, the prompts written into a running
 turn whose provider never reported them as taken up (`agent_chat_ledger/prompt_steer_cut.rs`):
 each is recorded as steered into that turn and ends with it, or, when that turn had already ended,
 they share one turn of their own that the restart cut. `gent-store` `liveness.rs` owns the rule
