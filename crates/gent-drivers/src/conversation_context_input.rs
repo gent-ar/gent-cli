@@ -238,7 +238,7 @@ fn validate_context(
                     .as_ref()
                     .is_some_and(|summary| summary.imports_covered))
             || if imported {
-                !event.turn_id.starts_with("historical-import:")
+                !event.turn_id.starts_with(gent_types::IMPORTED_TURN_PREFIX)
                     || !matches!(
                         event.kind,
                         NormalizedTranscriptKind::UserMessage

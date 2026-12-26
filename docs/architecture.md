@@ -36,8 +36,22 @@ missing pieces (`policies.allowed_commands`, `agent_chat_side_questions.failure_
 `providerFailed` for earlier failures, `agent_chat_transcript_events.recorded_at_unix_ms`,
 the status indexes, the `agent_chat_projection_turns` turn-boundary index and its backfill) in
 the same upgrade transaction. Every open also creates any missing status index, including the
-activity lookups by turn, by tool and by prompt message that recording a tool phase and admitting
-a prompt read, so a long conversation never rescans all of its activity.
+activity lookups by turn and type, by run and type, by tool and by prompt message that recording a
+tool phase, settling a turn and admitting a prompt read, so a long turn or conversation never
+rescans its activity. The indexes those replace are dropped at the same open. Neighbouring facts of one provider poll,
+streamed or finished, are recorded in one transaction, in order, on every provider
+(`public_driver_runtime/session.rs` `record_session_facts`); any other effect, such as a permission
+request or a settled turn, ends the group first, and a rejected fact or a full disk records none of it.
+Neighbouring reply text, thinking text or output of one tool becomes one fact of at most 64 KiB, so
+recording a poll costs the same however many pieces the provider wrote since the last one.
+A group of streamed text alone does not wait for the disk: the next commit of any other fact makes it durable, so a
+power cut can lose the last streamed text and nothing else. No commit copies the write-ahead log
+into the database either: a thread of its own does, after every 64 writes (`log_checkpoints.rs`).
+
+On Windows a provider process tree ends when Gentd closes the job that holds it
+(`gent-drivers` `process.rs`). The loop that ends an idle provider also records every running chat's
+text, so it never waits for a helper process such as `taskkill`; only leftovers of an earlier Gentd
+are stopped by process id.
 
 Startup writes the epoch fence, `host_state.epoch` and `epoch_floor` (the last event cursor
 of the previous epoch), and one `summary:state:` row for each conversation whose turn the fence ended.
@@ -49,8 +63,11 @@ every reader and every dispatch step applies: work of an earlier epoch reads end
 claim reads pending, and a prompt that was launched reads unprovable and is never sent again. Restore and window replies report the result as `liveness`, so startup and status
 reads cost the same however long the history is.
 
-The store's single shared connection guard bumps a commit watch whenever a write changed rows,
-and every follower wakes on it instead of polling. Conversation status is read from `turns.phase`
+The store's single shared connection guard notifies followers whenever a write changed rows, so none
+polls. A follower names what it reads (`LedgerWake`): one conversation wakes it only when that
+conversation gained a projection row, summaries only when a `summary` row was added, and `Commit` on
+every write. A new host epoch wakes every follower. State a follower reads outside the projection must
+therefore append a row when it changes, as `fresh_schema_summary_states.sql` does for `turns`. Conversation status is read from `turns.phase`
 and the pending-permission row (`gent-store` `run_live_status.rs`), and every turn, including one
 a provider starts on its own, becomes terminal through one settlement (`turn_terminal::settle`),
 so a repeated settle records no second terminal or decision fact.
@@ -78,8 +95,8 @@ composes them; callers, including a later Flutter integration, invoke `gent`
 or the local protocol rather than launching Claude, Codex, Claurst, or MCP
 processes directly.
 
-Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). When a prompt is
-admitted to an idle conversation or a queued prompt is launched, and again when each turn settles,
+Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). Before a prompt is
+handed to its provider, sent or queued, and again when each turn settles,
 gentd snapshots the whole working tree through a scratch Git index into a commit kept under
 `refs/gent/checkpoints/<checkpoint id>`, never touching the user's index, branch or worktree.
 The ledger row in `agent_chat_file_checkpoints` holds the boundary, message ordinal, commit and the
@@ -87,12 +104,23 @@ files changed since the previous checkpoint; each conversation keeps its newest 
 `beforeRestore` checkpoint, and evicted references are deleted, as are all references of a
 permanently removed conversation. Files flagged skip-worktree or assume-unchanged and files outside
 a sparse checkout are captured as they are on disk; files behind a directory link are not captured
-on Windows, where Git would follow it. A
-message queued behind or into a running turn stays `pending` until its own snapshot is complete, so
-the snapshot never holds an edit the message caused. The snapshot runs on its own thread: only that
-message waits, never the lifecycle loop or another conversation; Stop or a restart meanwhile finds an
-ordinary waiting prompt. Titles and recaps are written the same way beside the loop, one at a time
-per provider; removing the conversation ends the run, and a title the user chose meanwhile wins
+on Windows, where Git would follow it. The
+reply to a prompt waits for no Git command: the prompt is committed with its turn open, answered, and
+stays `pending` until every file is in the scratch index and the object store, so
+the snapshot never holds an edit the message caused. Its commit, reference, ledger row and change list
+follow while the provider works, always before the row that ends the turn; a Gentd killed in that
+moment leaves the turn without a `turnStart` checkpoint. No provider starts beside the staging: a
+starting session runs its hooks and MCP servers, which may write files. The first snapshot of a conversation is also its
+workspace baseline. Messages waiting to join the running turn when a
+snapshot begins share it: each keeps its own `turnStart` checkpoint on the same commit, so one
+snapshot lets all of them join and each stays a restore point. A message that will start its own turn
+takes its own snapshot at its launch, after the turn before it. A snapshot taken while waiting
+to join a turn counts for that turn only (the capture's idempotency key names it): a message that
+turn never took, because it ended first or the provider returned the message, is snapshotted again
+at its own launch. The snapshot runs on its own thread: only those messages wait, never
+the lifecycle loop or another conversation; Stop or a restart meanwhile finds ordinary waiting
+prompts. Titles and recaps are written the same way beside the loop, one at a time per provider;
+removing the conversation ends the run, and a title the user chose meanwhile wins
 because an artifact must supersede the latest one. The snapshot
 taken at a launch also ends the turn before it when that turn has no end checkpoint yet. A snapshot
 that fails leaves `filesAvailable: false` and one `notice` in its turn. On Windows every Git command Gentd

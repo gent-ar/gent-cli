@@ -33,6 +33,7 @@ fn catalog() -> ModelCatalog {
                 availability: ProviderAvailability::Ready,
                 listing: ModelListing::Ready,
                 models: vec![model("qwen3-1-7b-q4-k-m", true, None)],
+                subagents: None,
             },
             ProviderModelCatalog {
                 provider: AgentChatProvider::Claude,
@@ -43,6 +44,7 @@ fn catalog() -> ModelCatalog {
                     model("opus", false, Some(AgentChatEffort::High)),
                     model("sonnet", true, Some(AgentChatEffort::Low)),
                 ],
+                subagents: None,
             },
         ],
     }

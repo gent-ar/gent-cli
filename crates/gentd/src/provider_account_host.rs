@@ -13,6 +13,8 @@ use crate::{
     provider_auth_api::{ProviderAuthPort, StandaloneProviderAuthPort},
 };
 
+#[path = "provider_account_default_auth.rs"]
+mod default_auth;
 #[path = "provider_account_removal.rs"]
 mod removal;
 
@@ -91,8 +93,26 @@ impl ProviderAccountHost {
                     accounts: ledger
                         .provider_accounts()
                         .map_err(ProviderAccountError::from)?,
+                    defaults: Some(
+                        ledger
+                            .default_provider_accounts()
+                            .map_err(ProviderAccountError::from)?,
+                    ),
                 }
             }
+            ProviderAccountsFrame::SetDefaultProviderAccount {
+                request_id,
+                receipt_id,
+                provider,
+                account_id,
+            } => ProviderAccountsFrame::DefaultProviderAccountSet {
+                request_id,
+                receipt: ledger
+                    .set_default_provider_account(&receipt_id, host_epoch, provider, &account_id)
+                    .map_err(ProviderAccountError::from)?,
+                provider,
+                account_id,
+            },
             ProviderAccountsFrame::AddProviderAccount {
                 request_id,
                 receipt_id,
@@ -143,6 +163,7 @@ impl ProviderAccountHost {
                 }
             }
             ProviderAccountsFrame::ProviderAccounts { .. }
+            | ProviderAccountsFrame::DefaultProviderAccountSet { .. }
             | ProviderAccountsFrame::ProviderAccountSaved { .. }
             | ProviderAccountsFrame::ProviderAccountRemoved { .. } => {
                 return Err("provider account response frames are server-only".into());

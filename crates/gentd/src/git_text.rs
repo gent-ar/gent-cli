@@ -55,13 +55,18 @@ impl<'a> TextRequest<'a> {
         requester: Requester,
     ) -> Result<Result<WorkspaceGitResult, WorkspaceGitFailure>, AgentChatIntentError> {
         let accounts = sources.and_then(|sources| sources.accounts.as_ref());
-        account_home(accounts, self.provider, self.account_id, None)?;
-        Ok(self.written(directory, sources, requester))
+        let account_id = match (self.account_id, accounts) {
+            (None, Some(accounts)) => accounts.default_account(self.provider)?,
+            (account_id, _) => account_id.map(str::to_owned),
+        };
+        account_home(accounts, self.provider, account_id.as_deref(), None)?;
+        Ok(self.written(directory, account_id.as_deref(), sources, requester))
     }
 
     fn written(
         &self,
         directory: &std::path::Path,
+        account_id: Option<&str>,
         sources: Option<&AgentChatSideQuestionRunnerSources>,
         requester: Requester,
     ) -> Result<WorkspaceGitResult, WorkspaceGitFailure> {
@@ -93,7 +98,7 @@ impl<'a> TextRequest<'a> {
                     AgentChatProvider::Codex => "codex",
                     AgentChatProvider::Claurst => "claurst",
                 },
-                self.account_id,
+                account_id,
                 self.model,
                 &prompt(self.text, &change, &uuid::Uuid::new_v4().to_string()),
             )

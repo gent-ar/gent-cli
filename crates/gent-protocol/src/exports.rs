@@ -3,8 +3,9 @@ pub use crate::agent_chat::{
     AgentChatConversationFrame, AgentChatTranscriptFrame,
 };
 pub use crate::agent_chat_checkpoint::{
-    AGENT_CHAT_CHECKPOINT_CAPABILITY, AGENT_CHAT_TURN_DIFF_CAPABILITY, AgentChatCheckpointFrame,
-    CheckpointRejectionFrame, CheckpointRestoreBlocked,
+    AGENT_CHAT_CHECKPOINT_CAPABILITY, AGENT_CHAT_TURN_DIFF_CAPABILITY,
+    AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY, AgentChatCheckpointFrame, CheckpointRejectionFrame,
+    CheckpointRestoreBlocked, TurnDiffStart,
 };
 pub use crate::agent_chat_conversation_config::{
     AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_SANDBOX_CAPABILITY,
@@ -43,7 +44,9 @@ pub use crate::agent_chat_user_command::{
     AGENT_CHAT_USER_COMMAND_CAPABILITY, AgentChatRunUserCommand, AgentChatStopUserCommand,
     AgentChatUserCommandStarted, AgentChatUserCommandStopRequested, MAX_USER_COMMAND_BYTES,
 };
-pub use crate::attachments::{ATTACHMENTS_CAPABILITY, AttachmentFrame};
+pub use crate::attachments::{
+    ATTACHMENT_READ_CAPABILITY, ATTACHMENTS_CAPABILITY, AttachmentFrame, AttachmentReadFrame,
+};
 pub use crate::automations::{AUTOMATIONS_CAPABILITY, AutomationFrame, AutomationFrameError};
 pub use crate::conversation_activity::{
     CONVERSATION_ACTIVITY_CAPABILITY, ConversationActivityFrame,
@@ -86,7 +89,9 @@ pub use crate::prompt_provider_provision::{
     PromptProviderProvisionState,
 };
 pub use crate::prompt_templates::{PROMPT_TEMPLATES_CAPABILITY, PromptTemplateFrame};
-pub use crate::provider_accounts::{PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame};
+pub use crate::provider_accounts::{
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, ProviderAccountsFrame,
+};
 pub use crate::provider_auth::{
     MAX_PROVIDER_AUTH_FRAME_BYTES, PROVIDER_AUTH_CAPABILITY, PROVIDER_AUTH_HANDOFF_CAPABILITY,
     PROVIDER_AUTH_LOGOUT_CAPABILITY, PROVIDER_AUTH_SIGN_IN_PAGE_CAPABILITY, ProviderAuthFrame,

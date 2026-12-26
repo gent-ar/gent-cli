@@ -2,12 +2,13 @@ use std::process::Command;
 
 use gent_protocol::{AgentChatCheckpointFrame, AgentChatIntentFrame, WireFrame};
 use gent_runtime::catalog::{RuntimeCapabilityFeature, RuntimeCapabilityProfile};
+use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatCheckpointBoundary, AgentChatConversationId, AgentChatEffort, AgentChatMode,
     AgentChatProvider, AgentChatRequestId, AgentChatSelection, ReceiptId,
 };
 
-use crate::api::RuntimeApi;
+use crate::{agent_chat_checkpoint_api::capture::support::snapshot, api::RuntimeApi};
 
 fn git(directory: &std::path::Path, args: &[&str]) {
     assert!(
@@ -47,7 +48,7 @@ async fn exchange(
 }
 
 #[tokio::test]
-async fn an_admitted_prompt_checkpoints_the_workspace_and_restore_waits_for_the_turn() {
+async fn a_launching_prompt_checkpoints_the_workspace_and_restore_waits_for_the_turn() {
     let data = tempfile::tempdir().unwrap();
     let repository = tempfile::tempdir().unwrap();
     let workspace = repository.path().canonicalize().unwrap();
@@ -85,7 +86,7 @@ async fn an_admitted_prompt_checkpoints_the_workspace_and_restore_waits_for_the_
         panic!("expected a created conversation");
     };
     let conversation_id: AgentChatConversationId = conversation_id.clone();
-    runtime
+    let accepted = runtime
         .agent_chat_intent(AgentChatIntentFrame::SendPrompt {
             request_id: AgentChatRequestId("prompt-1".into()),
             receipt_id: ReceiptId("prompt-receipt-1".into()),
@@ -94,6 +95,12 @@ async fn an_admitted_prompt_checkpoints_the_workspace_and_restore_waits_for_the_
             attachment_ids: vec![],
         })
         .unwrap();
+
+    let [AgentChatIntentFrame::Accepted { message_id, .. }] = accepted.as_slice() else {
+        panic!("expected an accepted prompt");
+    };
+    let ledger = SqliteLedger::open(data.path().join("gent.db")).unwrap();
+    snapshot(&ledger, message_id);
 
     let listed = exchange(
         &runtime,

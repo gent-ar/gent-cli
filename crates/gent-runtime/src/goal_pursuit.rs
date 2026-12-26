@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use gent_core::{
     GoalPursuitStep, accounted_goal, blocked_admission, continuation_prompt,
@@ -33,6 +34,7 @@ pub struct GoalPursuitTick {
     pub settled: Vec<GoalRecord>,
     pub failures: Vec<String>,
     pub workspace_held: bool,
+    pub recheck_after: Option<Duration>,
 }
 
 #[derive(Debug)]
@@ -88,11 +90,14 @@ impl<L: GoalLedger + AgentChatPromptLedger> GoalPursuitService<L> {
         tick: &mut GoalPursuitTick,
     ) -> Result<(), RuntimeError> {
         let goal = &pursuit.goal;
+        let activity = self
+            .ledger
+            .goal_conversation_activity(&goal.binding.conversation_id.0)?;
         let turns = self.ledger.goal_turns(
             &goal.binding.conversation_id.0,
             goal.accounted_through_ordinal,
         )?;
-        let accounted = accounted_goal(goal, &turns, pursuit.now);
+        let accounted = accounted_goal(goal, &turns, activity, pursuit.now);
         let goal = if accounted == *goal {
             accounted
         } else {
@@ -113,11 +118,13 @@ impl<L: GoalLedger + AgentChatPromptLedger> GoalPursuitService<L> {
             .into_iter()
             .filter(|turn| turn.ordinal > goal.accounted_through_ordinal)
             .collect::<Vec<_>>();
-        let busy = self
-            .ledger
-            .goal_conversation_busy(&goal.binding.conversation_id.0)?;
-        match next_pursuit_step(&goal, &remaining, busy, pursuit.now) {
+        match next_pursuit_step(&goal, &remaining, activity, pursuit.now) {
             GoalPursuitStep::Idle | GoalPursuitStep::Wait => Ok(()),
+            GoalPursuitStep::WaitForAnswer { seconds } => {
+                let wait = Duration::from_secs(seconds);
+                tick.recheck_after = Some(tick.recheck_after.map_or(wait, |due| due.min(wait)));
+                Ok(())
+            }
             GoalPursuitStep::Settle(next) => self.settle(&goal, &next, pursuit, tick),
             GoalPursuitStep::Rewake { message_id } => {
                 let Some(turn) = remaining.iter().find(|turn| turn.message_id == message_id) else {

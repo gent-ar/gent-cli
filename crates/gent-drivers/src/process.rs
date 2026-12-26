@@ -124,6 +124,7 @@ pub struct SystemProcess {
     input: ProviderInput,
     pub(crate) streams: ProcessStreams,
     tree: Mutex<Option<OwnedTree>>,
+    #[cfg(not(windows))]
     ownership: Ownership,
     _home: ProviderHome,
 }
@@ -171,6 +172,7 @@ impl SystemProcess {
             input,
             streams: ProcessStreams::new(stdout, stderr, output_limit),
             tree: Mutex::new(Some(tree)),
+            #[cfg(not(windows))]
             ownership,
             _home: home.clone(),
         })
@@ -223,10 +225,14 @@ impl SystemProcess {
 }
 
 impl ProcessTreeControl for SystemProcess {
+    #[cfg(windows)]
+    fn signal_tree(&self, _: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
+        self.release_tree();
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
     fn signal_tree(&self, signal: ProcessTreeSignal) -> Result<(), ProcessTreeError> {
-        if cfg!(windows) && matches!(self.exit.peek(), Ok(Some(_))) {
-            return Ok(());
-        }
         self.ownership.signal(self.pid, signal)
     }
 }

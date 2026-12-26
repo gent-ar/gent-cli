@@ -5,6 +5,7 @@ use gent_protocol::{
     AGENT_CHAT_PROJECTION_WINDOW_CAPABILITY, AgentChatProjectionDelta, AgentChatProjectionFrame,
     ProjectionCursor, encode_json_frame, read_json_frame, write_json_frame,
 };
+use gent_store::LedgerWake;
 use gent_types::{CapabilitySet, HostEpoch};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -41,7 +42,7 @@ where
     };
     let mut bounded =
         bounded_through.map(|through| BoundedOutput::new(after_cursor.value, through.value));
-    let mut commits = runtime.commits();
+    let mut commits = runtime.wakes(&conversation_id);
     let mut catalogs = runtime.command_catalogs();
     catalogs.borrow_and_update();
     let mut cursor = after_cursor;
@@ -125,7 +126,7 @@ where
 }
 
 pub(crate) trait ProjectionFollowPort: Clone + Send + Sync + 'static {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64>;
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64>;
     fn host_epoch(&self) -> Result<HostEpoch, String>;
     fn command_catalogs(&self) -> tokio::sync::watch::Receiver<u64> {
         crate::runtime_facade::model_catalog::command_changes::subscribe()
@@ -139,8 +140,8 @@ pub(crate) trait ProjectionFollowPort: Clone + Send + Sync + 'static {
 }
 
 impl<R: RuntimeApi> ProjectionFollowPort for R {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.ledger_commits()
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64> {
+        self.ledger_wakes(LedgerWake::Conversation(conversation_id))
     }
 
     fn host_epoch(&self) -> Result<HostEpoch, String> {

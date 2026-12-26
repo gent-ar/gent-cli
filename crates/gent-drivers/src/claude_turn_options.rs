@@ -2,7 +2,11 @@
 
 use gent_types::{
     AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection, PermissionMode,
+    SubagentModel,
 };
+
+#[path = "claude_permission_mode.rs"]
+mod permission_mode;
 
 /// Claude launch fields derived only from an immutable Gent run selection.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,6 +20,7 @@ pub struct ClaudeTurnOptions {
     max_turns: Option<u32>,
     thinking_enabled: Option<bool>,
     disallowed_tools: Vec<String>,
+    subagents: Option<SubagentModel>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,6 +69,7 @@ impl ClaudeTurnOptions {
             max_turns: None,
             thinking_enabled: None,
             disallowed_tools: Vec::new(),
+            subagents: None,
         })
     }
 
@@ -88,6 +94,7 @@ impl ClaudeTurnOptions {
                 max_turns: None,
                 thinking_enabled: None,
                 disallowed_tools: Vec::new(),
+                subagents: None,
             })
             .ok_or(ClaudeTurnOptionsError::InvalidModel)
     }
@@ -117,6 +124,17 @@ impl ClaudeTurnOptions {
     pub fn with_thinking_enabled(mut self, enabled: Option<bool>) -> Self {
         self.thinking_enabled = enabled;
         self
+    }
+
+    #[must_use]
+    pub fn with_subagent_model(mut self, subagents: Option<SubagentModel>) -> Self {
+        self.subagents = subagents;
+        self
+    }
+
+    #[must_use]
+    pub const fn subagent_model(&self) -> Option<&SubagentModel> {
+        self.subagents.as_ref()
     }
 
     #[must_use]
@@ -170,6 +188,13 @@ impl ClaudeTurnOptions {
         }
         if let Some(enabled) = self.thinking_enabled {
             settings.insert("alwaysThinkingEnabled".into(), enabled.into());
+        }
+        if let Some(SubagentModel { model, effort }) = &self.subagents {
+            let mut env = serde_json::json!({"CLAUDE_CODE_SUBAGENT_MODEL": model});
+            if let Some(effort) = effort {
+                env["CLAUDE_CODE_SUBAGENT_EFFORT"] = claude_effort(*effort).into();
+            }
+            settings.insert("env".into(), env);
         }
         settings
     }
@@ -256,35 +281,6 @@ fn mode_instruction(mode: AgentChatMode) -> Option<&'static str> {
 }
 
 const PLAN_INSTRUCTION: &str = "Gent plan mode: research freely before planning. You may run shell commands, read and search any file, use the web, and spawn sub-agents; Gent asks the user whenever a tool needs approval. Do not edit project files: the plan file is the only file you write. Deliver the plan with ExitPlanMode.";
-
-impl From<PermissionMode> for ClaudePermissionMode {
-    fn from(mode: PermissionMode) -> Self {
-        match mode {
-            PermissionMode::AskEveryTime => Self::Manual,
-            // SDK acceptEdits can approve commands before Gent sees a callback.
-            // Keep all decisions on stdio; Gent auto-allows only Edit requests.
-            PermissionMode::AutoAcceptEdits => Self::Manual,
-            // Claude's native auto mode runs a separate classifier before the host
-            // callback; it can deny commands or approve network actions without
-            // applying Gent's shared policy. Keep decisions with the host, which
-            // checks the run-bound sandbox evidence for unattended permissions.
-            PermissionMode::Autonomous => Self::Manual,
-            PermissionMode::Bypass => Self::Bypass,
-        }
-    }
-}
-
-impl ClaudePermissionMode {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Plan => "plan",
-            Self::Manual => "manual",
-            Self::AcceptEdits => "acceptEdits",
-            Self::Auto => "auto",
-            Self::Bypass => "bypassPermissions",
-        }
-    }
-}
 
 /// Controlled failure when Gent cannot turn a durable selection into Claude launch fields.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]

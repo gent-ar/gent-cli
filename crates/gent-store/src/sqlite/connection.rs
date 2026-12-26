@@ -4,7 +4,8 @@ use rusqlite::Connection;
 
 use super::{
     LedgerError, SqliteLedger,
-    commit_notifier::{CommitNotifier, LedgerGuard},
+    cached_statements::CACHED_STATEMENTS,
+    commit_notifier::{CommitNotifier, LedgerGuard, LedgerWake},
     fresh_schema,
     ledger_reader::{LedgerSnapshot, ReaderPool, open_reader},
 };
@@ -42,6 +43,10 @@ impl SqliteLedger {
         let on_disk = connection.path().is_some_and(|path| !path.is_empty());
         let mut ledger = Self::from_connection(connection)?;
         if on_disk {
+            ledger
+                .lock()?
+                .pragma_update(None, "wal_autocheckpoint", 0)
+                .map_err(storage_error)?;
             ledger.readers = Some(ReaderPool::open(path)?);
         }
         Ok(ledger)
@@ -58,16 +63,22 @@ impl SqliteLedger {
         connection
             .execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
             .map_err(storage_error)?;
+        connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
         fresh_schema::apply(&mut connection)?;
+        let commits = CommitNotifier::new(&connection).map_err(storage_error)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             readers: None,
-            commits: CommitNotifier::new(),
+            commits,
         })
     }
 
     pub fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.commits.subscribe()
+        self.wakes(LedgerWake::Commit)
+    }
+
+    pub fn wakes(&self, on: LedgerWake<'_>) -> tokio::sync::watch::Receiver<u64> {
+        self.commits.subscribe(on)
     }
 
     #[must_use]
@@ -100,6 +111,20 @@ impl SqliteLedger {
         }
         Ok(self.commits.guard(connection))
     }
+}
+
+pub(super) fn synced_by_the_next_commit<T>(
+    connection: &mut Connection,
+    write: impl FnOnce(&mut Connection) -> Result<T, LedgerError>,
+) -> Result<T, LedgerError> {
+    connection
+        .pragma_update(None, "synchronous", "NORMAL")
+        .map_err(storage_error)?;
+    let written = write(connection);
+    connection
+        .pragma_update(None, "synchronous", "FULL")
+        .map_err(storage_error)?;
+    written
 }
 
 #[cfg(test)]

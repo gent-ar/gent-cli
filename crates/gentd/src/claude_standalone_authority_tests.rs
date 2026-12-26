@@ -24,6 +24,7 @@ fn captures_an_explicit_claude_binary_without_release_material() {
         state.coordinator().clone(),
         &StandaloneClaudeConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             mcp_injection: None,
             data_dir: tempfile::tempdir().unwrap().keep(),
             coordinator_id: "gentd-standalone".into(),
@@ -56,6 +57,7 @@ fn rejects_missing_local_executable_before_host_composition() {
         state.coordinator().clone(),
         &StandaloneClaudeConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             mcp_injection: None,
             data_dir: tempfile::tempdir().unwrap().keep(),
             coordinator_id: "gentd-standalone".into(),

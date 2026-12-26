@@ -2,15 +2,16 @@ use gent_ports::LedgerError;
 use gent_types::{
     NormalizedSessionBatch, NormalizedSessionBatchResult, NormalizedTranscriptAppend,
 };
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 
 use super::{
+    cached_statements::first_row,
     normalized_session_activity,
     normalized_session_ledger::{append_transcript, reject_source_collisions, require_owner},
-    queries::{find_event, storage_error},
+    queries::find_event,
 };
 
-const RECORDED_PARTIAL: &str = "SELECT cursor, conversation_id = ?2 AND turn_id = ?3 AND run_id = ?4 AND kind = ?5 AND text = ?6 AND is_partial = 1 FROM agent_chat_transcript_events WHERE event_id = ?1";
+pub(super) const RECORDED_PARTIAL: &str = "SELECT cursor, conversation_id = ?2 AND turn_id = ?3 AND run_id = ?4 AND kind = ?5 AND text = ?6 AND is_partial = 1 FROM agent_chat_transcript_events WHERE event_id = ?1";
 
 pub(super) fn append(
     transaction: &Transaction<'_>,
@@ -65,21 +66,19 @@ fn recorded_partial(
     batch: &NormalizedSessionBatch,
     item: &NormalizedTranscriptAppend,
 ) -> Result<Option<u64>, LedgerError> {
-    let recorded = transaction
-        .query_row(
-            RECORDED_PARTIAL,
-            params![
-                item.event_id,
-                batch.conversation_id,
-                item.turn_id,
-                item.run_id,
-                super::transcript_ledger::kind(item.kind),
-                item.text
-            ],
-            |row| Ok((row.get::<_, u64>(0)?, row.get::<_, bool>(1)?)),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let recorded = first_row(
+        transaction,
+        RECORDED_PARTIAL,
+        params![
+            item.event_id,
+            batch.conversation_id,
+            item.turn_id,
+            item.run_id,
+            super::transcript_ledger::kind(item.kind),
+            item.text
+        ],
+        |row| Ok((row.get::<_, u64>(0)?, row.get::<_, bool>(1)?)),
+    )?;
     match recorded {
         Some((_, false)) => Err(conflict()),
         recorded => Ok(recorded.map(|(cursor, _)| cursor)),

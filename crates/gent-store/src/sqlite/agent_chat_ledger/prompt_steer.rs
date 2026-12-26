@@ -11,13 +11,7 @@ use super::super::super::queries::storage_error;
 use super::super::super::turn_terminal::steered;
 use super::helpers::{saved, valid_owner};
 use super::require_open;
-
-fn oldest_waiting() -> String {
-    format!(
-        "SELECT d.message_id FROM agent_chat_prompt_dispatches d JOIN conversation_messages m ON m.message_id = d.message_id WHERE m.conversation_id = (SELECT conversation_id FROM runs WHERE run_id = ?1) AND d.state IN ('awaiting_readiness', 'provisioning', 'pending', 'claimed') AND {} IN ('awaiting_readiness', 'provisioning', 'pending') AND NOT EXISTS (SELECT 1 FROM agent_chat_steer_targets s WHERE s.message_id = d.message_id AND s.state = 'rejected') ORDER BY d.created_rowid LIMIT 1",
-        super::super::super::liveness::dispatch_state("d")
-    )
-}
+use super::steer_waiting::{joining_in_order, waiting_in_order};
 
 pub(super) fn next_for_turn(
     ledger: &SqliteLedger,
@@ -28,16 +22,7 @@ pub(super) fn next_for_turn(
     if steered(&connection, turn_id)? {
         return Ok(None);
     }
-    let oldest: Option<String> = connection
-        .query_row(&oldest_waiting(), [&run_id.0], |row| row.get(0))
-        .optional()
-        .map_err(storage_error)?;
-    let Some(message_id) = oldest else {
-        return Ok(None);
-    };
-    let state = super::helpers::dispatch_state(&connection, &message_id)?;
-    let admitted = !matches!(state.as_str(), "awaiting_readiness" | "provisioning");
-    Ok(admitted.then_some(message_id))
+    Ok(joining_in_order(&connection, &run_id.0)?.into_iter().next())
 }
 
 pub(super) fn claim_for_turn(
@@ -56,10 +41,10 @@ pub(super) fn claim_for_turn(
     if steered(&transaction, turn_id)? {
         return Ok(None);
     }
-    let oldest = oldest_waiting();
+    let waiting = waiting_in_order();
     let (message_id, state) = loop {
         let Some(message_id) = transaction
-            .query_row(&oldest, [&run_id.0], |row| row.get::<_, String>(0))
+            .query_row(&waiting, [&run_id.0], |row| row.get::<_, String>(0))
             .optional()
             .map_err(storage_error)?
         else {

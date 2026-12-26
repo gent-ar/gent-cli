@@ -5,7 +5,10 @@ use gent_core::{
     reported_goal, stopped_goal,
 };
 use gent_ports::{GoalLedger, GoalWrite, LedgerError, MAX_GOAL_TURN_OBSERVATIONS};
-use gent_types::{AgentChatConversationId, GoalRecord, GoalReportOutcome, GoalStatus, HostEpoch};
+use gent_types::{
+    AgentChatConversationId, GoalConversationActivity, GoalRecord, GoalReportOutcome, GoalStatus,
+    HostEpoch,
+};
 use sha2::{Digest, Sha256};
 
 use crate::RuntimeError;
@@ -152,9 +155,10 @@ impl<L: GoalLedger> GoalService<L> {
             let Some(current) = self.ledger.find_goal(goal_id)? else {
                 return Ok(GoalResult::Rejected(GoalRejection::Missing));
             };
-            if !self
+            if self
                 .ledger
-                .goal_conversation_busy(&current.binding.conversation_id.0)?
+                .goal_conversation_activity(&current.binding.conversation_id.0)?
+                != GoalConversationActivity::Working
             {
                 return Ok(GoalResult::Rejected(GoalRejection::NoActiveTurn));
             }

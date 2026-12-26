@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::json;
 
 use super::super::SqliteLedger;
-use super::super::queries::{insert_receipt, storage_error};
+use super::super::queries::{find_receipt, insert_receipt, storage_error};
 
 #[path = "checkpoint_reads.rs"]
 mod reads;
@@ -18,6 +18,7 @@ mod restore;
 #[path = "checkpoint_turns.rs"]
 mod turns;
 use reads::{find, list};
+pub use turns::CheckpointTurn;
 
 impl AgentChatCheckpointLedger for SqliteLedger {
     fn save_turn_checkpoint(
@@ -94,28 +95,30 @@ fn save(
             evicted_checkpoint_ids: Vec::new(),
         });
     }
-    let idempotency_key = format!("agent-chat-checkpoint:{}", capture.checkpoint_id);
-    insert_receipt(
-        &transaction,
-        &Receipt {
-            receipt_id: ReceiptId(idempotency_key.clone()),
-            idempotency_key: idempotency_key.clone(),
-            status: ReceiptStatus::Settled,
-            host_epoch: capture.host_epoch,
-        },
-        &Command {
-            receipt_id: ReceiptId(idempotency_key.clone()),
-            idempotency_key: idempotency_key.clone(),
-            host_epoch: capture.host_epoch,
-            kind: "agentChatCaptureCheckpoint".into(),
-            payload: json!({
-                "checkpointId": capture.checkpoint_id,
-                "conversationId": capture.conversation_id.0,
-                "turnId": capture.turn_id,
-                "boundary": capture.boundary.as_str(),
-            }),
-        },
-    )?;
+    let idempotency_key = capture_key(&capture.checkpoint_id, capture.during_turn_id.as_deref());
+    if find_receipt(&transaction, &idempotency_key)?.is_none() {
+        insert_receipt(
+            &transaction,
+            &Receipt {
+                receipt_id: ReceiptId(idempotency_key.clone()),
+                idempotency_key: idempotency_key.clone(),
+                status: ReceiptStatus::Settled,
+                host_epoch: capture.host_epoch,
+            },
+            &Command {
+                receipt_id: ReceiptId(idempotency_key.clone()),
+                idempotency_key: idempotency_key.clone(),
+                host_epoch: capture.host_epoch,
+                kind: "agentChatCaptureCheckpoint".into(),
+                payload: json!({
+                    "checkpointId": capture.checkpoint_id,
+                    "conversationId": capture.conversation_id.0,
+                    "turnId": capture.turn_id,
+                    "boundary": capture.boundary.as_str(),
+                }),
+            },
+        )?;
+    }
     transaction
         .execute(
             "INSERT INTO agent_chat_file_checkpoints (checkpoint_id, idempotency_key, conversation_id, run_id, message_ordinal, created_at_unix_ms, turn_id, boundary, commit_oid, changed_files_json, changed_files_truncated, before_restore, hidden_turns_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -148,6 +151,11 @@ fn save(
         created: true,
         evicted_checkpoint_ids,
     })
+}
+
+fn capture_key(checkpoint_id: &str, during_turn_id: Option<&str>) -> String {
+    let during = during_turn_id.map_or_else(String::new, |turn_id| format!(":during:{turn_id}"));
+    format!("agent-chat-checkpoint:{checkpoint_id}{during}")
 }
 
 fn validate(capture: &AgentChatTurnCheckpointCapture) -> Result<(), LedgerError> {

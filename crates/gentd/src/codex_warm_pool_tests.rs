@@ -2,6 +2,7 @@ use crate::approved_codex_host::ApprovedCodexHost;
 use crate::codex_prompt_lifecycle::CodexPromptDispatchOutcome;
 use crate::codex_prompt_lifecycle_tests::{Resolver, Runner, compatibility, profile, selection};
 use crate::public_driver_runtime::PublicDriversRuntime;
+use crate::runtime_facade::model_catalog::subagents::SubagentModels;
 use gent_drivers::codex_runner::CodexRunnerEffect;
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_ports::{AgentChatPromptLedger, AgentChatSelectionLedger, AgentChatWorkspaceLedger};
@@ -18,12 +19,14 @@ pub(crate) struct Pool {
     pub(crate) ledger: SqliteLedger,
     pub(crate) runner: Runner,
     pub(crate) host: ApprovedCodexHost<SqliteLedger, Runner, Resolver>,
+    pub(crate) subagents: SubagentModels,
     prompts: u32,
 }
 
 impl Pool {
     pub(crate) fn new(capacity: usize) -> Self {
         let ledger = SqliteLedger::in_memory().unwrap();
+        let subagents = SubagentModels::default();
         let runner = Runner::default();
         let compatibility = compatibility();
         let runtime = PublicDriversRuntime::new(
@@ -34,12 +37,14 @@ impl Pool {
             runner.clone(),
             Resolver,
         )
-        .unwrap();
+        .unwrap()
+        .with_subagents(subagents.clone());
         let host = ApprovedCodexHost::new(runtime, "daemon-a".into(), HostEpoch(1), capacity);
         Self {
             ledger,
             runner,
             host,
+            subagents,
             prompts: 0,
         }
     }

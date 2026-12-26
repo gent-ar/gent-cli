@@ -22,6 +22,15 @@ pub enum ProviderAccountSignOut {
     NotConfirmed,
 }
 
+impl crate::AgentChatConversationSummary {
+    #[must_use]
+    pub fn chosen_account(&self) -> &str {
+        self.account_id
+            .as_deref()
+            .unwrap_or(DEFAULT_PROVIDER_ACCOUNT_ID)
+    }
+}
+
 pub fn provider_account_label(value: &str) -> Result<&str, AgentChatRejection> {
     let label = value.trim();
     let length = label.chars().count();

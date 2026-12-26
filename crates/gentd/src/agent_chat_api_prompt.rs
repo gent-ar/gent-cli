@@ -6,26 +6,23 @@ use gent_types::AgentChatPromptDelivery;
 pub(super) fn prompt<L, W>(
     service: &AgentChatPromptService<L>,
     host_epoch: gent_types::HostEpoch,
-    input: PromptInput<'_>,
+    input: PromptInput,
     wake: &mut W,
 ) -> Result<Vec<AgentChatIntentFrame>, crate::agent_chat_intent_error::AgentChatIntentError>
 where
     L: gent_ports::AgentChatPromptLedger,
     W: PromptCommitWake,
 {
-    match service.submit_with_workspace_baseline(
-        &AgentChatPromptRequest {
-            request_id: input.request_id.clone(),
-            receipt_id: input.receipt_id,
-            host_epoch,
-            conversation_id: input.conversation_id.clone(),
-            disposition: input.disposition,
-            text: input.text,
-            attachment_ids: input.attachment_ids,
-            tool_source_ids: input.tool_source_ids,
-        },
-        input.workspace_baseline,
-    )? {
+    match service.submit(&AgentChatPromptRequest {
+        request_id: input.request_id.clone(),
+        receipt_id: input.receipt_id,
+        host_epoch,
+        conversation_id: input.conversation_id.clone(),
+        disposition: input.disposition,
+        text: input.text,
+        attachment_ids: input.attachment_ids,
+        tool_source_ids: input.tool_source_ids,
+    })? {
         AgentChatPromptResult::Saved(saved) => {
             let should_notify = saved.delivery == AgentChatPromptDelivery::AwaitingProvider
                 || (saved.delivery == AgentChatPromptDelivery::AwaitingReadiness

@@ -361,6 +361,59 @@ fn queued_prompts_after_a_switch_join_the_running_turn_in_queue_order_exactly_on
 }
 
 #[test]
+fn a_prompt_never_joins_a_running_turn_of_an_account_the_chat_has_left() {
+    let (ledger, conversation_id) = conversation();
+    let running = running_turn(&ledger, &conversation_id);
+    let account_id = ledger
+        .add_provider_account(
+            &ReceiptId("add".into()),
+            EPOCH,
+            AgentChatProvider::Claude,
+            "Work",
+        )
+        .unwrap()
+        .1
+        .account_id;
+    let carried = queue(&ledger, &conversation_id, "carried");
+    let delivery = || {
+        ledger
+            .read_agent_chat_summary(&conversation_id.0)
+            .unwrap()
+            .queue_delivery
+    };
+    assert_eq!(delivery(), Some(AgentChatQueueDelivery::JoinTurn));
+    let child = ledger
+        .switch_agent_chat_selection(&AgentChatSelectionSwitch {
+            account_id: Some(account_id.clone()),
+            receipt_id: ReceiptId("switch-receipt".into()),
+            idempotency_key: "switch-key".into(),
+            host_epoch: EPOCH,
+            conversation_id: conversation_id.clone(),
+            parent_run_id: running.run_id.clone(),
+            run_id: AgentChatRunId("run-2".into()),
+            selection: haiku(),
+            context_policy: ContextPolicy::Preserve,
+        })
+        .unwrap()
+        .run_id;
+    let later = queue(&ledger, &conversation_id, "later");
+    assert_eq!(claim_steer(&ledger, &running), None);
+    assert_eq!(delivery(), Some(AgentChatQueueDelivery::NextTurn));
+    finish(&ledger, &running);
+    for expected in [&carried, &later] {
+        let next = claim(&ledger, AgentChatProvider::Claude).unwrap();
+        assert_eq!(next.message.message_id, expected.message.message_id);
+        assert_eq!(next.run_id, child);
+        assert_eq!(
+            ledger.run_provider_account(&next.run_id.0).unwrap(),
+            Some(account_id.clone())
+        );
+        start(&ledger, &next);
+        finish(&ledger, &next);
+    }
+}
+
+#[test]
 fn send_now_after_a_switch_interrupts_and_runs_first_on_the_new_selection() {
     let (ledger, conversation_id) = conversation();
     let running = running_turn(&ledger, &conversation_id);

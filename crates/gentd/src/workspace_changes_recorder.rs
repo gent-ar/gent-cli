@@ -26,12 +26,16 @@ pub(crate) fn record_after(ledger: &SqliteLedger, cursor: u64) -> Result<u64, St
                     turn_id: &turn.turn_id,
                     workspace: &turn.workspace_path,
                     boundary: AgentChatCheckpointBoundary::TurnEnd,
+                    during_turn_id: None,
                 },
             );
-            let (Some(baseline), Some(snapshot)) = (&turn.baseline_tree, snapshot) else {
+            let baseline = ledger
+                .workspace_baseline(&turn.conversation_id)
+                .map_err(|error| error.to_string())?;
+            let (Some(baseline), Some(snapshot)) = (baseline, snapshot) else {
                 continue;
             };
-            let recorded = changes_between(Path::new(&turn.workspace_path), baseline, &snapshot)
+            let recorded = changes_between(Path::new(&turn.workspace_path), &baseline, &snapshot)
                 .map_err(|error| error.to_string())
                 .and_then(|changes| {
                     ledger

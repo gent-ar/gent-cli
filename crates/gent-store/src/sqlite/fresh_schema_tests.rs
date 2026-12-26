@@ -337,7 +337,7 @@ fn decision_pending_projection_carries_the_full_request_after_a_v30_upgrade() {
             )
             .unwrap();
         let rows: Vec<DecisionRow> = connection
-            .prepare("SELECT json_extract(payload, '$.activity.type'), json_extract(payload, '$.activity.request.binding.requestIdempotencyKey'), json_extract(payload, '$.activity.request.request.input.command'), json_type(payload, '$.activity.request') FROM agent_chat_projection_events ORDER BY cursor")
+            .prepare("SELECT json_extract(payload, '$.activity.type'), json_extract(payload, '$.activity.request.binding.requestIdempotencyKey'), json_extract(payload, '$.activity.request.request.input.command'), json_type(payload, '$.activity.request') FROM agent_chat_projection_events WHERE kind = 'activity' ORDER BY cursor")
             .unwrap()
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
             .unwrap()

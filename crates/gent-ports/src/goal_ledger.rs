@@ -1,6 +1,6 @@
 //! Durable boundary for provider-neutral user-authored conversation goals.
 
-use gent_types::{GoalRecord, GoalTurnObservation, HostEpoch};
+use gent_types::{GoalConversationActivity, GoalRecord, GoalTurnObservation, HostEpoch};
 
 use crate::LedgerError;
 
@@ -40,5 +40,8 @@ pub trait GoalLedger: Send + Sync {
         after_ordinal: u64,
     ) -> Result<Vec<GoalTurnObservation>, LedgerError>;
 
-    fn goal_conversation_busy(&self, conversation_id: &str) -> Result<bool, LedgerError>;
+    fn goal_conversation_activity(
+        &self,
+        conversation_id: &str,
+    ) -> Result<GoalConversationActivity, LedgerError>;
 }

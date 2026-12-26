@@ -169,11 +169,8 @@ pub(super) fn conversation_id_for_run(
     run_id: &str,
 ) -> Result<Option<String>, LedgerError> {
     connection
-        .query_row(
-            "SELECT conversation_id FROM runs WHERE run_id = ?1",
-            [run_id],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT conversation_id FROM runs WHERE run_id = ?1")
+        .and_then(|mut statement| statement.query_row([run_id], |row| row.get(0)))
         .map_err(storage_error)
 }
 

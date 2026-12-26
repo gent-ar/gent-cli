@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 use gent_types::WorkspaceGitFailure;
 
-use super::{Restoration, capture, discard, keep, plan_restore};
+use super::{Restoration, capture, discard, keep, plan_restore, stage};
 
 fn restore(workspace: &Path, commit: &str) -> Result<Option<Vec<String>>, WorkspaceGitFailure> {
     Ok(plan_restore(workspace, commit)?.map(|plan| {
@@ -46,6 +46,40 @@ pub(super) fn repository() -> (tempfile::TempDir, std::path::PathBuf) {
     git(&root, &["add", "--all"]);
     git(&root, &["commit", "--quiet", "-m", "base"]);
     (directory, root)
+}
+
+#[test]
+fn a_staged_snapshot_holds_nothing_that_happens_before_it_is_committed() {
+    let (_directory, root) = repository();
+    fs::write(root.join("draft.txt"), "untracked\n").unwrap();
+    fs::write(root.join("kept.txt"), "staged\n").unwrap();
+    git(&root, &["add", "kept.txt"]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let expected = capture(&root).unwrap().unwrap().tree;
+
+    let staged = stage(&root).unwrap().unwrap();
+    fs::write(root.join("kept.txt"), "edited\n").unwrap();
+    fs::remove_file(root.join("draft.txt")).unwrap();
+    git(&root, &["mv", "doomed.txt", "renamed.txt"]);
+    fs::write(root.join("created.txt"), "created\n").unwrap();
+    git(&root, &["add", "--all"]);
+    git(&root, &["commit", "--quiet", "-m", "by the turn"]);
+    let snapshot = staged.commit().unwrap();
+
+    assert_eq!(snapshot.tree, expected);
+    let parent = format!("{}^", snapshot.commit);
+    assert_eq!(git(&root, &["rev-parse", &parent]), head);
+    restore(&root, &snapshot.commit).unwrap().unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("draft.txt")).unwrap(),
+        "untracked\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("kept.txt")).unwrap(),
+        "staged\n"
+    );
+    assert!(root.join("doomed.txt").exists());
+    assert!(!root.join("renamed.txt").exists() && !root.join("created.txt").exists());
 }
 
 #[test]

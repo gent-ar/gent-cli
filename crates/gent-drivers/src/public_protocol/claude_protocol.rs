@@ -56,8 +56,8 @@ pub(super) use control::control_response;
 #[path = "claude_protocol/child.rs"]
 mod child;
 pub(crate) use child::{
-    backgrounded_agent, backgrounded_command, child, child_parent, command_terminal,
-    task_notification, task_terminal,
+    agent_task, backgrounded, child, child_parent, command_terminal, task_notification,
+    task_terminal,
 };
 
 pub(super) fn partial_text(delta: &Value, field: &str, thinking: bool) -> Vec<PublicWireFact> {

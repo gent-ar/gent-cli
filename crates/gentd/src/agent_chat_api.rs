@@ -66,7 +66,7 @@ pub(crate) fn exchange<L, C, S>(
     prompts: &AgentChatPromptService<L>,
     switches: &AgentChatSelectionSwitchService<L, S>,
     forks: &AgentChatForkService<L>,
-    context: IntentContext<'_>,
+    host_epoch: HostEpoch,
     frame: AgentChatIntentFrame,
 ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError>
 where
@@ -83,7 +83,7 @@ where
         prompts,
         switches,
         forks,
-        context,
+        host_epoch,
         frame,
         &mut NoopPromptCommitWake,
     )
@@ -98,7 +98,7 @@ pub(crate) fn exchange_with_wake<L, C, S, W>(
     prompts: &AgentChatPromptService<L>,
     switches: &AgentChatSelectionSwitchService<L, S>,
     forks: &AgentChatForkService<L>,
-    context: IntentContext<'_>,
+    host_epoch: HostEpoch,
     frame: AgentChatIntentFrame,
     wake: &mut W,
 ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError>
@@ -112,10 +112,6 @@ where
     S: AgentChatSelectionGate,
     W: PromptCommitWake,
 {
-    let IntentContext {
-        host_epoch,
-        workspace_baseline,
-    } = context;
     match frame {
         frame @ (AgentChatIntentFrame::CreateConversation { .. }
         | AgentChatIntentFrame::CreateWorktreeConversation { .. }) => {
@@ -136,7 +132,6 @@ where
                 conversation_id,
                 text,
                 attachment_ids,
-                workspace_baseline,
                 tool_source_ids: Vec::new(),
                 disposition: AgentChatPromptDisposition::Send,
             },
@@ -157,7 +152,6 @@ where
                 conversation_id,
                 text,
                 attachment_ids,
-                workspace_baseline,
                 tool_source_ids: Vec::new(),
                 disposition: AgentChatPromptDisposition::Queue,
             },
@@ -179,7 +173,6 @@ where
                 conversation_id,
                 text,
                 attachment_ids,
-                workspace_baseline,
                 tool_source_ids,
                 disposition: AgentChatPromptDisposition::Send,
             },
@@ -201,7 +194,6 @@ where
                 conversation_id,
                 text,
                 attachment_ids,
-                workspace_baseline,
                 tool_source_ids,
                 disposition: AgentChatPromptDisposition::Queue,
             },
@@ -251,18 +243,12 @@ where
     }
 }
 
-pub(crate) struct IntentContext<'a> {
-    pub(crate) host_epoch: HostEpoch,
-    pub(crate) workspace_baseline: Option<&'a str>,
-}
-
-struct PromptInput<'a> {
+struct PromptInput {
     request_id: gent_types::AgentChatRequestId,
     receipt_id: gent_types::ReceiptId,
     conversation_id: gent_types::AgentChatConversationId,
     text: String,
     attachment_ids: Vec<String>,
-    workspace_baseline: Option<&'a str>,
     disposition: AgentChatPromptDisposition,
     tool_source_ids: Vec<String>,
 }

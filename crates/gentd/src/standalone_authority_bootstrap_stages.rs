@@ -53,7 +53,7 @@ pub(super) fn provider_auth(
     authority: &crate::standalone_authority_composition::StandaloneAuthorityRuntime,
 ) -> (
     std::sync::Arc<dyn crate::provider_auth_api::ProviderAuthPort>,
-    ProviderAccountHost,
+    std::sync::Arc<ProviderAccountHost>,
 ) {
     let auth = crate::provider_auth_api::StandaloneProviderAuthPort::new(executables)
         .with_lifecycle_control(authority.lifecycle_control());
@@ -67,7 +67,7 @@ pub(super) fn provider_auth(
             eprintln!("idle provider processes were not stopped: {error}");
         }
     });
-    (std::sync::Arc::new(auth), host)
+    (std::sync::Arc::new(auth), std::sync::Arc::new(host))
 }
 
 pub(super) async fn serve_until_stopped(

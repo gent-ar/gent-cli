@@ -22,3 +22,7 @@ CREATE TABLE IF NOT EXISTS provider_account_rate_limits (
     updated_at_unix_ms INTEGER NOT NULL,
     PRIMARY KEY (provider, account_id, limit_window)
 );
+CREATE TABLE IF NOT EXISTS provider_default_accounts (
+    provider TEXT PRIMARY KEY NOT NULL,
+    account_id TEXT NOT NULL REFERENCES provider_accounts(account_id)
+);

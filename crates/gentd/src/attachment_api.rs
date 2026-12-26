@@ -1,13 +1,51 @@
 //! Attachment-frame adapter over the runtime's opaque staging service.
 
 use base64::Engine;
+use gent_ports::AttachmentLedger;
 use gent_protocol::AttachmentFrame;
 use gent_runtime::AttachmentService;
-use gent_types::HostEpoch;
+use gent_types::{AttachmentState, HostEpoch};
+
+use crate::agent_chat_intent_error::AgentChatIntentError;
+use crate::provider_attachments::{ResolvedTurnAttachment, read_verified};
+
+pub(crate) type Attachments =
+    AttachmentService<gent_store::SqliteLedger, gent_store::FileAttachmentBlobs>;
+
+pub(crate) fn read(
+    attachments: &Attachments,
+    conversation_id: &str,
+    attachment_id: &str,
+) -> Result<ResolvedTurnAttachment, AgentChatIntentError> {
+    let ledger = attachments.ledger();
+    let unavailable = |_| {
+        AgentChatIntentError::coded(
+            "attachmentUnavailable",
+            "attachment records are unavailable",
+        )
+    };
+    let transfer = ledger
+        .find_attachment(attachment_id)
+        .map_err(unavailable)?
+        .filter(|transfer| transfer.state == AttachmentState::Available)
+        .ok_or_else(|| {
+            AgentChatIntentError::coded("attachmentNotFound", "no attachment has this id")
+        })?;
+    if !ledger
+        .attachment_in_conversation(conversation_id, attachment_id)
+        .map_err(unavailable)?
+    {
+        return Err(AgentChatIntentError::coded(
+            "attachmentNotInConversation",
+            "the attachment is not on a message of this conversation",
+        ));
+    }
+    read_verified(attachments.blobs(), transfer.metadata)
+}
 
 /// Executes one negotiated attachment request without exposing blob paths to transport code.
 pub(crate) fn handle(
-    attachments: &AttachmentService<gent_store::SqliteLedger, gent_store::FileAttachmentBlobs>,
+    attachments: &Attachments,
     host_epoch: HostEpoch,
     frame: AttachmentFrame,
 ) -> Result<AttachmentFrame, String> {

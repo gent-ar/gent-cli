@@ -80,7 +80,9 @@ async fn a_conversation_goes_on_while_its_title_is_being_written_and_its_removal
         wait_for(&title_running, true).await;
     }
     assert!(started.elapsed() < Duration::from_secs(20));
-    std::fs::remove_file(&title_running).unwrap();
+    while std::fs::remove_file(&title_running).is_err() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     wait_for(&title_running, true).await;
     daemon
         .ask(

@@ -45,10 +45,8 @@ impl RuntimeFacade {
         )?;
         self.require_child_within(&summary, &parent, input, selection.provider)?;
         let account_id = input.account_id.clone().or_else(|| {
-            summary
-                .account_id
-                .clone()
-                .filter(|_| summary.selection.provider == selection.provider)
+            (summary.selection.provider == selection.provider)
+                .then(|| summary.chosen_account().to_owned())
         });
         let start = input
             .prompt

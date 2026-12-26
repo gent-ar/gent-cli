@@ -2,7 +2,7 @@ use crate::runtime_facade::RuntimeOwnerControlPort;
 use gent_protocol::{
     AgentChatCheckpointFrame, AgentChatConversationConfigFrame, AgentChatConversationFrame,
     AgentChatIntentFrame, AgentChatProjectionDelta, AgentChatProjectionFrame,
-    AgentChatSideQuestionFrame, AgentChatTranscriptFrame, AttachmentFrame, AutomationFrame,
+    AgentChatSideQuestionFrame, AgentChatTranscriptFrame, AutomationFrame,
     DecisionRecoveryEvidence, DecisionSubmission, DependencyActionRequest, DependencyActionResult,
     DependencyPlan, DependencyPlanRequest, ForgeConnectorFrame, GoalFrame, LocalModelFrame,
     OrchestrationFrame, PermissionPolicyFrame, ProjectionCursor, PromptProviderProvisionFrame,
@@ -66,8 +66,8 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
         &self,
         request: DependencyActionRequest,
     ) -> Result<DependencyActionResult, String>;
-    fn attachment(&self, _: AttachmentFrame) -> Result<AttachmentFrame, String> {
-        Err("attachments are unavailable for this runtime".into())
+    fn attachments(&self) -> Option<&crate::attachment_api::Attachments> {
+        None
     }
     fn local_models(&self, _: LocalModelFrame) -> Result<LocalModelFrame, String> {
         Err("local models are unavailable for this runtime".into())
@@ -207,7 +207,7 @@ pub(crate) trait RuntimeApi: Clone + Send + Sync + 'static {
     ) -> Result<PromptProviderProvisionFrame, String> {
         Err("prompt provider provisioning is unavailable while gentd is observer-disabled".into())
     }
-    fn ledger_commits(&self) -> tokio::sync::watch::Receiver<u64> {
+    fn ledger_wakes(&self, _: gent_store::LedgerWake<'_>) -> tokio::sync::watch::Receiver<u64> {
         tokio::sync::watch::channel(0).1
     }
     fn agent_chat_turn_follow(&self, _: TurnFollowRequest) -> Result<TurnFollowRead, String> {

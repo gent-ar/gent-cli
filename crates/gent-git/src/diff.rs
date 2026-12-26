@@ -81,14 +81,19 @@ pub fn diff_between(
     workspace: &Path,
     from: &str,
     to: &str,
+    path: Option<&str>,
 ) -> Result<(String, bool), WorkspaceGitFailure> {
     if !is_object_id(from) || !is_object_id(to) {
         return Err(malformed());
     }
+    let pathspec = path
+        .iter()
+        .map(|path| format!(":(literal){path}"))
+        .collect::<Vec<_>>();
     clip(
         workspace,
         &["diff", "--no-renames", "--relative", from, to],
-        &[],
+        &pathspec,
         false,
     )
 }

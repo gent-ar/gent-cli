@@ -67,3 +67,20 @@ fn a_finished_sub_agent_returns_its_answer_and_a_failed_one_a_typed_error() {
     assert_eq!(late["timedOut"], true);
     assert!(late.get("error").is_none());
 }
+
+#[test]
+fn a_run_cut_short_by_a_message_says_so_and_is_not_an_error() {
+    let mut reply = serde_json::json!({"awaited": {
+        "result": {"conversationId": "conversation-2", "phase": "active"},
+        "timedOut": false,
+        "messageWaiting": true
+    }});
+    let early = answer("sum".into(), &reply).unwrap();
+    assert_eq!(early["messageWaiting"], true);
+    assert!(early.get("error").is_none());
+    reply["awaited"]["result"]["phase"] = "failed".into();
+    assert_eq!(
+        answer("sum".into(), &reply).unwrap()["error"]["code"],
+        "conversationRunFailed"
+    );
+}

@@ -1,9 +1,14 @@
 use std::{
-    io::{self, BufRead, Write},
+    collections::HashMap,
+    io::{self, Write},
     path::PathBuf,
 };
 
 use serde_json::{Value, json};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, unbounded_channel},
+    task::{JoinSet, LocalSet},
+};
 
 pub(crate) async fn run(
     data_dir: Option<PathBuf>,
@@ -11,59 +16,77 @@ pub(crate) async fn run(
     domain: Option<String>,
     conversation_id: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let input = io::stdin();
-    let mut output = io::BufWriter::new(io::stdout());
-    for line in input.lock().lines() {
-        let line = line?;
-        let request: Value = serde_json::from_str(&line)?;
-        if request.get("id").is_none() {
-            let _ = dispatch(
-                data_dir.clone(),
-                no_autostart,
-                domain.as_deref(),
-                conversation_id.as_deref(),
-                request,
-            )
-            .await;
-            continue;
-        }
-        let response = dispatch(
+    let (sender, lines) = unbounded_channel();
+    std::thread::spawn(move || io::stdin().lines().try_for_each(|line| sender.send(line)));
+    let call = |id, params| {
+        call_tool(
             data_dir.clone(),
             no_autostart,
-            domain.as_deref(),
-            conversation_id.as_deref(),
-            request,
+            domain.clone(),
+            conversation_id.clone(),
+            id,
+            params,
         )
-        .await;
-        writeln!(output, "{}", serde_json::to_string(&response)?)?;
-        output.flush()?;
-    }
-    Ok(())
+    };
+    LocalSet::new()
+        .run_until(serve(lines, io::stdout(), domain.as_deref(), call))
+        .await
 }
 
-async fn dispatch(
-    data_dir: Option<PathBuf>,
-    no_autostart: bool,
+async fn serve<F>(
+    mut lines: UnboundedReceiver<io::Result<String>>,
+    mut output: impl Write,
     domain: Option<&str>,
-    conversation_id: Option<&str>,
-    request: Value,
-) -> Value {
-    let id = request.get("id").cloned().unwrap_or(Value::Null);
-    match request.get("method").and_then(Value::as_str) {
-        Some("initialize") => json!({"jsonrpc":"2.0","id":id,"result":initialized(domain)}),
-        Some("notifications/initialized") => Value::Null,
-        Some("tools/list") => json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools(domain)}}),
-        Some("tools/call") => {
-            call_tool(
-                data_dir,
-                no_autostart,
-                domain,
-                conversation_id,
-                id,
-                request.get("params").cloned().unwrap_or_default(),
-            )
-            .await
+    call: impl Fn(Value, Value) -> F,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    F: Future<Output = Value> + 'static,
+{
+    let mut calls = JoinSet::<Value>::new();
+    let mut open = HashMap::new();
+    loop {
+        tokio::select! {
+            Some(line) = lines.recv() => {
+                let request: Value = serde_json::from_str(&line?)?;
+                let method = request["method"].as_str().unwrap_or_default();
+                match (request.get("id"), method) {
+                    (Some(id), "tools/call") => {
+                        let running = calls.spawn_local(call(id.clone(), request["params"].clone()));
+                        open.insert(id.to_string(), running);
+                    }
+                    (Some(id), _) => write_line(&mut output, &answer(domain, id, method))?,
+                    (None, "notifications/cancelled") => {
+                        if let Some(running) = open.remove(&request["params"]["requestId"].to_string()) {
+                            running.abort();
+                        }
+                    }
+                    (None, _) => {}
+                }
+            }
+            Some(finished) = calls.join_next() => match finished {
+                Ok(reply) => {
+                    open.remove(&reply["id"].to_string());
+                    write_line(&mut output, &reply)?;
+                }
+                Err(error) if error.is_cancelled() => {}
+                Err(error) => return Err(error.into()),
+            },
+            else => return Ok(()),
         }
+    }
+}
+
+fn write_line(output: &mut impl Write, reply: &Value) -> io::Result<()> {
+    let mut line = serde_json::to_vec(reply)?;
+    line.push(b'\n');
+    output.write_all(&line)?;
+    output.flush()
+}
+
+fn answer(domain: Option<&str>, id: &Value, method: &str) -> Value {
+    match method {
+        "initialize" => json!({"jsonrpc":"2.0","id":id,"result":initialized(domain)}),
+        "tools/list" => json!({"jsonrpc":"2.0","id":id,"result":{"tools":tools(domain)}}),
         _ => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"method not found"}}),
     }
 }
@@ -93,8 +116,8 @@ fn tool_available(domain: Option<&str>, name: &str) -> bool {
 async fn call_tool(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
-    domain: Option<&str>,
-    conversation_id: Option<&str>,
+    domain: Option<String>,
+    conversation_id: Option<String>,
     id: Value,
     params: Value,
 ) -> Value {
@@ -103,9 +126,10 @@ async fn call_tool(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let args = params.get("arguments").cloned().unwrap_or_default();
-    if !tool_available(domain, name) {
+    if !tool_available(domain.as_deref(), name) {
         return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"tool is not available from this Gent MCP server"}});
     }
+    let conversation_id = conversation_id.as_deref();
     let result = match name {
         name if name.starts_with("gent_goal_") => {
             crate::goal_mcp_tools::call(data_dir, no_autostart, conversation_id, name, &args).await
@@ -123,8 +147,6 @@ async fn call_tool(
     }
 }
 
-// The negotiated 2025 MCP schemas require structuredContent to be an object.
-// Preserve the exact JSON text result and every original object field.
 fn successful_tool_result(id: Value, value: Value) -> Value {
     let text = serde_json::to_string(&value).unwrap_or_default();
     let structured = if value.is_object() {
@@ -138,61 +160,5 @@ fn successful_tool_result(id: Value, value: Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{initialized, tool_available, tools};
-
-    #[test]
-    fn only_the_chat_server_carries_guidance_and_it_fits_claude_codes_bound() {
-        let chat = initialized(Some("chat"));
-        let guidance = chat["instructions"].as_str().unwrap();
-        assert!(guidance.contains("gent_chat_history"));
-        assert!(guidance.contains("gent_chat_run"));
-        assert!(guidance.len() <= 4096);
-        assert!(initialized(Some("goal")).get("instructions").is_none());
-    }
-
-    #[test]
-    fn internal_servers_expose_only_their_owned_tools() {
-        assert!(tools(Some("automations")).is_empty());
-        assert!(tools(Some("forge")).is_empty());
-        assert!(!tool_available(Some("automations"), "gent_automation_run"));
-        assert!(!tool_available(None, "gent_forge_list"));
-        assert_eq!(tools(Some("goal")).len(), 3);
-        for tool in ["gent_goal_get", "gent_goal_set", "gent_goal_update"] {
-            assert!(tool_available(Some("goal"), tool));
-            assert!(!tool_available(Some("chat"), tool));
-        }
-        assert!(!tool_available(Some("goal"), "gent_chat_list"));
-    }
-}
-
-#[cfg(test)]
-mod structured_result_tests {
-    use super::*;
-    #[test]
-    fn mcp_structured_result_preserves_objects_and_wraps_lists_and_scalars() {
-        for value in [
-            json!([]),
-            json!([1, 2]),
-            json!(null),
-            json!("text"),
-            json!(true),
-            json!(42),
-            json!({"items":[]}),
-        ] {
-            let reply = successful_tool_result(json!(7), value.clone());
-            assert_eq!(reply["id"], 7);
-            assert_eq!(
-                reply["result"]["content"][0]["text"],
-                serde_json::to_string(&value).unwrap()
-            );
-            assert!(reply["result"]["structuredContent"].is_object());
-            if value.is_object() {
-                assert_eq!(reply["result"]["structuredContent"], value);
-            } else {
-                assert_eq!(reply["result"]["structuredContent"]["result"], value);
-            }
-            assert!(reply["result"].get("isError").is_none());
-        }
-    }
-}
+#[path = "mcp_server_tests.rs"]
+mod tests;

@@ -99,7 +99,7 @@ impl GoalDriver {
 #[cfg(unix)]
 mod observed {
     use gent_ports::GoalLedger;
-    use gent_types::{GoalRecord, GoalTurnObservation};
+    use gent_types::{GoalConversationActivity, GoalRecord, GoalTurnObservation};
 
     use super::GoalDriver;
 
@@ -117,8 +117,9 @@ mod observed {
 
         pub(crate) fn busy(&self) -> bool {
             self.ledger
-                .goal_conversation_busy(&self.conversation.0)
+                .goal_conversation_activity(&self.conversation.0)
                 .unwrap()
+                == GoalConversationActivity::Working
         }
 
         pub(crate) fn idle(&self) -> bool {

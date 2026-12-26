@@ -1,7 +1,8 @@
 use gent_protocol::{
     model_catalog::{
         CatalogModel, LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY,
-        MODEL_CATALOG_DETAILS_CAPABILITY, ModelCatalogFrame, ModelCatalogSelection,
+        MODEL_CATALOG_DETAILS_CAPABILITY, MODEL_CATALOG_SUBAGENTS_CAPABILITY, ModelCatalogFrame,
+        ModelCatalogSelection,
     },
     write_json_frame,
 };
@@ -102,6 +103,14 @@ impl ModelCatalogPort for StandaloneModelCatalog {
                 request_id,
                 selection,
             } => (request_id, self.service.set_default(selection)?),
+            ModelCatalogFrame::SetSubagentModel {
+                request_id,
+                provider,
+                choice,
+            } => (
+                request_id,
+                self.service.set_subagent_model(provider, choice)?,
+            ),
             ModelCatalogFrame::StartModelDownload {
                 request_id,
                 model_id,
@@ -198,12 +207,14 @@ where
     };
     let local_files = negotiated(LOCAL_MODEL_FILES_CAPABILITY);
     let details = negotiated(MODEL_CATALOG_DETAILS_CAPABILITY);
-    if !local_files
-        && matches!(
-            frame,
-            ModelCatalogFrame::AddLocalModel { .. } | ModelCatalogFrame::RemoveLocalModel { .. }
-        )
-    {
+    let subagents = negotiated(MODEL_CATALOG_SUBAGENTS_CAPABILITY);
+    if match frame {
+        ModelCatalogFrame::AddLocalModel { .. } | ModelCatalogFrame::RemoveLocalModel { .. } => {
+            !local_files
+        }
+        ModelCatalogFrame::SetSubagentModel { .. } => !subagents,
+        _ => false,
+    } {
         return Ok(false);
     }
     if let Err(error) = frame.validate() {
@@ -221,7 +232,7 @@ where
     };
     match tokio::task::spawn_blocking(move || port.exchange(frame)).await? {
         Ok(reply) if reply.validate().is_ok() => {
-            write_json_frame(stream, &visible_to(reply, local_files, details)).await?;
+            write_json_frame(stream, &visible_to(reply, local_files, details, subagents)).await?;
         }
         Ok(_) => {
             write_error(
@@ -236,9 +247,17 @@ where
     Ok(true)
 }
 
-fn visible_to(mut reply: ModelCatalogFrame, local_files: bool, details: bool) -> ModelCatalogFrame {
+fn visible_to(
+    mut reply: ModelCatalogFrame,
+    local_files: bool,
+    details: bool,
+    subagents: bool,
+) -> ModelCatalogFrame {
     if let ModelCatalogFrame::ModelCatalog { catalog, .. } = &mut reply {
         for provider in &mut catalog.providers {
+            if !subagents {
+                provider.subagents = None;
+            }
             if !local_files {
                 provider
                     .models

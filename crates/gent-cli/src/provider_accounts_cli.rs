@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use gent_protocol::{
-    PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame, ProviderAuthFrame, write_json_frame,
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, ProviderAccountsFrame,
+    ProviderAuthFrame, write_json_frame,
 };
 use gent_types::{AgentChatProvider, ProviderAccountSignOut, ReceiptId};
 
@@ -25,6 +26,13 @@ pub(crate) enum ProviderAccountsCommand {
         account_id: String,
         #[arg(help = "New name shown for the account")]
         label: String,
+    },
+    #[command(about = "Choose the account that new conversations start on")]
+    Default {
+        #[arg(help = "Provider the account belongs to")]
+        provider: ProviderArgument,
+        #[arg(help = "Account id from `gent accounts list`, or `default` for the original login")]
+        account_id: String,
     },
     #[command(about = "Sign out of an added account and delete it from this computer")]
     Remove {
@@ -80,13 +88,19 @@ fn request(command: ProviderAccountsCommand) -> ProviderAccountsFrame {
             ProviderAccountsFrame::AddProviderAccount {
                 request_id,
                 receipt_id,
-                provider: match provider {
-                    ProviderArgument::Claude => AgentChatProvider::Claude,
-                    ProviderArgument::Codex => AgentChatProvider::Codex,
-                },
+                provider: agent_provider(provider),
                 label,
             }
         }
+        ProviderAccountsCommand::Default {
+            provider,
+            account_id,
+        } => ProviderAccountsFrame::SetDefaultProviderAccount {
+            request_id,
+            receipt_id,
+            provider: agent_provider(provider),
+            account_id,
+        },
         ProviderAccountsCommand::Rename { account_id, label } => {
             ProviderAccountsFrame::RenameProviderAccount {
                 request_id,
@@ -105,6 +119,13 @@ fn request(command: ProviderAccountsCommand) -> ProviderAccountsFrame {
     }
 }
 
+const fn agent_provider(provider: ProviderArgument) -> AgentChatProvider {
+    match provider {
+        ProviderArgument::Claude => AgentChatProvider::Claude,
+        ProviderArgument::Codex => AgentChatProvider::Codex,
+    }
+}
+
 async fn exchange(
     data_dir: Option<PathBuf>,
     no_autostart: bool,
@@ -114,14 +135,14 @@ async fn exchange(
         crate::local_ipc::connect_and_negotiate(data_dir, no_autostart)
             .await
             .map_err(|error| error.to_string())?;
-    if !capabilities
-        .0
-        .iter()
-        .any(|value| value == PROVIDER_ACCOUNTS_CAPABILITY)
-    {
-        return Err(format!(
-            "gentd does not support {PROVIDER_ACCOUNTS_CAPABILITY}; upgrade gentd"
-        ));
+    let required = match request {
+        ProviderAccountsFrame::SetDefaultProviderAccount { .. } => {
+            PROVIDER_DEFAULT_ACCOUNT_CAPABILITY
+        }
+        _ => PROVIDER_ACCOUNTS_CAPABILITY,
+    };
+    if !capabilities.0.iter().any(|value| value == required) {
+        return Err(format!("gentd does not support {required}; upgrade gentd"));
     }
     write_json_frame(&mut stream, &request)
         .await
@@ -147,6 +168,27 @@ mod tests {
         assert!(removal_notice(ProviderAccountSignOut::SignedOut).contains("was signed out"));
         assert!(
             removal_notice(ProviderAccountSignOut::NotConfirmed).contains("could not be confirmed")
+        );
+    }
+
+    #[test]
+    fn the_client_asks_for_every_account_capability_and_can_choose_the_default() {
+        let offered = crate::local_ipc::client_capabilities().0;
+        for capability in [
+            gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY,
+            gent_protocol::PROVIDER_DEFAULT_ACCOUNT_CAPABILITY,
+        ] {
+            assert!(offered.iter().any(|name| name == capability));
+        }
+        let parsed =
+            Args::try_parse_from(["gent", "accounts", "default", "claude", "account-1"]).unwrap();
+        let Some(CommandLine::Accounts { action }) = parsed.command else {
+            panic!("accounts default must parse");
+        };
+        let frame = serde_json::to_value(request(action)).unwrap();
+        assert_eq!(
+            (&frame["type"], &frame["body"]["accountId"]),
+            (&"setDefaultProviderAccount".into(), &"account-1".into())
         );
     }
 

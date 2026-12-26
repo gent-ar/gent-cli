@@ -5,6 +5,8 @@ use gent_types::AttachmentMetadata;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::agent_chat_intent_error::AgentChatIntentError;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ResolvedTurnAttachment {
     pub(crate) metadata: AttachmentMetadata,
@@ -30,21 +32,31 @@ where
         .turn_attachments(turn_id)
         .map_err(|_| "turn attachments are unavailable".to_owned())?
         .into_iter()
-        .map(|metadata| read_verified(blobs, metadata))
+        .map(|metadata| read_verified(blobs, metadata).map_err(|error| error.message))
         .collect()
 }
 
 pub(crate) fn read_verified<B: AttachmentBlobStore>(
     blobs: &B,
     metadata: AttachmentMetadata,
-) -> Result<ResolvedTurnAttachment, String> {
+) -> Result<ResolvedTurnAttachment, AgentChatIntentError> {
     let bytes = blobs
         .read_attachment_blob(&metadata.storage_key)
-        .map_err(|_| "attachment content is unavailable".to_owned())?;
+        .map_err(|_| {
+            AgentChatIntentError::coded(
+                "attachmentUnavailable",
+                "attachment content is unavailable",
+            )
+        })?;
     (bytes.len() as u64 == metadata.byte_len
         && hex::encode(Sha256::digest(&bytes)) == metadata.digest_sha256)
         .then_some(ResolvedTurnAttachment { metadata, bytes })
-        .ok_or_else(|| "attachment content verification failed".to_owned())
+        .ok_or_else(|| {
+            AgentChatIntentError::coded(
+                "attachmentUnverified",
+                "attachment content verification failed",
+            )
+        })
 }
 
 pub(crate) fn claude_content(attachments: &[ResolvedTurnAttachment]) -> Vec<Value> {

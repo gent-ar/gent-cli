@@ -57,15 +57,13 @@ where
         host_epoch: HostEpoch,
         idle: bool,
     ) -> Result<(), RuntimeError> {
-        let ledger = self.runtime.ledger();
         let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
         if binding
             .turns
             .report_session(ProviderSession::from_idle(idle))
         {
-            binding
-                .turns
-                .settle_provider_turn(&ledger, host_epoch, DurableTurnPhase::Completed)?;
+            self.release_steers(run_id, host_epoch)?;
+            self.settle_if_open(run_id, host_epoch, DurableTurnPhase::Completed)?;
         }
         Ok(())
     }

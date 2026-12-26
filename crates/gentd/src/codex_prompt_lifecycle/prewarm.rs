@@ -194,6 +194,7 @@ where
                 idle_since: None,
                 awaits_first_input: true,
                 permission: warm.key.1,
+                subagents: warm.key.0.turn_options.subagent_model().cloned(),
                 reconsidered_revision: None,
                 queued_permissions: std::collections::VecDeque::new(),
                 selection: crate::provider_run_state::live_selection::LiveSelection::new(applied),

@@ -92,7 +92,7 @@ pub use agent_chat::{
     AgentChatQueueDelivery, AgentChatRun, AgentChatRunState, AgentChatSelection,
     AgentChatSelectionApplication, AgentChatSelectionError, AgentChatSelectionPending,
     AgentChatSelectionPendingReason, AgentChatSelectionSettlement, NormalizedTranscriptAppend,
-    NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage,
+    NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage, SubagentModel,
 };
 pub use agent_chat_checkpoint::{
     AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointFiles,
@@ -184,9 +184,10 @@ pub use doctor::{
 };
 pub use event_page::EventPage;
 pub use goal::{
-    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalDispatchState, GoalRecord,
-    GoalReportOutcome, GoalStatus, GoalStatusReason, GoalTurnObservation, MAX_GOAL_NOTE_BYTES,
-    MAX_GOAL_OBJECTIVE_BYTES, valid_goal_id, valid_goal_text,
+    GOAL_SCHEMA_VERSION, GoalBinding, GoalContractError, GoalConversationActivity,
+    GoalDispatchState, GoalRecord, GoalReportOutcome, GoalStatus, GoalStatusReason,
+    GoalTurnObservation, MAX_GOAL_NOTE_BYTES, MAX_GOAL_OBJECTIVE_BYTES, valid_goal_id,
+    valid_goal_text,
 };
 pub use host_protocol::{
     CapabilitySet, Command, Event, HostEpoch, HostStatus, PROTOCOL_MAX, PROTOCOL_MIN, Receipt,
@@ -218,9 +219,9 @@ pub use projection_liveness::{
     LiveTurnState, LiveWork, LiveWorkKind, ProjectionLiveness, SteerEndOutcome,
 };
 pub use projection_window::{
-    ConversationTurnCursor, ConversationTurnCursorPage, MAX_PROJECTION_WINDOW_BYTES,
-    MAX_PROJECTION_WINDOW_CARRY, MAX_PROJECTION_WINDOW_EVENTS, MAX_TURN_CURSOR_PAGE,
-    ProjectionWindowCarry,
+    ConversationTurnCursor, ConversationTurnCursorPage, IMPORTED_TURN_PREFIX,
+    MAX_PROJECTION_WINDOW_BYTES, MAX_PROJECTION_WINDOW_CARRY, MAX_PROJECTION_WINDOW_EVENTS,
+    MAX_TURN_CURSOR_PAGE, ProjectionWindowCarry,
 };
 pub use prompt_templates::{
     PROMPT_TEMPLATE_SCHEMA_VERSION, PromptTemplateError, PromptTemplateRecord,

@@ -88,6 +88,7 @@ impl Chat {
                     run_id: AgentChatRunId("run-main".into()),
                     turn_id: Some(turn.to_owned()),
                     boundary,
+                    during_turn_id: None,
                     restoring_checkpoint_id: None,
                     commit: None,
                     changed_files: vec![],

@@ -227,6 +227,38 @@ async fn a_linked_conversation_inherits_the_account_only_for_the_same_provider()
     assert_eq!(summary(&runtime, &child).account_id, None);
 }
 
+fn make_default(runtime: &RuntimeFacade, account: &str) {
+    exchange(
+        runtime,
+        ProviderAccountsFrame::SetDefaultProviderAccount {
+            request_id: "default".into(),
+            receipt_id: ReceiptId::new(),
+            provider: AgentChatProvider::Claude,
+            account_id: account.into(),
+        },
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn chats_made_from_a_chat_on_the_original_login_stay_on_it_when_another_account_is_the_default()
+ {
+    let data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let runtime = runtime(data.path()).await;
+    let account = add(&runtime, "Work");
+    let parent = create(&runtime, workspace.path(), None).unwrap();
+    make_default(&runtime, &account);
+    let linked = child(&runtime, "linked", &parent, "same provider");
+    assert_eq!(summary(&runtime, &linked).account_id, None);
+    switch(&runtime, &parent, None).unwrap();
+    assert_eq!(summary(&runtime, &parent).account_id, None);
+    let started = create(&runtime, workspace.path(), None).unwrap();
+    assert_eq!(summary(&runtime, &started).account_id, Some(account));
+    let original = create(&runtime, workspace.path(), Some("default")).unwrap();
+    assert_eq!(summary(&runtime, &original).account_id, None);
+}
+
 #[tokio::test]
 async fn changing_the_account_starts_a_child_run_and_cancels_a_usage_limit_resume() {
     let data = tempfile::tempdir().unwrap();

@@ -1,7 +1,14 @@
-use gent_types::{AgentChatEffort, AgentChatProvider};
+use gent_types::{AgentChatEffort, AgentChatProvider, SubagentModel};
 use serde::{Deserialize, Serialize};
 
 use crate::LocalModelInstallState;
+
+#[path = "model_catalog_file_rejection.rs"]
+mod file_rejection;
+#[path = "model_catalog_subagents.rs"]
+mod subagents;
+pub use file_rejection::LocalModelFileRejection;
+pub use subagents::{MODEL_CATALOG_SUBAGENTS_CAPABILITY, ProviderSubagents, SubagentDefaultReach};
 
 pub const MODEL_CATALOG_CAPABILITY: &str = "model-catalog-v1";
 pub const LOCAL_MODEL_FILES_CAPABILITY: &str = "local-model-files-v1";
@@ -28,6 +35,11 @@ pub enum ModelCatalogFrame {
     SetDefaultModel {
         request_id: String,
         selection: ModelCatalogSelection,
+    },
+    SetSubagentModel {
+        request_id: String,
+        provider: AgentChatProvider,
+        choice: Option<SubagentModel>,
     },
     StartModelDownload {
         request_id: String,
@@ -73,6 +85,8 @@ pub struct ProviderModelCatalog {
     pub availability: ProviderAvailability,
     pub listing: ModelListing,
     pub models: Vec<CatalogModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<ProviderSubagents>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -145,31 +159,6 @@ pub enum LocalModelFitLevel {
     Insufficient,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LocalModelFileRejection {
-    NotGguf,
-    MissingChatTemplate,
-    ContextTooSmall,
-    UnsupportedPath,
-    Unreadable,
-    NotRemovable,
-}
-
-impl LocalModelFileRejection {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::NotGguf => "localModelNotGguf",
-            Self::MissingChatTemplate => "localModelMissingChatTemplate",
-            Self::ContextTooSmall => "localModelContextTooSmall",
-            Self::UnsupportedPath => "localModelUnsupportedPath",
-            Self::Unreadable => "localModelUnreadable",
-            Self::NotRemovable => "localModelNotRemovable",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum ModelCatalogFrameError {
     #[error("invalid model-catalog request identifier")]
@@ -189,6 +178,7 @@ impl ModelCatalogFrame {
         let request_id = match self {
             Self::ReadModelCatalog { request_id, .. }
             | Self::SetDefaultModel { request_id, .. }
+            | Self::SetSubagentModel { request_id, .. }
             | Self::StartModelDownload { request_id, .. }
             | Self::CancelModelDownload { request_id, .. }
             | Self::AddLocalModel { request_id, .. }
@@ -202,6 +192,10 @@ impl ModelCatalogFrame {
             Self::SetDefaultModel { selection, .. } if !valid_model_id(&selection.model) => {
                 Err(ModelCatalogFrameError::InvalidModelId)
             }
+            Self::SetSubagentModel {
+                choice: Some(SubagentModel { model, .. }),
+                ..
+            } if !valid_model_id(model) => Err(ModelCatalogFrameError::InvalidModelId),
             Self::StartModelDownload { model_id, .. }
             | Self::CancelModelDownload { model_id, .. }
             | Self::RemoveLocalModel { model_id, .. }

@@ -65,7 +65,7 @@ The summary field `steerDelivery` is gone. While a turn runs the summary carries
 runs. Label each queued prompt from its own `promptQueued` ("Joining this turn" or "Next turn").
 Gentd decides it when the prompt is queued: `joinTurn` when a turn is running whose provider
 takes queued prompts into it (Claude, Codex) and no Send now interrupt is pending on that turn;
-`nextTurn` otherwise (Claurst, no running turn, or a pending Send now). `turnStarted` carries no
+`nextTurn` otherwise (Claurst, no running turn, a pending Send now, or a turn on an account the chat left). `turnStarted` carries no
 `queueDelivery`; Claude does not emit `turnStarted` for a turn that a prompt opens.
 
 Selection changes while a turn runs are in `docs/flutter-handoff-v1-reads.md`.

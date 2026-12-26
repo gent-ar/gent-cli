@@ -1,4 +1,9 @@
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 use gent_ports::{
     AgentChatCheckpointLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
@@ -13,7 +18,7 @@ use gent_types::{
     AgentChatRunId, AgentChatSelection, DurableTurnPhase, HostEpoch, ReceiptId, WorkspaceRecord,
 };
 
-use super::{PromptSnapshots, TurnBoundary, record_turn_end};
+use super::{LaunchSnapshots, TurnBoundary, record_turn_end};
 use crate::agent_chat_checkpoint_api::AgentChatCheckpoints;
 
 pub(crate) fn git(directory: &Path, args: &[&str]) -> String {
@@ -80,7 +85,9 @@ pub(crate) fn prompt(
     key: &str,
     disposition: AgentChatPromptDisposition,
 ) -> AgentChatPromptSaved {
-    let snapshots = PromptSnapshots::prepare(ledger, &conversation_id.0).unwrap();
+    let idle = !ledger
+        .conversation_has_open_turn(&conversation_id.0)
+        .unwrap();
     let saved = ledger
         .save_agent_chat_prompt(&AgentChatPromptCreate {
             request_id: AgentChatRequestId(format!("request-{}-{key}", conversation_id.0)),
@@ -93,14 +100,24 @@ pub(crate) fn prompt(
             tool_source_ids: vec![],
         })
         .unwrap();
-    snapshots.record_turn_start(
-        ledger,
-        HostEpoch(1),
-        conversation_id,
-        &saved.run_id,
-        &saved.message.turn_id,
-    );
+    if idle {
+        snapshot(ledger, &saved.message.message_id);
+    }
     saved
+}
+
+pub(crate) fn snapshot(ledger: &SqliteLedger, message_id: &str) {
+    let snapshots = LaunchSnapshots::observer(ledger.clone());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while snapshots.holds(message_id)
+        || ledger
+            .launching_turn_without_checkpoint(message_id)
+            .unwrap()
+            .is_some()
+    {
+        assert!(Instant::now() < deadline, "the snapshot did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 pub(crate) fn admit(
@@ -192,6 +209,7 @@ pub(crate) fn record_end(ledger: &SqliteLedger, saved: &AgentChatPromptSaved, wo
             turn_id: &saved.message.turn_id,
             workspace: &workspace.display().to_string(),
             boundary: AgentChatCheckpointBoundary::TurnEnd,
+            during_turn_id: None,
         },
     );
 }

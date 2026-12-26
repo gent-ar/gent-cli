@@ -48,6 +48,7 @@ pub struct AgentChatTurnCheckpointCapture {
     pub run_id: AgentChatRunId,
     pub turn_id: Option<String>,
     pub boundary: AgentChatCheckpointBoundary,
+    pub during_turn_id: Option<String>,
     pub restoring_checkpoint_id: Option<String>,
     pub commit: Option<String>,
     pub changed_files: Vec<WorkspaceFileChange>,

@@ -1,4 +1,7 @@
-use gent_protocol::{PROVIDER_ACCOUNTS_CAPABILITY, ProviderAccountsFrame, write_json_frame};
+use gent_protocol::{
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, ProviderAccountsFrame,
+    write_json_frame,
+};
 use gent_types::CapabilitySet;
 use serde_json::Value;
 use tokio::io::AsyncWrite;
@@ -19,16 +22,22 @@ where
     S: AsyncWrite + Unpin,
     R: RuntimeApi,
 {
-    if !capabilities
-        .0
-        .iter()
-        .any(|capability| capability == PROVIDER_ACCOUNTS_CAPABILITY)
-    {
+    let negotiated = |name: &str| capabilities.0.iter().any(|capability| capability == name);
+    if !negotiated(PROVIDER_ACCOUNTS_CAPABILITY) {
         return Ok(false);
     }
     let Ok(frame) = serde_json::from_value::<ProviderAccountsFrame>(raw.clone()) else {
         return Ok(false);
     };
+    let has_defaults = negotiated(PROVIDER_DEFAULT_ACCOUNT_CAPABILITY);
+    if !has_defaults
+        && matches!(
+            frame,
+            ProviderAccountsFrame::SetDefaultProviderAccount { .. }
+        )
+    {
+        return Ok(false);
+    }
     if let ProviderAccountsFrame::AccountAuth { frame, .. } = &frame
         && let Some((code, message)) = refusal(capabilities, frame)
     {
@@ -39,7 +48,12 @@ where
         return Ok(false);
     };
     match off_runtime(runtime, move |_| host.exchange(frame)).await? {
-        Ok(reply) => write_json_frame(stream, &reply).await?,
+        Ok(mut reply) => {
+            if let ProviderAccountsFrame::ProviderAccounts { defaults, .. } = &mut reply {
+                *defaults = defaults.take().filter(|_| has_defaults);
+            }
+            write_json_frame(stream, &reply).await?;
+        }
         Err(error) => error.write(stream).await?,
     }
     Ok(true)

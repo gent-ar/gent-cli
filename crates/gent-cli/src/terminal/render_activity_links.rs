@@ -57,8 +57,13 @@ pub(super) fn text(fact: &ConversationActivityFact) -> (String, Color) {
                 if targets.len() == 1 { "" } else { "s" },
                 if *timed_out {
                     "timed out"
-                } else {
+                } else if targets
+                    .iter()
+                    .all(gent_types::ConversationWaitTarget::is_settled)
+                {
                     "all settled"
+                } else {
+                    "a message arrived first"
                 }
             ),
             if *timed_out {

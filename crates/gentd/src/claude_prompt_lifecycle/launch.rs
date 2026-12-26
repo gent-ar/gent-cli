@@ -164,7 +164,8 @@ where
                 .as_ref()
                 .map(|config| config.disallowed_tools.clone())
                 .unwrap_or_default(),
-        );
+        )
+        .with_subagent_model(runtime.subagent_model(gent_types::AgentChatProvider::Claude));
     Ok((
         ClaudePromptStart {
             conversation_id: conversation_id.to_owned(),

@@ -69,6 +69,7 @@ fn capture(
         run_id: AgentChatRunId("root".into()),
         turn_id: Some(turn_id.into()),
         boundary,
+        during_turn_id: None,
         restoring_checkpoint_id: None,
         commit: Some(format!("{created_at_unix_ms:040}")),
         changed_files: vec![WorkspaceFileChange {

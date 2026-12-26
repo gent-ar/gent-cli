@@ -1,12 +1,13 @@
 use gent_ports::{IngressMode, LedgerError, NormalizedSessionBatchLedger, RunLease};
 use gent_types::{
-    Event, NormalizedProviderEvent, NormalizedSessionBatch, NormalizedSessionBatchResult,
-    ReceiptId, RunLifecycleFact,
+    Event, NormalizedSessionBatch, NormalizedSessionBatchResult, ReceiptId, RunLifecycleFact,
 };
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use super::{
     SqliteLedger,
+    cached_statements::{execute, first_row},
+    connection::synced_by_the_next_commit,
     epoch::require_epoch,
     normalized_session_activity,
     queries::{
@@ -14,6 +15,10 @@ use super::{
         storage_error,
     },
 };
+
+#[path = "normalized_session_identity.rs"]
+mod identity;
+use identity::validate;
 
 impl NormalizedSessionBatchLedger for SqliteLedger {
     fn start_provider_turn(
@@ -42,26 +47,42 @@ impl NormalizedSessionBatchLedger for SqliteLedger {
             validate(batch)?;
         }
         let mut connection = self.lock()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let results = batches
-            .iter()
-            .map(|batch| append(&transaction, batch))
-            .collect::<Result<Vec<_>, _>>()?;
-        transaction.commit().map_err(storage_error)?;
-        Ok(results)
+        if batches.iter().all(is_stream_fragment) {
+            synced_by_the_next_commit(&mut connection, |connection| {
+                append_all(connection, batches)
+            })
+        } else {
+            append_all(&mut connection, batches)
+        }
     }
+}
+
+fn append_all(
+    connection: &mut Connection,
+    batches: &[NormalizedSessionBatch],
+) -> Result<Vec<NormalizedSessionBatchResult>, LedgerError> {
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage_error)?;
+    let results = batches
+        .iter()
+        .map(|batch| append(&transaction, batch))
+        .collect::<Result<Vec<_>, _>>()?;
+    transaction.commit().map_err(storage_error)?;
+    Ok(results)
+}
+
+fn is_stream_fragment(batch: &NormalizedSessionBatch) -> bool {
+    batch
+        .lifecycle
+        .stream_fragment_recorded_elsewhere(batch.activity.is_some())
 }
 
 fn append(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<NormalizedSessionBatchResult, LedgerError> {
-    if batch
-        .lifecycle
-        .stream_fragment_recorded_elsewhere(batch.activity.is_some())
-    {
+    if is_stream_fragment(batch) {
         return super::stream_fragments::append(transaction, batch);
     }
     if let Some(result) = existing(transaction, batch)? {
@@ -82,12 +103,19 @@ fn append(
     )?;
     let transcript_cursor = append_transcript(transaction, batch)?;
     let activity_cursor = normalized_session_activity::append(transaction, batch)?;
-    transaction
-        .execute(
-            "INSERT INTO normalized_session_batches (lifecycle_event_id, payload, lifecycle_cursor, transcript_event_id, transcript_cursor, activity_event_id, activity_cursor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![batch.lifecycle_event_id, fingerprint(batch)?, lifecycle.cursor, batch.transcript.as_ref().map(|item| &item.event_id), transcript_cursor, batch.activity_event_id, activity_cursor],
-        )
-        .map_err(storage_error)?;
+    execute(
+        transaction,
+        "INSERT INTO normalized_session_batches (lifecycle_event_id, payload, lifecycle_cursor, transcript_event_id, transcript_cursor, activity_event_id, activity_cursor) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            batch.lifecycle_event_id,
+            fingerprint(batch)?,
+            lifecycle.cursor,
+            batch.transcript.as_ref().map(|item| &item.event_id),
+            transcript_cursor,
+            batch.activity_event_id,
+            activity_cursor
+        ],
+    )?;
     Ok(NormalizedSessionBatchResult {
         lifecycle_cursor: Some(lifecycle.cursor),
         transcript_cursor,
@@ -95,75 +123,25 @@ fn append(
     })
 }
 
-fn validate(batch: &NormalizedSessionBatch) -> Result<(), LedgerError> {
-    if [
-        &batch.coordinator_id,
-        &batch.conversation_id,
-        &batch.run_id,
-        &batch.turn_id,
-        &batch.lifecycle_event_id,
-    ]
-    .iter()
-    .any(|value| value.trim().is_empty())
-        || batch.host_epoch.0 == 0
-        || (batch.activity_event_id.is_some() != batch.activity.is_some())
-    {
-        return Err(LedgerError::Invariant(
-            "normalized session batch identity is invalid".into(),
-        ));
-    }
-    if let Some(transcript) = &batch.transcript {
-        if transcript.event_id.trim().is_empty()
-            || transcript.turn_id != batch.turn_id
-            || transcript.run_id != batch.run_id
-            || transcript.text.contains('\0')
-            || transcript.text.len() > gent_types::MAX_TRANSCRIPT_TEXT_BYTES
-        {
-            return Err(LedgerError::Invariant(
-                "normalized session transcript does not match its batch".into(),
-            ));
-        }
-    }
-    if let Some(activity) = &batch.activity {
-        let scope = normalized_session_activity::scope(activity);
-        if scope.conversation_id != batch.conversation_id
-            || scope.run_id != batch.run_id
-            || scope.turn_id != batch.turn_id
-            || scope.host_epoch != batch.host_epoch
-            || scope.cursor != 0
-        {
-            return Err(LedgerError::Invariant(
-                "normalized session activity does not match its batch".into(),
-            ));
-        }
-    }
-    if let gent_types::NormalizedSessionLifecycle::Event {
-        event:
-            NormalizedProviderEvent::TurnStarted { turn_id }
-            | NormalizedProviderEvent::TurnEnded { turn_id },
-    } = &batch.lifecycle
-    {
-        if turn_id != &batch.turn_id {
-            return Err(LedgerError::Invariant(
-                "normalized session lifecycle turn does not match its batch".into(),
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn existing(
     transaction: &Transaction<'_>,
     batch: &NormalizedSessionBatch,
 ) -> Result<Option<NormalizedSessionBatchResult>, LedgerError> {
-    let row = transaction
-        .query_row(
-            "SELECT payload, lifecycle_cursor, transcript_event_id, transcript_cursor, activity_event_id, activity_cursor FROM normalized_session_batches WHERE lifecycle_event_id = ?1",
-            [&batch.lifecycle_event_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<u64>>(3)?, row.get::<_, Option<String>>(4)?, row.get::<_, Option<u64>>(5)?)),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let row = first_row(
+        transaction,
+        "SELECT payload, lifecycle_cursor, transcript_event_id, transcript_cursor, activity_event_id, activity_cursor FROM normalized_session_batches WHERE lifecycle_event_id = ?1",
+        [&batch.lifecycle_event_id],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, u64>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<u64>>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<u64>>(5)?,
+            ))
+        },
+    )?;
     let Some((
         payload,
         lifecycle_cursor,
@@ -213,15 +191,13 @@ pub(super) fn require_owner(
             "normalized session batch requires a daemon-owned session".into(),
         ));
     }
-    let valid_turn = transaction
-        .query_row(
-            "SELECT 1 FROM turns WHERE conversation_id = ?1 AND run_id = ?2 AND turn_id = ?3",
-            params![batch.conversation_id, batch.run_id, batch.turn_id],
-            |_| Ok(()),
-        )
-        .optional()
-        .map_err(storage_error)?
-        .is_some();
+    let valid_turn = first_row(
+        transaction,
+        "SELECT 1 FROM turns WHERE conversation_id = ?1 AND run_id = ?2 AND turn_id = ?3",
+        params![batch.conversation_id, batch.run_id, batch.turn_id],
+        |_| Ok(()),
+    )?
+    .is_some();
     valid_turn.then_some(()).ok_or_else(|| {
         LedgerError::Invariant("normalized session batch has an unknown turn hierarchy".into())
     })
@@ -241,15 +217,13 @@ pub(super) fn reject_source_collisions(
         }
     }
     if let Some(transcript) = &batch.transcript {
-        let exists = transaction
-            .query_row(
-                "SELECT 1 FROM agent_chat_transcript_events WHERE event_id = ?1",
-                [&transcript.event_id],
-                |_| Ok(()),
-            )
-            .optional()
-            .map_err(storage_error)?
-            .is_some();
+        let exists = first_row(
+            transaction,
+            "SELECT 1 FROM agent_chat_transcript_events WHERE event_id = ?1",
+            [&transcript.event_id],
+            |_| Ok(()),
+        )?
+        .is_some();
         if exists {
             return Err(LedgerError::Invariant(
                 "normalized session transcript id is already owned".into(),
@@ -282,14 +256,27 @@ pub(super) fn append_transcript(
     let Some(item) = &batch.transcript else {
         return Ok(None);
     };
-    let cursor = transaction
-        .query_row(
+    let cursor = first_row(
+            transaction,
             "SELECT COALESCE(MAX(cursor), 0) + 1 FROM agent_chat_transcript_events WHERE conversation_id = ?1",
             [&batch.conversation_id],
             |row| row.get::<_, u64>(0),
-        )
-        .map_err(storage_error)?;
-    transaction.execute("INSERT INTO agent_chat_transcript_events (conversation_id, cursor, event_id, turn_id, run_id, kind, text, is_partial, recorded_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CAST(unixepoch('subsec') * 1000 AS INTEGER))", params![batch.conversation_id, cursor, item.event_id, item.turn_id, item.run_id, super::transcript_ledger::kind(item.kind), item.text, i64::from(item.is_partial)]).map_err(storage_error)?;
+        )?
+        .unwrap_or(1);
+    execute(
+        transaction,
+        "INSERT INTO agent_chat_transcript_events (conversation_id, cursor, event_id, turn_id, run_id, kind, text, is_partial, recorded_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
+        params![
+            batch.conversation_id,
+            cursor,
+            item.event_id,
+            item.turn_id,
+            item.run_id,
+            super::transcript_ledger::kind(item.kind),
+            item.text,
+            i64::from(item.is_partial)
+        ],
+    )?;
     Ok(Some(cursor))
 }
 

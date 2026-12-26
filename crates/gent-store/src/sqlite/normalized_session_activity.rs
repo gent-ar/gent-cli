@@ -1,15 +1,16 @@
 use gent_ports::LedgerError;
 use gent_types::{ConversationActivityFact, Event, NormalizedSessionBatch, ReceiptId};
-use rusqlite::{OptionalExtension, Transaction};
+use rusqlite::Transaction;
 
 use super::{
+    cached_statements::first_row,
     conversation_activity_ledger,
     queries::{append_event, storage_error},
 };
 
 pub(super) const DETACHED_OWNER: &str = "SELECT run_id, json_extract(payload, '$.turnId'), json_extract(payload, '$.activity.phase') = 'background', json_extract(payload, '$.activity.parentToolUseId') FROM conversation_activity_facts WHERE conversation_id = ?1 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.activity.toolUseId') = ?2 ORDER BY cursor DESC LIMIT 1";
 pub(super) const ENDED_CHILD: &str = "SELECT json_extract(p.payload, '$.activity.cursor') FROM agent_chat_projection_events p INDEXED BY agent_chat_projection_events_by_activity_type WHERE p.conversation_id = ?1 AND p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'workPhase' AND json_extract(p.payload, '$.activity.runId') = ?2 AND json_extract(p.payload, '$.activity.kind') = 'subagent' AND json_extract(p.payload, '$.activity.workId') = ?3 AND json_extract(p.payload, '$.activity.phase') IN ('done', 'failed', 'interrupted') AND p.cursor > (SELECT COALESCE(MAX(s.cursor), 0) FROM agent_chat_projection_events s INDEXED BY agent_chat_projection_events_by_activity_type WHERE s.conversation_id = ?1 AND s.kind = 'activity' AND json_extract(s.payload, '$.activity.type') = 'subagentStarted' AND json_extract(s.payload, '$.activity.runId') = ?2 AND json_extract(s.payload, '$.activity.childId') = ?3) ORDER BY p.cursor DESC LIMIT 1";
-pub(super) const REPEATED_TOOL_PHASE: &str = "SELECT cursor, json_extract(payload, '$.activity') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.activity.toolUseId') = ?4 ORDER BY cursor DESC LIMIT 1";
+pub(super) const REPEATED_TOOL_PHASE: &str = "SELECT cursor, json_extract(payload, '$.activity') FROM conversation_activity_facts INDEXED BY conversation_activity_facts_by_tool WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'toolActivity' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.activity.toolUseId') = ?4 ORDER BY cursor DESC LIMIT 1";
 
 pub(super) fn append(
     transaction: &Transaction<'_>,
@@ -98,14 +99,12 @@ fn ended_child(
     else {
         return Ok(None);
     };
-    transaction
-        .query_row(
-            ENDED_CHILD,
-            rusqlite::params![scope.conversation_id, scope.run_id, work_id],
-            |row| row.get::<_, u64>(0),
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        transaction,
+        ENDED_CHILD,
+        rusqlite::params![scope.conversation_id, scope.run_id, work_id],
+        |row| row.get(0),
+    )
 }
 
 struct ToolOwner {
@@ -120,21 +119,19 @@ fn tool_owner(
     conversation_id: &str,
     tool_use_id: &str,
 ) -> Result<Option<ToolOwner>, LedgerError> {
-    transaction
-        .query_row(
-            DETACHED_OWNER,
-            rusqlite::params![conversation_id, tool_use_id],
-            |row| {
-                Ok(ToolOwner {
-                    run_id: row.get(0)?,
-                    turn_id: row.get(1)?,
-                    background: row.get(2)?,
-                    parent_tool_use_id: row.get(3)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        transaction,
+        DETACHED_OWNER,
+        rusqlite::params![conversation_id, tool_use_id],
+        |row| {
+            Ok(ToolOwner {
+                run_id: row.get(0)?,
+                turn_id: row.get(1)?,
+                background: row.get(2)?,
+                parent_tool_use_id: row.get(3)?,
+            })
+        },
+    )
 }
 
 fn with_recorded_parent(
@@ -196,19 +193,17 @@ fn repeated_tool_phase(
     let ConversationActivityFact::ToolActivity { scope, activity } = activity else {
         return Ok(None);
     };
-    let recorded = transaction
-        .query_row(
-            REPEATED_TOOL_PHASE,
-            rusqlite::params![
-                scope.conversation_id,
-                scope.run_id,
-                scope.turn_id,
-                activity.tool_use_id
-            ],
-            |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let recorded = first_row(
+        transaction,
+        REPEATED_TOOL_PHASE,
+        rusqlite::params![
+            scope.conversation_id,
+            scope.run_id,
+            scope.turn_id,
+            activity.tool_use_id
+        ],
+        |row| Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?)),
+    )?;
     let Some((cursor, recorded)) = recorded else {
         return Ok(None);
     };
@@ -229,3 +224,7 @@ pub(super) fn scope(fact: &ConversationActivityFact) -> &gent_types::Conversatio
 #[cfg(test)]
 #[path = "activity_lookup_plan_tests.rs"]
 mod plan_tests;
+
+#[cfg(test)]
+#[path = "activity_lookup_cost_tests.rs"]
+mod cost_tests;

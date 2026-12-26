@@ -32,6 +32,19 @@ pub(crate) fn add(accounts: &ProviderAccounts, provider: AgentChatProvider, labe
         .account_id
 }
 
+impl ProviderAccounts {
+    pub(crate) fn make_default(&self, provider: AgentChatProvider, account_id: &str) {
+        self.ledger
+            .set_default_provider_account(
+                &ReceiptId::new(),
+                self.ledger.host_ingress().unwrap().epoch,
+                provider,
+                account_id,
+            )
+            .unwrap();
+    }
+}
+
 pub(crate) fn link_directory(link: &Path, target: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).unwrap();

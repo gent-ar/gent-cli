@@ -42,22 +42,19 @@ pub struct SummaryChanges {
     pub changes: Vec<SummaryChange>,
 }
 
-// Follow can start at zero after an app restart. Look up each conversation's
-// latest summary with the (conversation_id, kind, cursor) index, even when the
-// cursor range spans millions of unrelated activity and transcript events.
 const SUMMARY_CHANGES: &str = "
-    SELECT c.conversation_id, e.cursor, json_extract(e.payload, '$.runId')
-    FROM agent_chat_conversations c
-    JOIN agent_chat_projection_events e ON e.cursor = (
-        SELECT p.cursor FROM agent_chat_projection_events p
-        WHERE p.conversation_id = c.conversation_id AND p.kind = 'summary'
-          AND p.cursor > ?1 AND p.cursor <= ?2
-        ORDER BY p.cursor DESC LIMIT 1
-    )
-    WHERE NOT EXISTS (
-        SELECT 1 FROM archived_conversations a WHERE a.conversation_id = c.conversation_id
-    )
-    ORDER BY e.cursor LIMIT ?3";
+    SELECT p.conversation_id, p.cursor, json_extract(p.payload, '$.runId')
+    FROM agent_chat_projection_events p INDEXED BY agent_chat_projection_events_summaries
+    WHERE p.kind = 'summary' AND p.cursor > ?1
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_chat_projection_events later
+        WHERE later.conversation_id = p.conversation_id AND later.kind = 'summary'
+          AND later.cursor > p.cursor
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM archived_conversations a WHERE a.conversation_id = p.conversation_id
+      )
+    ORDER BY p.cursor LIMIT ?2";
 
 impl SqliteLedger {
     pub fn agent_chat_summary_changes(
@@ -78,7 +75,7 @@ impl SqliteLedger {
             .prepare_cached(SUMMARY_CHANGES)
             .map_err(storage_error)?;
         let changes = statement
-            .query_map(params![after_cursor, tail, limit], |row| {
+            .query_map(params![after_cursor, limit], |row| {
                 Ok(SummaryChange {
                     conversation_id: row.get(0)?,
                     cursor: row.get(1)?,
@@ -110,7 +107,7 @@ impl AgentChatProjectionLedger for SqliteLedger {
         validate_limit(limit)?;
         let connection = self.read()?;
         let mut statement = connection
-            .prepare(&format!(
+            .prepare_cached(&format!(
                 "{COLUMNS} WHERE conversation_id = ?1 AND cursor > ?2 ORDER BY cursor ASC"
             ))
             .map_err(storage_error)?;

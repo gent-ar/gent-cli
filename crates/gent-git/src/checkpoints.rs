@@ -3,7 +3,11 @@ use std::path::Path;
 use gent_types::{WorkspaceGitErrorCode, WorkspaceGitFailure};
 
 use crate::runner::git;
-use crate::workspace_changes::{is_object_id, malformed, snapshot_tree, text};
+use crate::workspace_changes::{
+    ScratchIndex, is_object_id, malformed,
+    staging::{self, Place},
+    text, write_tree,
+};
 
 #[path = "restoration.rs"]
 mod restoration;
@@ -24,20 +28,38 @@ pub struct Snapshot {
     pub commit: String,
 }
 
-pub fn capture(workspace: &Path) -> Result<Option<Snapshot>, WorkspaceGitFailure> {
-    match snapshot_tree(workspace) {
-        Ok(tree) => commit_tree(workspace, tree, None).map(Some),
-        Err(failure) if failure.code == WorkspaceGitErrorCode::NotRepository => Ok(None),
-        Err(failure) => Err(failure),
+#[derive(Debug)]
+pub struct Staged {
+    place: Place,
+    index: ScratchIndex,
+}
+
+pub fn stage(workspace: &Path) -> Result<Option<Staged>, WorkspaceGitFailure> {
+    let place = match Place::of(workspace) {
+        Ok(place) => place,
+        Err(failure) if failure.code == WorkspaceGitErrorCode::NotRepository => return Ok(None),
+        Err(failure) => return Err(failure),
+    };
+    let index = staging::stage(&place)?;
+    Ok(Some(Staged { place, index }))
+}
+
+impl Staged {
+    pub fn commit(&self) -> Result<Snapshot, WorkspaceGitFailure> {
+        let tree = write_tree(&self.place.root, &self.index)?;
+        commit_tree(&self.place, tree, None)
     }
 }
 
+pub fn capture(workspace: &Path) -> Result<Option<Snapshot>, WorkspaceGitFailure> {
+    stage(workspace)?.map(|staged| staged.commit()).transpose()
+}
+
 fn commit_tree(
-    workspace: &Path,
+    place: &Place,
     tree: String,
     exact: Option<&str>,
 ) -> Result<Snapshot, WorkspaceGitFailure> {
-    let head = git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).run(workspace)?;
     let mut command = git([
         "commit-tree",
         "--no-gpg-sign",
@@ -45,8 +67,8 @@ fn commit_tree(
         "Gent checkpoint",
         tree.as_str(),
     ]);
-    if head.success {
-        command = command.args(["-p".to_owned(), text(head.stdout)?]);
+    if let Some(head) = &place.head {
+        command = command.args(["-p", head]);
     }
     if let Some(exact) = exact {
         command = command.args(["-m", &format!("{EXACT}{exact}"), "-p", exact]);
@@ -54,7 +76,7 @@ fn commit_tree(
     for (key, value) in IDENTITY {
         command = command.env(key, value);
     }
-    let commit = text(command.succeed(workspace)?.stdout)?;
+    let commit = text(command.succeed(&place.root)?.stdout)?;
     Ok(Snapshot { tree, commit })
 }
 

@@ -20,6 +20,8 @@ pub(crate) mod probe;
 pub(crate) mod provider_models;
 #[path = "model_catalog_service.rs"]
 pub(crate) mod service;
+#[path = "model_catalog_subagents.rs"]
+pub(crate) mod subagents;
 #[path = "model_catalog_transport.rs"]
 pub(crate) mod transport;
 
@@ -39,7 +41,9 @@ const PROVIDER_PROBE_TIMEOUT: Duration =
 pub(crate) struct StandaloneModelCatalogConfig {
     pub(crate) local_models: StandaloneClaurstModels,
     pub(crate) auth: Arc<dyn ProviderAuthPort>,
+    pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
     pub(crate) executables: crate::provider_executables::ProviderExecutables,
+    pub(crate) subagents: subagents::SubagentModels,
     pub(crate) published_authority:
         Option<crate::standalone_authority_release::published::PublishedProviderAuthority>,
 }
@@ -55,6 +59,7 @@ pub(crate) fn compose_standalone(
         PROVIDER_PROBE_TIMEOUT,
         lifecycle_control.clone(),
         Arc::clone(&config.auth),
+        config.accounts.clone(),
     );
     let service = service::ModelCatalogService::new(
         vec![
@@ -69,6 +74,7 @@ pub(crate) fn compose_standalone(
                 lifecycle_control,
                 executables: config.executables,
                 auth: config.auth,
+                accounts: config.accounts,
                 timeout: PROVIDER_PROBE_TIMEOUT,
             }),
         ],
@@ -89,6 +95,10 @@ pub(crate) fn compose_standalone(
     if let Err(error) = downloads.start_default_when_missing() {
         eprintln!("gentd could not start the default local model download: {error}");
     }
+    let chosen = service.clone();
+    config
+        .subagents
+        .follow(move |provider| chosen.subagent_model(provider));
     service.read(false);
     let catalog = transport::StandaloneModelCatalog {
         service,

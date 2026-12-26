@@ -97,8 +97,7 @@ struct OwnedRun<P> {
     output: ProviderOutputPump,
     permissions: ClaudePermissionRelay,
     started_tools: BTreeMap<String, ToolActivity>,
-    children: std::collections::BTreeSet<String>,
-    background_commands: BTreeMap<String, ToolActivity>,
+    tasks: tasks::RunTasks,
     messages: messages::WrittenMessages,
     interrupts: u64,
     plans_for_review: bool,
@@ -161,7 +160,8 @@ where
             .get_mut(run_id)
             .ok_or(ClaudeRunnerError::NotActive)?;
         let uuid = messages::fresh_uuid();
-        let input = input::follow_up_input_frame(&uuid, prompt, content)?;
+        let mut input = input::follow_up_input_frame(&uuid, prompt, content)?;
+        input.extend(run.tasks.background_requests(&run.started_tools));
         run.process.write_frame(&input)?;
         run.messages.joined(uuid, message_id);
         Ok(())
@@ -176,7 +176,7 @@ where
         let request_id = format!("gent-interrupt-{}", run.interrupts);
         run.process
             .write_frame(&input::interrupt_frame(&request_id))?;
-        for task_id in run.background_commands.keys() {
+        for task_id in run.tasks.open() {
             run.process.write_frame(&input::stop_task_frame(task_id))?;
         }
         Ok(())
@@ -287,6 +287,8 @@ mod messages;
 #[cfg(test)]
 #[path = "claude_runner_server_error_tests.rs"]
 mod server_error_tests;
+#[path = "claude_runner_tasks.rs"]
+mod tasks;
 #[cfg(test)]
 #[path = "claude_runner_tests.rs"]
 mod tests;

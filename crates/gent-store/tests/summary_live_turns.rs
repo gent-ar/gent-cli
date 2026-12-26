@@ -32,7 +32,9 @@ impl Follower {
     fn new() -> Self {
         let ledger = SqliteLedger::in_memory().unwrap();
         conversation(&ledger, NAME);
-        Self { ledger, cursor: 0 }
+        let mut follower = Self { ledger, cursor: 0 };
+        assert_eq!(follower.pushed(), Pushed::Idle);
+        follower
     }
 
     fn pushed(&mut self) -> Pushed {
@@ -174,7 +176,7 @@ fn a_ledger_written_before_live_turn_summaries_gains_them_on_open() {
             .unwrap();
     }
     raw.execute_batch(
-        "DROP TRIGGER agent_chat_conversation_state_changed; DROP VIEW agent_chat_summary_states;",
+        "DROP TRIGGER agent_chat_conversation_state_changed; DROP TRIGGER agent_chat_conversation_created; DROP INDEX agent_chat_projection_events_summaries; DROP VIEW agent_chat_summary_states;",
     )
     .unwrap();
     drop(raw);
@@ -239,6 +241,11 @@ fn a_queued_prompt_never_replaces_the_running_turn_and_a_requeued_claim_is_idle_
 fn a_restart_pushes_idle_once_for_each_turn_it_killed_without_reordering_the_list() {
     let mut follower = Follower::new();
     conversation(&follower.ledger, "idle");
+    follower.cursor = follower
+        .ledger
+        .agent_chat_summary_changes(follower.cursor, 10)
+        .unwrap()
+        .through_cursor;
     let saved = follower.running("killed");
     left_running(&follower.ledger, &saved);
     assert_eq!(

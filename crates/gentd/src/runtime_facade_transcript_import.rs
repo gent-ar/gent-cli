@@ -33,7 +33,7 @@ impl RuntimeFacade {
                 return Err("historical transcript entry is invalid".into());
             }
         }
-        let import_turn_id = format!("historical-import:{}", run_id.0);
+        let import_turn_id = format!("{}{}", gent_types::IMPORTED_TURN_PREFIX, run_id.0);
         let run_turns = self
             .transcript_import_ledger
             .list_run_turns(&run_id.0)

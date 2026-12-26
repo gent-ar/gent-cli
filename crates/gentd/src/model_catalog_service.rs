@@ -18,7 +18,8 @@ use crate::provider_launch_budget::{ProbeRetry, ProviderLaunchError};
 #[path = "model_catalog_values.rs"]
 mod values;
 pub(crate) use values::{
-    PROVIDER_DEFAULT_MODEL, effort, provider_default_model, public_availability, reported_efforts,
+    PROVIDER_DEFAULT_MODEL, account_revision, default_home, effort, provider_default_model,
+    public_availability, reported_efforts,
 };
 
 pub(crate) struct ProviderListing {
@@ -68,6 +69,7 @@ impl ModelCatalogService {
                     availability: ProviderAvailability::Checking,
                     listing: ModelListing::Loading,
                     models: settle(source.provider(), Vec::new(), &last_known),
+                    subagents: None,
                 },
                 loaded_at: None,
                 loading: false,
@@ -102,8 +104,19 @@ impl ModelCatalogService {
     pub(crate) fn snapshot(&self) -> ModelCatalog {
         ModelCatalog {
             default_selection: self.defaults.selection(),
-            providers: self.slots().iter().map(|slot| slot.entry.clone()).collect(),
+            providers: self
+                .slots()
+                .iter()
+                .map(|slot| {
+                    let choice = self.defaults.subagent_model(slot.entry.provider);
+                    super::subagents::described(&slot.entry, choice)
+                })
+                .collect(),
         }
+    }
+
+    pub(super) const fn defaults(&self) -> &ModelCatalogDefaults {
+        &self.defaults
     }
 
     pub(crate) fn set_default(

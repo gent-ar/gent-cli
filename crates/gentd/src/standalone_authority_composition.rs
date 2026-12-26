@@ -36,6 +36,7 @@ pub(crate) struct StandaloneAuthorityConfig {
     pub(crate) executables: crate::provider_executables::ProviderExecutables,
     pub(crate) mcp_config: Option<crate::standalone_mcp_config::StandaloneMcpConfig>,
     pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
+    pub(crate) subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels,
 }
 
 #[derive(Clone, Debug)]

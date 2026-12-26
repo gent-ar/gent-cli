@@ -3,7 +3,9 @@ use gent_ports::{
     AgentChatWorkspaceLedger,
 };
 use gent_types::*;
+use rusqlite::{StatementStatus, params};
 
+use super::SUMMARY_CHANGES;
 use crate::SqliteLedger;
 
 fn selection(mode: AgentChatMode) -> AgentChatSelection {
@@ -105,12 +107,108 @@ fn summary_follow_pages_latest_changes_and_then_advances_past_unrelated_events()
 }
 
 #[test]
+fn a_conversation_without_a_turn_is_announced_once_when_it_is_created() {
+    let ledger = ledger();
+    create_conversation(&ledger, "draft", "draft-run");
+    let announced = ledger.agent_chat_summary_changes(0, 10).unwrap();
+    assert_eq!(
+        announced
+            .changes
+            .iter()
+            .map(|change| (change.conversation_id.as_str(), change.run_id.as_deref()))
+            .collect::<Vec<_>>(),
+        [("conversation", Some("run")), ("draft", Some("draft-run"))]
+    );
+    assert!(
+        ledger
+            .agent_chat_summary_changes(announced.through_cursor, 10)
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+}
+
+fn change_steps(ledger: &SqliteLedger, after: u64, limit: u16) -> i32 {
+    let connection = ledger.lock().unwrap();
+    let mut statement = connection.prepare(SUMMARY_CHANGES).unwrap();
+    let mut rows = statement.query(params![after, limit]).unwrap();
+    while rows.next().unwrap().is_some() {}
+    drop(rows);
+    statement.get_status(StatementStatus::VmStep)
+}
+
+fn follow_costs(conversations: usize) -> (i32, i32) {
+    let ledger = ledger();
+    for index in 1..conversations {
+        create_conversation(&ledger, &format!("idle-{index}"), &format!("run-{index}"));
+    }
+    let tail = ledger
+        .agent_chat_summary_changes(0, u16::MAX)
+        .unwrap()
+        .through_cursor;
+    ledger
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload)
+             VALUES ('conversation', 'streamed', 'activity', '{}')",
+            [],
+        )
+        .unwrap();
+    (
+        change_steps(&ledger, tail, 100),
+        change_steps(&ledger, 0, 10),
+    )
+}
+
+#[test]
+fn a_streamed_commit_and_a_first_page_cost_the_same_however_many_conversations_exist() {
+    let (small, large) = (follow_costs(20), follow_costs(400));
+    assert!(
+        large.0 <= small.0 + 8 && large.1 <= small.1 + 8,
+        "{large:?} steps beside 400 conversations against {small:?} beside 20"
+    );
+}
+
+#[test]
+fn summary_changes_are_read_from_the_new_summary_events() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let connection = ledger.lock().unwrap();
+    let plan = connection
+        .prepare(&format!("EXPLAIN QUERY PLAN {SUMMARY_CHANGES}"))
+        .unwrap()
+        .query_map(params![0, 100], |row| row.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(
+        plan.iter().any(|step| step.starts_with("SEARCH p USING")
+            && step.contains("agent_chat_projection_events_summaries (cursor>?)")),
+        "{plan:#?}"
+    );
+    assert!(
+        plan.iter().any(|step| {
+            step.starts_with("SEARCH later USING")
+            && step.contains(
+                "agent_chat_projection_events_by_kind (conversation_id=? AND kind=? AND cursor>?)"
+            )
+        }),
+        "{plan:#?}"
+    );
+    assert!(
+        plan.iter()
+            .all(|step| !step.starts_with("SCAN") && !step.contains("TEMP B-TREE")),
+        "{plan:#?}"
+    );
+}
+
+#[test]
 fn a_selection_switch_appends_exactly_one_summary_event_naming_the_run_it_updated() {
     let ledger = ledger();
-    assert!(summaries(&ledger, 0).is_empty());
+    let created = summaries(&ledger, 0)[0].0;
     switch(&ledger, "switch");
     switch(&ledger, "switch");
-    let appended = summaries(&ledger, 0);
+    let appended = summaries(&ledger, created);
     assert_eq!(appended.len(), 1);
     assert_eq!(appended[0].1, serde_json::json!({"runId": "run"}));
     assert!(summaries(&ledger, appended[0].0).is_empty());
@@ -119,6 +217,7 @@ fn a_selection_switch_appends_exactly_one_summary_event_naming_the_run_it_update
 #[test]
 fn a_conversation_config_save_appends_a_summary_event() {
     let ledger = ledger();
+    let created = summaries(&ledger, 0)[0].0;
     ledger
         .save_conversation_config(&AgentChatConversationConfigRecord {
             conversation_id: AgentChatConversationId("conversation".into()),
@@ -132,7 +231,7 @@ fn a_conversation_config_save_appends_a_summary_event() {
         })
         .unwrap();
     assert_eq!(
-        summaries(&ledger, 0)
+        summaries(&ledger, created)
             .into_iter()
             .map(|(_, payload)| payload)
             .collect::<Vec<_>>(),

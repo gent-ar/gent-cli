@@ -4,7 +4,7 @@ use gent_ports::{
     PolicyLedger, PublicProviderResolver, TranscriptLedger,
 };
 use gent_runtime::RuntimeError;
-use gent_types::{AgentChatPromptSaved, DurableTurnPhase, HostEpoch, ToolPhase};
+use gent_types::{AgentChatPromptSaved, AgentChatProvider, DurableTurnPhase, HostEpoch, ToolPhase};
 
 use super::{CodexPromptDispatchOutcome, CodexPromptExecution, CodexPromptLifecycle};
 use crate::public_driver_runtime::run_failure::{
@@ -64,25 +64,28 @@ where
     }
 
     pub(super) fn release_outdated_session(&mut self, run_id: &str) -> Result<(), RuntimeError> {
-        let launched = self
+        let launch_changed = match self
             .active
             .get(run_id)
             .filter(|binding| binding.liveness().accepts_prompt())
-            .map(|binding| {
-                (
-                    binding.prompt.message.conversation_id.clone(),
-                    binding.permission.clone(),
-                    binding.selection.respawn(),
-                )
-            });
-        let policy_changed = match launched {
-            Some((conversation_id, permission, respawn)) => {
-                respawn || self.runtime.run_policy(&conversation_id, run_id)? != permission
+        {
+            Some(binding) => {
+                binding.selection.respawn()
+                    || (binding.liveness().idle()
+                        && self.runtime.subagent_model_outdated(
+                            run_id,
+                            AgentChatProvider::Codex,
+                            binding.subagents.as_ref(),
+                        )?)
+                    || self
+                        .runtime
+                        .run_policy(&binding.prompt.message.conversation_id, run_id)?
+                        != binding.permission
             }
             None => false,
         };
         if self.runner.has_codex_session(run_id)
-            && (policy_changed || !self.runtime.runs().launched_executable_is_current(run_id)?)
+            && (launch_changed || !self.runtime.runs().launched_executable_is_current(run_id)?)
         {
             self.active.remove(run_id);
             self.release_session(run_id)?;

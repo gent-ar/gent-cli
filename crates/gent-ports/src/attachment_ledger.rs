@@ -48,4 +48,10 @@ pub trait AttachmentLedger: Send + Sync {
     fn attach_to_turn(&self, association: &TurnAttachment) -> Result<(), LedgerError>;
 
     fn turn_attachments(&self, turn_id: &str) -> Result<Vec<AttachmentMetadata>, LedgerError>;
+
+    fn attachment_in_conversation(
+        &self,
+        conversation_id: &str,
+        attachment_id: &str,
+    ) -> Result<bool, LedgerError>;
 }

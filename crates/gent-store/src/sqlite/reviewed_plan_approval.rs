@@ -21,7 +21,7 @@ pub(super) fn implementation_prompt(
     let origin = AgentChatPromptOrigin::User {
         client_request_id: Some(prompt.request_id.0.clone()),
     };
-    save_prompt_in(tx, &prompt, Some(run_id), &origin, false, None)
+    save_prompt_in(tx, &prompt, Some(run_id), &origin, false)
 }
 
 pub(super) fn release(

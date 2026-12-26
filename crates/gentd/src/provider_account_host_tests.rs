@@ -12,6 +12,7 @@ use crate::{
     agent_chat_intent_error::AgentChatIntentError,
     provider_accounts::test_support::{FakeProviders, accounts, link_directory},
     provider_auth_api::StandaloneProviderAuthPort,
+    runtime_facade::model_catalog::service::account_revision,
 };
 
 struct Fixture {
@@ -134,6 +135,38 @@ fn sign_in_state_and_every_auth_launch_belong_to_one_account() {
             homes.iter().any(|arguments| arguments.contains("status")),
             "{homes:?}"
         );
+    }
+}
+
+#[test]
+fn the_model_list_uses_the_sign_in_and_the_home_of_the_default_account() {
+    let fixture = fixture();
+    let auth = fixture.host.default_account_auth();
+    for (provider, name) in [
+        (Claude, ProviderAuthProvider::Claude),
+        (Codex, ProviderAuthProvider::Codex),
+    ] {
+        let account = fixture.add(provider, &format!("{provider:?} work"));
+        let home = fixture.sign_in(&account);
+        let ready = || auth.check_status(name).lifecycle == ProviderAuthLifecycle::Authenticated;
+        let listing_home = || fixture.accounts.default_home(provider).unwrap();
+        let revision = || {
+            account_revision(
+                fixture.providers.executables().revision(provider),
+                Some(&fixture.accounts),
+                provider,
+            )
+        };
+        let before = revision();
+        assert!(!ready());
+        assert_eq!(listing_home().directory(), None);
+        fixture.accounts.make_default(provider, &account.account_id);
+        assert!(ready());
+        assert_eq!(listing_home().directory(), Some(home.as_path()));
+        assert_ne!(revision(), before);
+        fixture.remove(&account.account_id).unwrap();
+        assert!(!ready());
+        assert_eq!(listing_home().directory(), None);
     }
 }
 

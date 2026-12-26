@@ -15,10 +15,10 @@ impl RuntimeFacade {
         provider: Option<AgentChatProvider>,
         model: Option<String>,
     ) -> Result<AgentChatSelection, AgentChatIntentError> {
-        if provider.is_none() && model.is_none() {
-            return Ok(parent);
-        }
         let Some(port) = self.model_catalog.as_ref() else {
+            if provider.is_none() && model.is_none() {
+                return Ok(parent);
+            }
             return Err(unavailable(&[], provider.unwrap_or(parent.provider)));
         };
         let reply = port
@@ -41,6 +41,22 @@ pub(super) fn chosen(
     model: Option<String>,
 ) -> Result<AgentChatSelection, AgentChatIntentError> {
     let provider = provider.unwrap_or(parent.provider);
+    let preferred = catalog
+        .providers
+        .iter()
+        .find(|entry| entry.provider == provider && model.is_none())
+        .and_then(|entry| {
+            let choice = entry.subagent_model()?;
+            let model = entry.models.iter().find(|model| model.id == choice.model)?;
+            Some((choice, model.default_effort))
+        });
+    let model = model.or_else(|| preferred.map(|(choice, _)| choice.model.clone()));
+    let parent = AgentChatSelection {
+        effort: preferred
+            .and_then(|(choice, default)| choice.effort.or(default))
+            .unwrap_or(parent.effort),
+        ..parent
+    };
     if provider == parent.provider && model.as_ref().is_none_or(|model| *model == parent.model) {
         return Ok(parent);
     }

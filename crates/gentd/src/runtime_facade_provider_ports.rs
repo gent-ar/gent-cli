@@ -5,9 +5,9 @@ use super::RuntimeFacade;
 impl RuntimeFacade {
     pub(crate) fn with_provider_accounts(
         mut self,
-        accounts: crate::provider_accounts::host::ProviderAccountHost,
+        accounts: impl Into<std::sync::Arc<crate::provider_accounts::host::ProviderAccountHost>>,
     ) -> Self {
-        self.provider_accounts = Some(std::sync::Arc::new(accounts));
+        self.provider_accounts = Some(accounts.into());
         self
     }
 

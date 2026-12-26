@@ -8,11 +8,27 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
 
 ## Continuation rule
 
-- GOAL-C1: A continuation is admitted only when the goal is `active` and the conversation is
-  quiescent: no prompt-backed turn is open, pending, held or awaiting readiness, no
-  provider-started turn (Claude continuing on its own after background work) is live, and no
-  background child agent is live. Background shell commands do not hold a goal back: a dev
-  server may run for hours, and its completion wakes the provider itself.
+- GOAL-C1: A continuation is admitted only when the goal is `active` and nothing the agent waits for
+  is running. The goal waits while:
+  - a prompt-backed turn is open, pending, held or awaiting readiness, a turn the provider started
+    itself is live, or a background child agent is live.
+  - a background child agent or command ended less than 10 seconds ago
+    (`PROVIDER_ANSWER_SECONDS`) and no later turn has started, for every provider. Claude answers
+    such an end with a turn of its own, observed 0.1 to 0.2 seconds later; that turn replaces the
+    continuation. An end nobody answers, such as that of a stopped task, is followed by exactly one
+    continuation when the time is up. The time counts from the end recorded in the ledger, and
+    Gentd wakes when it is up. A Gentd restart ends this hold, because the provider that could
+    answer is gone.
+  - a Gent chat the conversation created has an open turn, including one waiting on a permission or
+    a question, or waits on chats it handed work to; or a finished one still owes this conversation
+    its wake. The wake prompt replaces the continuation.
+  - a Gent chat the conversation sent a message to has an open or queued turn. Only that chat's own
+    turns count, never what it waits for, so two chats that message each other never block each other.
+  - a background command of the conversation runs and the agent answered the last continuation
+    without calling a tool, which the continuation prompt asks for when it is only waiting. The end
+    of any of its background commands continues it, by the rule above. A user prompt, a set, a resume or a Gentd restart ends
+    the wait too. A turn that called a tool continues, so a dev server never stops a goal that works.
+    Gentd cannot tell a tool call that only polls from work, so the prompt also asks not to poll.
 - GOAL-C2: One continuation per turn end. Its request id is `goal-continuation:<goal>:<ordinal of
   the accounted turn>`, so repeated ticks after one turn end admit it once.
 - GOAL-C3: A prompt the user sends or queues while a goal is active runs first; the continuation
@@ -36,7 +52,8 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
   that chat resumes the goal, so it resets the count too. Tool calls and tokens do not reset it: a weak model
   can search forever without moving the goal, and local models report no tokens, so neither
   signal can stop such a loop. One continuation is a whole agentic turn, so twenty is hours of
-  real Claude or Codex work; the user resumes to grant twenty more. Clients label it "No progress
+  real Claude or Codex work. A continuation answered by waiting for a command never raises the
+  count above one. The user resumes to grant twenty more. Clients label it "No progress
   after several turns" and offer Resume.
 - GOAL-C7: Setting or resuming a goal while the conversation is quiescent starts work at once:
   the set or resume is the user's request to continue.

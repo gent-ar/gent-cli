@@ -1,14 +1,16 @@
 # Provider accounts
 
 A user can sign in to several Claude and several Codex accounts and choose one per conversation.
-Clients negotiate `provider-accounts-v1`; frames live in
-`crates/gent-protocol/src/provider_accounts.rs`.
+Clients negotiate `provider-accounts-v1`, and `provider-default-account-v1` to choose the default;
+frames live in `crates/gent-protocol/src/provider_accounts.rs`.
 
 ## Accounts
 
-- The default account is the login the provider already has on the machine. Gentd gives its processes
-  no extra variable and removes none. Its id is `default`; on the wire an absent `accountId` in a
-  summary, run or usage row means the default account.
+- The original login is the login the provider already has on the machine. Gentd gives its processes
+  no extra variable and removes none. Its id is `default`, from before another account could be the
+  default; on the wire an absent `accountId` in a summary, run or usage row means the original login.
+- Each provider has one default account, stored in `provider_default_accounts`. It is the original login
+  until a client chooses another one, and again when the chosen account is removed.
 - An added account is a row in `provider_accounts` and a directory
   `<data dir>/accounts/<claude|codex>/<accountId>`. The id is generated; the label (1 to 64
   characters, no control characters) is user text and never part of a path. Each provider can have 8.
@@ -21,13 +23,13 @@ Clients negotiate `provider-accounts-v1`; frames live in
   and `OPENAI_*` variable, the Claude cloud-provider, OAuth and host-managed variables, and
   `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`, `CODEX_SQLITE_HOME`, `CODEX_AGENT_IDENTITY*` and the Codex
   variables that point sign-in at another server or client. A custom `ANTHROPIC_BASE_URL` or
-  `ANTHROPIC_MODEL` therefore applies to the default account only.
+  `ANTHROPIC_MODEL` therefore applies to the original login only.
 - On Unix the directories are created with mode 0700. On Windows they inherit the data directory's
   access list.
 
 ## User settings in an added account
 
-Gentd copies a fixed list from the default home, one way, each time it opens an added account's home.
+Gentd copies a fixed list from the original login's home, one way, each time it opens an added account's home.
 A later change or deletion in the user's settings therefore arrives with the account's next process.
 A copy is used instead of a link because the provider writes into these folders. The user's own files
 are read through links; nothing is written through a link inside the account.
@@ -61,7 +63,7 @@ are read through links; nothing is written through a link inside the account.
 - `gent-shared-settings.json` in the account lists what Gentd copied. Names starting with a dot are
   skipped. Rules and extras are each bounded to 4096 files, 64 MiB and 12 levels.
 - Project settings can still override the account. `.claude/settings.json` in a workspace with `env`
-  or `apiKeyHelper` chooses the login for every account, as it already does for the default one.
+  or `apiKeyHelper` chooses the login for every account, as it already does for the original one.
 
 ## Binding
 
@@ -69,39 +71,47 @@ are read through links; nothing is written through a link inside the account.
   binding never changes. Processes, warm processes and resume records belong to a run, so they cannot
   cross accounts. Codex and Claude sandbox credentials are cached per home.
 - `accountId` on `createConversation`, `createWorktreeConversation`, `switchSelection` and
-  `createLinkedConversation` chooses the account. Absent keeps the account the conversation last used
-  with that provider. `"default"` chooses the default account.
+  `createLinkedConversation` chooses the account. `"default"` chooses the original login. Absent keeps
+  the account the conversation last used with that provider; a conversation that never used the provider
+  starts on the provider's default account. The transaction that creates the run decides this.
+- Changing the default never changes a run that exists.
 - Another account always creates a child run with Gent's preserved history, never an in-place switch,
   and cancels a scheduled usage-limit resume. While a turn runs, the pending switch has the reason
-  `providerChange`.
-- `/new`, a fork, a checkpoint restore and a reviewed plan keep the account. A linked conversation
-  inherits it when it uses the parent's provider.
+  `providerChange`. A waiting prompt never joins a running turn of the account the conversation has left:
+  it is the next turn, on the chosen account, and its `queueDelivery` is `nextTurn`.
+- `/new`, a fork, a checkpoint restore and a reviewed plan keep the account, the original login included.
+  A linked conversation inherits it when it uses the parent's provider.
 - Conversation titles, recaps and side questions run on the conversation's account.
 - An added account is refused when the workspace contains `<data dir>/accounts`
-  (`providerAccountInsideWorkspace`), and every account, the default included, is refused in a workspace
-  inside it (`workspaceInsideProviderAccounts`).
-- The default account may still work in a folder that contains the data directory, such as the user's
+  (`providerAccountInsideWorkspace`), and every account, the original login included, is refused in a workspace
+  inside it (`workspaceInsideProviderAccounts`). This also holds for an added account that is the
+  default: Gentd refuses the prompt and never falls back to another account.
+- The original login may still work in a folder that contains the data directory, such as the user's
   home. An agent there can reach the account directories as it can reach the user's own `~/.claude` or
   `~/.codex`.
-- Automations, and linked conversations on another provider than their parent, start on the default
-  account unless a request names one.
+- Automations, Git text, and linked conversations on another provider than their parent use the
+  provider's default account unless a request names one.
 - Usage rows and the resume at a limit reset are per account.
-- The model list, provider readiness and the import of provider sessions use the default account.
+- The model list and the command list are those of the provider's default account.
 
 ## Frames
 
-Each frame is `{"type": ..., "body": ...}`. `receiptId` makes add, rename and remove safe to repeat, also after a restart
+Each frame is `{"type": ..., "body": ...}`. `receiptId` makes add, rename, remove and set default safe to repeat, also after a restart
 of Gentd: a repeat returns the original result.
 
 | Request | Reply |
 |---|---|
-| `listProviderAccounts{requestId}` | `providerAccounts{requestId, accounts}` |
+| `listProviderAccounts{requestId}` | `providerAccounts{requestId, accounts, defaults?}` |
+| `setDefaultProviderAccount{requestId, receiptId, provider, accountId}` | `defaultProviderAccountSet{requestId, receipt, provider, accountId}` |
 | `addProviderAccount{requestId, receiptId, provider, label}` | `providerAccountSaved{requestId, receipt, account}` |
 | `renameProviderAccount{requestId, receiptId, accountId, label}` | `providerAccountSaved{requestId, receipt, account}` |
 | `removeProviderAccount{requestId, receiptId, accountId}` | `providerAccountRemoved{requestId, receipt, accountId, signOut}` |
 | `accountAuth{accountId, frame}` | `accountAuth{accountId, frame}` |
 
 `account` is `{accountId, provider, label, createdAtUnixMs}`. The list holds added accounts only.
+`defaults` maps a provider to its default account and leaves out a provider whose default is the original
+login. It is present only with `provider-default-account-v1`, which `setDefaultProviderAccount` needs too;
+`accountId: "default"` there makes the original login the default again.
 `signOut` is `signedOut` or `notConfirmed`.
 `accountAuth.frame` is an ordinary provider auth frame (`docs/provider-auth-plan.md`), so status,
 login, challenge answers, handoff and logout work for one account with the same capabilities.
@@ -124,12 +134,13 @@ An older Gentd rejects an unknown field, so a client sends `accountId` only afte
 | `providerAccountUnavailable` | the account's directory or the user's rules could not be used, or Gentd stopped before a removal was finished |
 
 A prompt whose account cannot be prepared after it was accepted ends its turn with a notice that says
-why. No path replaces a removed account with the default one.
+why. No path replaces a removed account of a conversation with another one.
 
 ## Removing
 
 1. One ledger transaction refuses if a turn is open on the account and otherwise marks it as removed,
-   cancels its scheduled resumes and deletes its usage rows. From then on every turn, resume, goal
+   cancels its scheduled resumes and deletes its usage rows. If it was the default, new conversations use
+   the original login. From then on every turn, resume, goal
    continuation, sign-in and rename gets `providerAccountRemoved`. The check for a turn is in the
    transaction that creates the turn, so neither can slip past the other. The mark is never undone.
 2. Open sign-ins end, idle processes stop, and Gentd waits up to 10 seconds for the rest. This comes
@@ -153,5 +164,5 @@ two accounts stay apart there, and that sign-out removes the entry, needs a chec
 
 ## Terminal
 
-`gent accounts list|add|rename|remove`, and `gent auth status|login|logout <provider> --account <id>`.
+`gent accounts list|add|rename|default|remove`, and `gent auth status|login|logout <provider> --account <id>`.
 Chat commands and the terminal browser have no account option yet; they keep a conversation's account.

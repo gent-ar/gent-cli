@@ -1,6 +1,4 @@
-use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Condvar, Mutex, PoisonError};
 
 use gent_git::checkpoints;
 use gent_git::workspace_changes::changes_between;
@@ -17,24 +15,15 @@ use crate::startup::unix_millis;
 #[path = "agent_chat_checkpoint_dispatch.rs"]
 mod dispatch;
 pub(crate) use dispatch::LaunchSnapshots;
-use dispatch::record_dispatch;
+
+#[path = "agent_chat_checkpoint_recording.rs"]
+mod recording;
+pub(crate) use recording::recording;
 
 pub(crate) const MAX_RETAINED_CHECKPOINTS: usize = 50;
 
 type Captured = Result<Option<String>, String>;
-
-#[derive(Debug, Default)]
-pub(crate) struct PromptSnapshots {
-    pub(crate) baseline: Option<String>,
-    turn_start: Option<TurnStart>,
-}
-
-#[derive(Debug)]
-struct TurnStart {
-    conversation_id: String,
-    workspace: String,
-    captured: Captured,
-}
+type Staged = Result<Option<checkpoints::Staged>, String>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TurnBoundary<'a> {
@@ -44,60 +33,7 @@ pub(crate) struct TurnBoundary<'a> {
     pub(crate) turn_id: &'a str,
     pub(crate) workspace: &'a str,
     pub(crate) boundary: AgentChatCheckpointBoundary,
-}
-
-impl PromptSnapshots {
-    pub(crate) fn prepare(
-        ledger: &SqliteLedger,
-        conversation_id: &str,
-    ) -> Result<Self, LedgerError> {
-        let Some(workspace) = ledger.conversation_workspace_path(conversation_id)? else {
-            return Ok(Self::default());
-        };
-        let needs_baseline = !ledger.has_workspace_baseline(conversation_id)?;
-        let idle = !ledger.conversation_has_open_turn(conversation_id)?;
-        if !needs_baseline && !idle {
-            return Ok(Self::default());
-        }
-        let captured = capture(&workspace);
-        Ok(Self {
-            baseline: captured.clone().ok().flatten().filter(|_| needs_baseline),
-            turn_start: idle.then(|| TurnStart {
-                conversation_id: conversation_id.to_owned(),
-                workspace,
-                captured,
-            }),
-        })
-    }
-
-    pub(crate) fn record_turn_start(
-        &self,
-        ledger: &SqliteLedger,
-        host_epoch: HostEpoch,
-        conversation_id: &AgentChatConversationId,
-        run_id: &AgentChatRunId,
-        turn_id: &str,
-    ) {
-        let Some(start) = self
-            .turn_start
-            .as_ref()
-            .filter(|start| start.conversation_id == conversation_id.0)
-        else {
-            return;
-        };
-        record_dispatch(
-            ledger,
-            &TurnBoundary {
-                host_epoch,
-                conversation_id: &conversation_id.0,
-                run_id: &run_id.0,
-                turn_id,
-                workspace: &start.workspace,
-                boundary: AgentChatCheckpointBoundary::TurnStart,
-            },
-            &start.captured,
-        );
-    }
+    pub(crate) during_turn_id: Option<&'a str>,
 }
 
 pub(crate) fn record_turn_end(
@@ -105,10 +41,12 @@ pub(crate) fn record_turn_end(
     boundary: &TurnBoundary<'_>,
 ) -> Option<String> {
     let id = checkpoint_id(boundary.turn_id, boundary.boundary);
-    match ledger.checkpoint_commit(&id) {
-        Ok(Some(recorded)) => recorded,
-        _ => record(ledger, boundary, &capture(boundary.workspace)),
+    if let Ok(Some(recorded)) = ledger.checkpoint_commit(&id) {
+        return recorded;
     }
+    let captured = capture(boundary.workspace);
+    let _recording = recording(boundary.conversation_id);
+    record(ledger, boundary, &captured)
 }
 
 pub(crate) fn discard_all(ledger: &SqliteLedger, conversation_id: &str) {
@@ -132,7 +70,20 @@ pub(crate) fn discard_all(ledger: &SqliteLedger, conversation_id: &str) {
 }
 
 fn capture(workspace: &str) -> Captured {
-    checkpoints::capture(Path::new(workspace))
+    commit(&stage(workspace))
+}
+
+fn stage(workspace: &str) -> Staged {
+    checkpoints::stage(Path::new(workspace)).map_err(|failure| failure.message)
+}
+
+fn commit(staged: &Staged) -> Captured {
+    staged
+        .as_ref()
+        .map_err(Clone::clone)?
+        .as_ref()
+        .map(checkpoints::Staged::commit)
+        .transpose()
         .map(|snapshot| snapshot.map(|snapshot| snapshot.commit))
         .map_err(|failure| failure.message)
 }
@@ -157,7 +108,6 @@ fn record_boundary(
     boundary: &TurnBoundary<'_>,
     captured: &Captured,
 ) -> Captured {
-    let _recording = recording(boundary.conversation_id);
     let text = |error: LedgerError| error.to_string();
     let checkpoint_id = checkpoint_id(boundary.turn_id, boundary.boundary);
     if let Some(recorded) = ledger.checkpoint_commit(&checkpoint_id).map_err(text)? {
@@ -188,6 +138,7 @@ fn record_boundary(
             run_id: AgentChatRunId(boundary.run_id.to_owned()),
             turn_id: Some(boundary.turn_id.to_owned()),
             boundary: boundary.boundary,
+            during_turn_id: boundary.during_turn_id.map(str::to_owned),
             restoring_checkpoint_id: None,
             commit: commit.clone(),
             changed_files: Vec::new(),
@@ -198,7 +149,7 @@ fn record_boundary(
     if let Err(reason) = kept {
         ledger
             .record_checkpoint_failure(boundary.turn_id, &reason)
-            .map_err(text)?;
+            .map_err(|error| format!("{reason}; its notice was not saved: {error}"))?;
     }
     Ok(commit)
 }
@@ -244,33 +195,6 @@ fn discard(workspace: &Path, checkpoint_id: &str) {
             "discarded checkpoint {checkpoint_id} kept its reference: {}",
             failure.message
         );
-    }
-}
-
-pub(crate) struct Recording(String);
-
-pub(crate) fn recording(conversation_id: &str) -> Recording {
-    let mut busy = recorded();
-    while !busy.insert(conversation_id.to_owned()) {
-        busy = RECORDING
-            .1
-            .wait(busy)
-            .unwrap_or_else(PoisonError::into_inner);
-    }
-    Recording(conversation_id.to_owned())
-}
-
-static RECORDING: (Mutex<BTreeSet<String>>, Condvar) =
-    (Mutex::new(BTreeSet::new()), Condvar::new());
-
-fn recorded() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
-    RECORDING.0.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Drop for Recording {
-    fn drop(&mut self) {
-        recorded().remove(&self.0);
-        RECORDING.1.notify_all();
     }
 }
 

@@ -20,8 +20,9 @@ conversation for you: when the user asks for something to be done or handed off 
 new or spawned conversation or chat, open it with the gent_chat_create tool, passing the \
 self-contained hand-off as its prompt, and tell the user its label. Use gent_chat_send, \
 gent_chat_wait and gent_chat_list to talk to it, wait for it and find it again. A new chat runs on \
-this conversation's provider and model unless you pass provider and model to gent_chat_create; \
-gent_chat_list reports which providers are ready and the models each one offers. When a piece of \
+this conversation's provider, on the sub-agent model the user set for that provider, otherwise on \
+this conversation's model. Pass provider or model to gent_chat_create only when the user or the \
+task needs a particular one, and leave model out otherwise; gent_chat_list reports which providers are ready and the models each one offers. When a piece of \
 work should run on another provider or model and you need its answer back, as from a sub-agent, \
 call gent_chat_run: it runs the tasks in parallel and returns each final answer. Pass mode async \
 to keep working instead: Gent sends you a message when those sub-agents finish. When this \
@@ -31,7 +32,8 @@ const CREATE_DESCRIPTION: &str = "Start a new Gent chat that works alongside thi
 The new chat is a real conversation the user can open from the sidebar, with its own transcript \
 and its own agent; it is not a background job and not a sub-agent. Give it a short label the user \
 will recognize, and a prompt describing the work it should begin immediately. It runs on this \
-conversation's provider and model unless you name a provider, a model, or both; take the choices \
+conversation's provider unless you name another, and on the sub-agent model the user set for that \
+provider unless you name one, so leave model out unless a particular one is needed; take the choices \
 from gent_chat_list, because a provider that is not ready or a model it does not offer is refused \
 with the valid choices. Returns its conversationId: keep it, because gent_chat_send and \
 gent_chat_wait take it.";
@@ -46,7 +48,8 @@ until timeoutSeconds elapses. This call does not return while they are still wor
 call it before you have given them something to do. Name each chat by its conversationId or by its \
 name from gent_chat_list. On timeout it returns honestly, reporting \
 each chat's phase and timedOut true, rather than failing, and Gent sends you a message when a \
-chat you created finishes later, so do not wait again in a loop. Returns each chat's final phase and the \
+chat you created finishes later, so do not wait again in a loop. When a message for you arrives first \
+it returns at once with messageWaiting true: the message follows this result, so read it. Returns each chat's final phase and the \
 last thing it said.";
 
 const LIST_DESCRIPTION: &str = "List the Gent chats in this conversation's thread: the chat that \
@@ -62,7 +65,8 @@ const RUN_DESCRIPTION: &str = "Delegate work to sub-agents on any provider and m
 their answers back in this tool result, or, with mode async, in the background. Each task starts its own Gent chat, shown under this one, \
 and the tasks run in parallel; this call returns when all of them finish or timeoutSeconds \
 elapses. A sub-agent sees only its prompt, so make it self-contained. Stopping this turn stops \
-them. Each result carries the final answer or an error code; one that timed out keeps running and \
+them. Each result carries the final answer or an error code; one that timed out, or that \
+returned early with messageWaiting true because a message for you arrived, keeps running and \
 Gent sends you a message when it finishes. With mode async this call returns the conversationIds \
 at once and Gent sends you one message when they finish: do not poll, go on with other work or end \
 your turn, then read the answers with gent_chat_wait. At most 8 sub-agents run at once under one \
@@ -91,7 +95,7 @@ fn chat_tools() -> Vec<Value> {
                     "prompt": {"type": "string", "description": "What the new chat should start working on"},
                     "workspacePath": {"type": "string", "description": "Workspace for the new chat [default: this conversation's workspace]"},
                     "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL, "description": "Provider the new chat runs on, from gent_chat_list [default: this conversation's provider]"},
-                    "model": {"type": "string", "description": "Model id the new chat runs on, from gent_chat_list [default: this conversation's model, or the provider's default model when provider differs]"},
+                    "model": {"type": "string", "description": "Model id the new chat runs on, from gent_chat_list [default: the sub-agent model the user set for the provider, otherwise this conversation's model, or the provider's default model when provider differs]"},
                     "mode": {"type": "string", "enum": ["async"], "description": "Gent sends you a message when the opening prompt finishes [default: you are not told]"},
                     "isolation": isolation
                 }
@@ -111,7 +115,7 @@ fn chat_tools() -> Vec<Value> {
                             "label": {"type": "string", "description": "Short name the user sees for the sub-agent"},
                             "prompt": {"type": "string", "description": "Self-contained task"},
                             "provider": {"type": "string", "enum": crate::AgentChatProvider::ALL},
-                            "model": {"type": "string"},
+                            "model": {"type": "string", "description": "Leave out to use the user's sub-agent model"},
                             "isolation": isolation
                         }
                     }},

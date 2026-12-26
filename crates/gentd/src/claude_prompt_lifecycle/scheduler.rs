@@ -8,7 +8,9 @@ use gent_runtime::RuntimeError;
 use gent_types::HostEpoch;
 
 use super::{ClaudePromptDispatchOutcome, ClaudePromptLifecycle, ClaudePromptPoll};
+use crate::ordinary_lifecycle_cadence::DISPATCH_BURST;
 use crate::public_driver_runtime::run_failure::storage_full;
+use std::time::Instant;
 
 impl<L, D, R> ClaudePromptLifecycle<L, D, R>
 where
@@ -104,7 +106,17 @@ where
         let batch = self.poll_active(host_epoch)?;
         self.steer_active(host_epoch)?;
         self.apply_selections(host_epoch)?;
-        let dispatch = Some(self.dispatch_next(host_epoch)?);
+        let began = Instant::now();
+        let mut dispatch = self.dispatch_next(host_epoch)?;
+        while matches!(dispatch, ClaudePromptDispatchOutcome::Started { .. })
+            && began.elapsed() < DISPATCH_BURST
+        {
+            match self.dispatch_next(host_epoch)? {
+                ClaudePromptDispatchOutcome::Empty => break,
+                next => dispatch = next,
+            }
+        }
+        let dispatch = Some(dispatch);
         Ok(ClaudeLifecycleTick { dispatch, batch })
     }
 }

@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
+
 use gent_types::{AgentChatProvider, ProviderAccount, ProviderAccountSignOut, Receipt, ReceiptId};
 use serde::{Deserialize, Serialize};
 
 use crate::ProviderAuthFrame;
 
 pub const PROVIDER_ACCOUNTS_CAPABILITY: &str = "provider-accounts-v1";
+pub const PROVIDER_DEFAULT_ACCOUNT_CAPABILITY: &str = "provider-default-account-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -20,6 +23,20 @@ pub enum ProviderAccountsFrame {
     ProviderAccounts {
         request_id: String,
         accounts: Vec<ProviderAccount>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        defaults: Option<BTreeMap<AgentChatProvider, String>>,
+    },
+    SetDefaultProviderAccount {
+        request_id: String,
+        receipt_id: ReceiptId,
+        provider: AgentChatProvider,
+        account_id: String,
+    },
+    DefaultProviderAccountSet {
+        request_id: String,
+        receipt: Receipt,
+        provider: AgentChatProvider,
+        account_id: String,
     },
     AddProviderAccount {
         request_id: String,
@@ -101,6 +118,37 @@ mod tests {
             json!({"type":"providerAccountSaved","body":{"requestId":"request",
                 "receipt":{"receiptId":"receipt","idempotencyKey":"key","status":"settled","hostEpoch":1},
                 "account":{"accountId":"account-1","provider":"claude","label":"Work","createdAtUnixMs":5}}}),
+        );
+    }
+
+    #[test]
+    fn the_default_account_has_a_stable_wire_shape() {
+        wire(
+            &ProviderAccountsFrame::SetDefaultProviderAccount {
+                request_id: "request".into(),
+                receipt_id: ReceiptId("receipt".into()),
+                provider: AgentChatProvider::Claude,
+                account_id: "account-1".into(),
+            },
+            json!({"type":"setDefaultProviderAccount","body":{"requestId":"request",
+                "receiptId":"receipt","provider":"claude","accountId":"account-1"}}),
+        );
+        let list = |defaults| ProviderAccountsFrame::ProviderAccounts {
+            request_id: "request".into(),
+            accounts: Vec::new(),
+            defaults,
+        };
+        wire(
+            &list(None),
+            json!({"type":"providerAccounts","body":{"requestId":"request","accounts":[]}}),
+        );
+        wire(
+            &list(Some(BTreeMap::from([(
+                AgentChatProvider::Claude,
+                "account-1".into(),
+            )]))),
+            json!({"type":"providerAccounts","body":{"requestId":"request","accounts":[],
+                "defaults":{"claude":"account-1"}}}),
         );
     }
 

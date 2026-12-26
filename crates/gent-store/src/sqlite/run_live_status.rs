@@ -82,7 +82,10 @@ pub(super) fn read(
             command_work: work_status(
                 &work,
                 WorkKind::Command,
-                super::background_tools::any_open(connection, run_id)?,
+                super::background_tools::any_open(
+                    connection,
+                    &super::background_tools::Scope::Run(run_id),
+                )?,
                 generating,
             ),
             attention: if waiting || pending_permission(connection, run_id)? {

@@ -92,6 +92,7 @@ fn a_title_starts_codex_without_the_authority_of_the_finished_run() {
         state.coordinator().clone(),
         &StandaloneCodexConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             mcp_injection: None,
             data_dir: directory.path().into(),
             coordinator_id: "gentd-standalone".into(),
@@ -129,6 +130,7 @@ fn captures_an_explicit_codex_binary_without_release_material() {
         state.coordinator().clone(),
         &StandaloneCodexConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             mcp_injection: None,
             data_dir: tempfile::tempdir().unwrap().keep(),
             coordinator_id: "gentd-standalone".into(),
@@ -161,6 +163,7 @@ fn rejects_missing_local_executable_before_host_composition() {
         state.coordinator().clone(),
         &StandaloneCodexConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             mcp_injection: None,
             data_dir: tempfile::tempdir().unwrap().keep(),
             coordinator_id: "gentd-standalone".into(),

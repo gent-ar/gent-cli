@@ -47,12 +47,16 @@ where
         };
         let mut facts: u16 = promoted.unwrap_or(0);
         let mut terminal = None;
+        let mut heard = Vec::new();
         for effect in effects {
+            if !matches!(effect, CodexRunnerEffect::Fact(_)) {
+                self.record_facts(run_id, host_epoch, std::mem::take(&mut heard))?;
+            }
             match effect {
                 CodexRunnerEffect::Fact(fact) => {
                     terminal = terminal.or_else(|| phase::terminal(&fact));
-                    self.record_wire(run_id, host_epoch, &fact)?;
-                    facts += 1;
+                    heard.push(fact);
+                    facts = facts.saturating_add(1);
                 }
                 CodexRunnerEffect::ControlRequest(request) => {
                     facts = facts.saturating_add(
@@ -123,6 +127,7 @@ where
                 }
             }
         }
+        self.record_facts(run_id, host_epoch, heard)?;
         if let Some(phase) = terminal {
             self.release_steers(run_id, host_epoch)?;
             self.settle_if_open(run_id, host_epoch, phase)?;

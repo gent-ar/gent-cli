@@ -15,7 +15,8 @@ use gent_protocol::{
     PROMPT_TEMPLATES_CAPABILITY, PROVIDER_AUTH_CAPABILITY, PROVIDER_READINESS_CAPABILITY,
     REVIEWED_PLAN_CAPABILITY, RUNTIME_MAINTENANCE_CAPABILITY, RUNTIME_UPDATE_CHECK_CAPABILITY,
     WORKSPACE_DOCUMENTS_CAPABILITY, WORKSPACE_GIT_CAPABILITY, WireFrame,
-    model_catalog::MODEL_CATALOG_CAPABILITY, read_frame, write_frame,
+    model_catalog::{MODEL_CATALOG_CAPABILITY, MODEL_CATALOG_SUBAGENTS_CAPABILITY},
+    read_frame, write_frame,
 };
 #[cfg(unix)]
 use gent_types::local_socket_path;
@@ -105,6 +106,8 @@ pub(crate) fn client_capabilities() -> CapabilitySet {
         PERMISSION_POLICY_CAPABILITY.into(),
         PROVIDER_AUTH_CAPABILITY.into(),
         gent_protocol::PROVIDER_AUTH_LOGOUT_CAPABILITY.into(),
+        gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY.into(),
+        gent_protocol::PROVIDER_DEFAULT_ACCOUNT_CAPABILITY.into(),
         PROVIDER_READINESS_CAPABILITY.into(),
         PROMPT_PROVIDER_PROVISION_CAPABILITY.into(),
         REVIEWED_PLAN_CAPABILITY.into(),
@@ -122,6 +125,7 @@ pub(crate) fn client_capabilities() -> CapabilitySet {
         WORKSPACE_GIT_CAPABILITY.into(),
         gent_protocol::WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY.into(),
         MODEL_CATALOG_CAPABILITY.into(),
+        MODEL_CATALOG_SUBAGENTS_CAPABILITY.into(),
         PROMPT_TEMPLATES_CAPABILITY.into(),
         WORKSPACE_DOCUMENTS_CAPABILITY.into(),
         FORGE_CONNECTORS_CAPABILITY.into(),

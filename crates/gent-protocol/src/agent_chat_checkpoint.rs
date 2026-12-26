@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 pub const AGENT_CHAT_CHECKPOINT_CAPABILITY: &str = "agent-chat-checkpoint-v2";
 pub const AGENT_CHAT_TURN_DIFF_CAPABILITY: &str = "agent-chat-turn-diff-v1";
+pub const AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY: &str = "agent-chat-turn-diff-range-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -54,6 +55,10 @@ pub enum AgentChatCheckpointFrame {
         request_id: String,
         conversation_id: String,
         turn_id: String,
+        #[serde(default, skip_serializing_if = "TurnDiffStart::is_turn_start")]
+        from: TurnDiffStart,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
     },
     TurnDiff {
         request_id: String,
@@ -64,11 +69,32 @@ pub enum AgentChatCheckpointFrame {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnDiffStart {
+    #[default]
+    TurnStart,
+    ConversationStart,
+}
+
+impl TurnDiffStart {
+    #[must_use]
+    pub const fn is_turn_start(&self) -> bool {
+        matches!(self, Self::TurnStart)
+    }
+}
+
 impl AgentChatCheckpointFrame {
     #[must_use]
     pub const fn capability(&self) -> &'static str {
         match self {
-            Self::ReadTurnDiff { .. } | Self::TurnDiff { .. } => AGENT_CHAT_TURN_DIFF_CAPABILITY,
+            Self::ReadTurnDiff {
+                from: TurnDiffStart::TurnStart,
+                path: None,
+                ..
+            }
+            | Self::TurnDiff { .. } => AGENT_CHAT_TURN_DIFF_CAPABILITY,
+            Self::ReadTurnDiff { .. } => AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY,
             _ => AGENT_CHAT_CHECKPOINT_CAPABILITY,
         }
     }
@@ -220,6 +246,23 @@ mod tests {
             serde_json::from_value::<crate::WireFrame>(wire).unwrap(),
             crate::WireFrame::Error { code, .. } if code == "checkpointRestoreBlockedByWorkspaceTurn"
         ));
+    }
+
+    #[test]
+    fn a_turn_diff_names_its_range_only_when_it_is_not_the_whole_turn() {
+        let plain = json!({"type": "readTurnDiff", "body": {
+            "requestId": "r", "conversationId": "c", "turnId": "t"
+        }});
+        let frame = serde_json::from_value::<AgentChatCheckpointFrame>(plain.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&frame).unwrap(), plain);
+        assert_eq!(frame.capability(), "agent-chat-turn-diff-v1");
+        let ranged = json!({"type": "readTurnDiff", "body": {
+            "requestId": "r", "conversationId": "c", "turnId": "t",
+            "from": "conversationStart", "path": "src/lib.rs"
+        }});
+        let frame = serde_json::from_value::<AgentChatCheckpointFrame>(ranged.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&frame).unwrap(), ranged);
+        assert_eq!(frame.capability(), "agent-chat-turn-diff-range-v1");
     }
 
     #[test]

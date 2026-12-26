@@ -11,7 +11,7 @@ use std::{
 use super::{Ownership, SystemProcess};
 #[cfg(unix)]
 use crate::interrupt::ProcessTreeError;
-use crate::interrupt::ProcessTreeSignal;
+use crate::interrupt::{ProcessTreeControl, ProcessTreeSignal};
 
 #[path = "process_groups_identity.rs"]
 mod identity;
@@ -134,7 +134,7 @@ impl Drop for SystemProcess {
     fn drop(&mut self) {
         let status = self.exit.lock();
         if status.is_none() {
-            let _ = self.ownership.signal(self.pid, ProcessTreeSignal::Kill);
+            let _ = self.signal_tree(ProcessTreeSignal::Kill);
         }
         drop(status);
         self.settle_exit();

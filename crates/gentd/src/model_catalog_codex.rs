@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use super::{
     probe::{ProbeStep, ProviderProbe},
     provider_models,
-    service::{ModelCatalogSource, ProviderListing, effort, public_availability, reported_efforts},
+    service::{
+        ModelCatalogSource, ProviderListing, account_revision, default_home, effort,
+        public_availability, reported_efforts,
+    },
 };
 use crate::{provider_auth_api::ProviderAuthPort, provider_launch_budget::ProviderLaunchError};
 
@@ -23,6 +26,7 @@ pub(crate) struct CodexModelSource {
         Option<crate::ordinary_lifecycle_control::OrdinaryLifecycleControl>,
     pub(crate) executables: crate::provider_executables::ProviderExecutables,
     pub(crate) auth: Arc<dyn ProviderAuthPort>,
+    pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
     pub(crate) timeout: Duration,
 }
 
@@ -40,7 +44,11 @@ impl ModelCatalogSource for CodexModelSource {
     }
 
     fn revision(&self) -> Option<String> {
-        self.executables.revision(AgentChatProvider::Codex)
+        account_revision(
+            self.executables.revision(AgentChatProvider::Codex),
+            self.accounts.as_ref(),
+            AgentChatProvider::Codex,
+        )
     }
 
     fn load(&self) -> Result<ProviderListing, ProviderLaunchError> {
@@ -66,7 +74,7 @@ impl ModelCatalogSource for CodexModelSource {
             arguments: gent_drivers::launch_spec::codex_app_server_arguments(),
             timeout: self.timeout,
             workspace_root: None,
-            home: gent_drivers::ProviderHome::Default,
+            home: default_home(self.accounts.as_ref(), AgentChatProvider::Codex)?,
         }
         .exchange(&opening, |value, process| listing.accept(value, process))?;
         Ok(ProviderListing {

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use gent_protocol::{
-    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_AUTH_LOGOUT_CAPABILITY, read_json_frame,
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_AUTH_LOGOUT_CAPABILITY,
+    PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, read_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::{Value, json};
@@ -82,6 +83,33 @@ async fn accounts_are_added_renamed_listed_and_removed_over_the_wire() {
     );
     let listed = ask(&runtime, NEGOTIATED, list).await.unwrap();
     assert_eq!(listed["body"]["accounts"], json!([]));
+}
+
+#[tokio::test]
+async fn the_default_account_is_set_and_listed_only_with_its_capability() {
+    let data = tempfile::tempdir().unwrap();
+    let runtime = runtime(data.path());
+    let saved = ask(&runtime, NEGOTIATED, add("Work")).await.unwrap();
+    let id = saved["body"]["account"]["accountId"].clone();
+    let set = json!({"type":"setDefaultProviderAccount","body":{"requestId":"set","receiptId":"set",
+        "provider":"claude","accountId":id}});
+    let list = json!({"type":"listProviderAccounts","body":{"requestId":"list"}});
+    let allowed = &[
+        PROVIDER_ACCOUNTS_CAPABILITY,
+        PROVIDER_DEFAULT_ACCOUNT_CAPABILITY,
+    ];
+    assert_eq!(ask(&runtime, NEGOTIATED, set.clone()).await, None);
+    let listed = ask(&runtime, allowed, list.clone()).await.unwrap();
+    assert_eq!(listed["body"]["defaults"], json!({}));
+    let reply = ask(&runtime, allowed, set).await.unwrap();
+    assert_eq!(
+        (&reply["type"], &reply["body"]["accountId"]),
+        (&json!("defaultProviderAccountSet"), &id)
+    );
+    let listed = ask(&runtime, allowed, list.clone()).await.unwrap();
+    assert_eq!(listed["body"]["defaults"], json!({"claude": id}));
+    let listed = ask(&runtime, NEGOTIATED, list).await.unwrap();
+    assert!(listed["body"].get("defaults").is_none(), "{listed}");
 }
 
 #[tokio::test]

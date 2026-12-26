@@ -5,6 +5,7 @@ use gent_protocol::{
     AGENT_CHAT_SUMMARY_FOLLOW_CAPABILITY, AgentChatProjectionFrame, ProjectionCursor,
     encode_json_frame, read_json_frame,
 };
+use gent_store::LedgerWake;
 use gent_types::{CapabilitySet, HostEpoch};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -104,7 +105,7 @@ where
     R: RuntimeApi,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
-    let mut commits = runtime.ledger_commits();
+    let mut commits = runtime.ledger_wakes(LedgerWake::Summaries);
     let mut cursor = after_cursor.value;
     loop {
         commits.borrow_and_update();

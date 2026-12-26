@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 
 use super::SqliteLedger;
 use super::agent_chat_ledger::save_prompt_in;
-use super::liveness::{conversation_has_open_turn, turn_open, turn_phase};
+use super::liveness::{conversation_has_open_turn, latest_turn_phase, turn_open, working};
 use super::queries::storage_error;
 
 const HALTED: &str = "EXISTS(SELECT 1 FROM agent_chat_projection_events e INDEXED BY agent_chat_projection_events_by_activity_type WHERE e.conversation_id = l.parent_conversation_id AND e.cursor > w.armed_cursor AND e.kind = 'activity' AND json_extract(e.payload, '$.activity.type') IN ('interruptRequested', 'terminal') AND (json_extract(e.payload, '$.activity.type') = 'interruptRequested' OR json_extract(e.payload, '$.activity.phase') IN ('interrupted', 'failed', 'dead') AND COALESCE(json_extract(e.payload, '$.activity.cause'), '') NOT IN ('steered', 'gentdRestarted')))";
@@ -48,16 +48,32 @@ impl ConversationDelegationLedger for SqliteLedger {
         Ok(())
     }
 
-    fn awaits_delegations(&self, conversation_id: &str) -> Result<bool, LedgerError> {
+    fn message_joins_since(&self, conversation_id: &str, cursor: u64) -> Result<bool, LedgerError> {
         self.read()?
-            .query_row(
-                &format!(
-                    "SELECT EXISTS(SELECT 1 FROM {ARMED} WHERE l.parent_conversation_id = ?1)"
-                ),
-                [conversation_id],
-                |row| row.get(0),
-            )
+            .prepare_cached(&message_joins())
+            .and_then(|mut statement| {
+                statement.query_row(params![conversation_id, cursor], |row| row.get(0))
+            })
             .map_err(storage_error)
+    }
+
+    fn conversations_settled(
+        &self,
+        conversation_ids: &[AgentChatConversationId],
+    ) -> Result<bool, LedgerError> {
+        let connection = self.read()?;
+        let mut statement = connection
+            .prepare_cached(&format!("SELECT {}", working("?1")))
+            .map_err(storage_error)?;
+        for conversation_id in conversation_ids {
+            if statement
+                .query_row([&conversation_id.0], |row| row.get::<_, bool>(0))
+                .map_err(storage_error)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn halt_idle_conversation(&self, conversation_id: &str) -> Result<Vec<String>, LedgerError> {
@@ -94,14 +110,21 @@ impl ConversationDelegationLedger for SqliteLedger {
 
     fn due_conversation_wakes(&self) -> Result<Vec<ConversationWake>, LedgerError> {
         let connection = self.read()?;
-        if !any_armed(&connection)? {
+        let armed: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)?;
+        if !armed {
             return Ok(Vec::new());
         }
         let settled = settled("s");
         let mut statement = connection
             .prepare_cached(&format!(
-                "SELECT l.parent_conversation_id, w.child_conversation_id, l.label, (SELECT {} FROM turns t WHERE t.conversation_id = w.child_conversation_id ORDER BY t.rowid DESC LIMIT 1) FROM {ARMED} WHERE NOT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes s JOIN agent_chat_conversation_links sl ON sl.child_conversation_id = s.child_conversation_id WHERE sl.parent_conversation_id = l.parent_conversation_id AND sl.created_turn_id = l.created_turn_id AND NOT ({settled})) ORDER BY l.parent_conversation_id, l.created_at_unix_seconds, l.rowid",
-                turn_phase("t")
+                "SELECT l.parent_conversation_id, w.child_conversation_id, l.label, ({}) FROM {ARMED} WHERE NOT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes s JOIN agent_chat_conversation_links sl ON sl.child_conversation_id = s.child_conversation_id WHERE sl.parent_conversation_id = l.parent_conversation_id AND sl.created_turn_id = l.created_turn_id AND NOT ({settled})) ORDER BY l.parent_conversation_id, l.created_at_unix_seconds, l.rowid",
+                latest_turn_phase("w.child_conversation_id")
             ))
             .map_err(storage_error)?;
         let rows = statement
@@ -182,7 +205,6 @@ impl ConversationDelegationLedger for SqliteLedger {
             None,
             &AgentChatPromptOrigin::LinkedCompletion { conversation_ids },
             false,
-            None,
         )?;
         transaction.commit().map_err(storage_error)?;
         Ok(Some(saved))
@@ -212,10 +234,17 @@ pub(super) fn forget_hidden(
         .map_err(storage_error)
 }
 
+pub(super) fn message_joins() -> String {
+    format!(
+        "SELECT EXISTS(SELECT 1 FROM conversation_messages m JOIN agent_chat_steer_targets s ON s.message_id = m.message_id JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id WHERE m.conversation_id = ?1 AND s.state = 'claimed' AND d.state = 'launching' AND {} = 'launching') OR EXISTS(SELECT 1 FROM agent_chat_projection_events INDEXED BY agent_chat_projection_events_by_activity_type WHERE conversation_id = ?1 AND kind = 'activity' AND json_extract(payload, '$.activity.type') = 'promptSteered' AND cursor > ?2)",
+        super::liveness::dispatch_state("d")
+    )
+}
+
 fn settled(wake: &str) -> String {
     format!(
-        "EXISTS(SELECT 1 FROM runs any_run CROSS JOIN turns any_turn ON any_turn.run_id = any_run.run_id WHERE any_run.conversation_id = {wake}.child_conversation_id) AND NOT EXISTS(SELECT 1 FROM turns open_turn WHERE open_turn.conversation_id = {wake}.child_conversation_id AND {}) AND NOT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes below JOIN agent_chat_conversation_links below_l ON below_l.child_conversation_id = below.child_conversation_id WHERE below_l.parent_conversation_id = {wake}.child_conversation_id)",
-        turn_open("open_turn")
+        "EXISTS(SELECT 1 FROM runs any_run CROSS JOIN turns any_turn ON any_turn.run_id = any_run.run_id WHERE any_run.conversation_id = {wake}.child_conversation_id) AND NOT {}",
+        working(&format!("{wake}.child_conversation_id"))
     )
 }
 
@@ -230,16 +259,6 @@ fn armed_below(
         .query_map(params, |row| row.get(0))
         .map_err(storage_error)?
         .collect::<Result<_, _>>()
-        .map_err(storage_error)
-}
-
-fn any_armed(connection: &Connection) -> Result<bool, LedgerError> {
-    connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_chat_conversation_wakes)",
-            [],
-            |row| row.get(0),
-        )
         .map_err(storage_error)
 }
 

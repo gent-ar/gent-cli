@@ -1,9 +1,15 @@
 use gent_drivers::codex_control::CodexControlRequest;
 use gent_drivers::codex_runner::CodexRunnerEffect;
+use gent_drivers::codex_session::CodexSteerOutcome;
 use gent_drivers::public_protocol::PublicWireFact;
-use gent_ports::{ConversationLedger, PendingPermissionLedger};
+use gent_ports::{
+    AgentChatPromptLedger, ConversationActivityLedger, ConversationLedger, PendingPermissionLedger,
+};
 use gent_types::{
-    AgentChatRunId, DurableTurnPhase, NormalizedLifecycleSignal, NormalizedProviderEvent, TurnPhase,
+    AgentChatConversationId, AgentChatPromptCreate, AgentChatPromptDisposition,
+    AgentChatPromptSaved, AgentChatRequestId, AgentChatRunId, ConversationActivityFact,
+    DurableTurnPhase, HostEpoch, NormalizedLifecycleSignal, NormalizedProviderEvent, ReceiptId,
+    TurnPhase,
 };
 
 use super::codex_warm_pool_tests::Pool;
@@ -38,6 +44,138 @@ fn phases(pool: &Pool, run_id: &str) -> Vec<DurableTurnPhase> {
         .into_iter()
         .map(|turn| turn.phase)
         .collect()
+}
+
+fn queue(
+    pool: &mut Pool,
+    conversation: &AgentChatConversationId,
+    text: &str,
+) -> AgentChatPromptSaved {
+    let saved = pool
+        .ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId(format!("queued-{text}")),
+            receipt_id: ReceiptId(format!("queued-receipt-{text}")),
+            host_epoch: HostEpoch(1),
+            conversation_id: conversation.clone(),
+            disposition: AgentChatPromptDisposition::Queue,
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+            text: text.into(),
+        })
+        .unwrap();
+    crate::readiness_test_support::release(&pool.ledger, &saved);
+    pool.host.tick().unwrap();
+    saved
+}
+
+fn steered(pool: &Pool) -> Vec<String> {
+    pool.runner
+        .state
+        .lock()
+        .unwrap()
+        .steers
+        .iter()
+        .map(|(message_id, _)| message_id.clone())
+        .collect()
+}
+
+fn facts(
+    pool: &Pool,
+    conversation: &AgentChatConversationId,
+    run_id: &str,
+) -> Vec<ConversationActivityFact> {
+    pool.ledger
+        .read_conversation_activity_page(&conversation.0, run_id, 0, 64)
+        .unwrap()
+        .facts
+}
+
+#[test]
+fn a_queued_message_joins_a_turn_codex_started_on_its_own() {
+    let mut pool = Pool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    pool.finish(&run_id);
+    emit(&mut pool, &run_id, provider_turn_started());
+    let provider_turn = pool
+        .ledger
+        .list_run_turns(&run_id)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .turn_id;
+
+    let queued = queue(&mut pool, &conversation, "join");
+    let message_id = queued.message.message_id;
+    assert_eq!(steered(&pool), std::slice::from_ref(&message_id));
+    emit(
+        &mut pool,
+        &run_id,
+        vec![CodexRunnerEffect::Steer(CodexSteerOutcome::Consumed {
+            message_id: message_id.clone(),
+        })],
+    );
+
+    assert!(
+        facts(&pool, &conversation, &run_id)
+            .iter()
+            .any(|fact| matches!(
+                fact,
+                ConversationActivityFact::PromptSteered { scope, message_id: joined, .. }
+                    if scope.turn_id == provider_turn && *joined == message_id
+            ))
+    );
+    let (_, _, submitted) = pool.counts();
+    assert!(submitted.is_empty(), "{submitted:?}");
+}
+
+#[test]
+fn a_message_still_unread_when_codex_goes_idle_runs_as_the_next_turn() {
+    let mut pool = Pool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    pool.finish(&run_id);
+    emit(&mut pool, &run_id, provider_turn_started());
+    let provider_turn = pool
+        .ledger
+        .list_run_turns(&run_id)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .turn_id;
+    let queued = queue(&mut pool, &conversation, "unread");
+    let message_id = queued.message.message_id;
+    assert_eq!(steered(&pool), std::slice::from_ref(&message_id));
+
+    emit(
+        &mut pool,
+        &run_id,
+        vec![CodexRunnerEffect::SessionState { idle: true }],
+    );
+
+    assert_eq!(
+        pool.ledger
+            .find_turn(&provider_turn)
+            .unwrap()
+            .unwrap()
+            .phase,
+        DurableTurnPhase::Completed
+    );
+    assert!(
+        facts(&pool, &conversation, &run_id)
+            .iter()
+            .any(|fact| matches!(
+                fact,
+                ConversationActivityFact::PromptSteerRejected {
+                    scope, message_id: returned, reason, ..
+                } if scope.turn_id == provider_turn
+                    && *returned == message_id
+                    && reason == "providerUnconfirmed"
+            ))
+    );
+    let (_, _, submitted) = pool.counts();
+    assert_eq!(submitted, ["unread"]);
 }
 
 #[test]

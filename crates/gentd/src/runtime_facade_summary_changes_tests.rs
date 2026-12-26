@@ -27,6 +27,7 @@ fn runtime(directory: &std::path::Path) -> RuntimeFacade {
         &RuntimeCapabilityProfile::new([
             RuntimeCapabilityFeature::AgentChat,
             RuntimeCapabilityFeature::AgentChatProjection,
+            RuntimeCapabilityFeature::TurnFollow,
         ]),
         CompatibilityAssessment::default(),
     )
@@ -156,6 +157,32 @@ async fn a_title_change_of_any_unfollowed_conversation_reaches_the_summary_follo
     );
     drop(client);
     serving.await.unwrap().unwrap();
+}
+
+#[test]
+fn streamed_text_never_wakes_the_summary_follower_and_a_summary_change_does() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = runtime(directory.path());
+    let chat = follow_fanout::live_chat(&runtime, 0, directory.path());
+    let through = runtime
+        .agent_chat_summary_changes(0)
+        .unwrap()
+        .through_cursor;
+    let mut wakes = runtime.ledger_wakes(gent_store::LedgerWake::Summaries);
+    for piece in 0..50 {
+        follow_fanout::say(&runtime, &chat, &piece.to_string());
+    }
+    assert!(!wakes.has_changed().unwrap());
+
+    rename(&runtime, &chat.id, "rename-live", Some("Renamed"));
+    assert!(wakes.has_changed().unwrap());
+    wakes.borrow_and_update();
+    let changes = runtime.agent_chat_summary_changes(through).unwrap();
+    let [AgentChatProjectionDelta::Summary { summary, .. }] = changes.deltas.as_slice() else {
+        panic!("one summary changed: {:?}", changes.deltas);
+    };
+    assert_eq!(summary.conversation_id, chat.id.0);
+    assert_eq!(summary.title.as_deref(), Some("Renamed"));
 }
 
 #[test]
@@ -291,3 +318,6 @@ fn a_summary_lists_only_the_mcp_servers_the_conversations_next_run_gets() {
         (vec!["gent-browser".into(), "gent-canvas".into()], 2)
     );
 }
+
+#[path = "runtime_facade_follow_fanout_tests.rs"]
+mod follow_fanout;

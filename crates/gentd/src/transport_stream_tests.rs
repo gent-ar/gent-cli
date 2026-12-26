@@ -46,7 +46,7 @@ impl RuntimeApi for StreamRuntime {
     fn status(&self) -> Result<HostStatus, String> {
         Err("not used".into())
     }
-    fn ledger_commits(&self) -> tokio::sync::watch::Receiver<u64> {
+    fn ledger_wakes(&self, _: gent_store::LedgerWake<'_>) -> tokio::sync::watch::Receiver<u64> {
         self.commits.subscribe()
     }
     fn submit(&self, _: Command) -> Result<Receipt, String> {

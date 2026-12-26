@@ -3,8 +3,8 @@ mod sqlite;
 
 pub use attachment_blobs::FileAttachmentBlobs;
 pub use sqlite::{
-    ModelDownloadReport, SqliteLedger, SummaryChange, SummaryChanges, ToolOutputSlice,
-    UserCommandEnd, UserCommandStart, WorkspaceChangeTurn,
+    CheckpointTurn, LedgerWake, ModelDownloadReport, SqliteLedger, SummaryChange, SummaryChanges,
+    ToolOutputSlice, UserCommandEnd, UserCommandStart, WorkspaceChangeTurn,
 };
 
 pub const CURRENT_LEDGER_SCHEMA_VERSION: u32 = 38;

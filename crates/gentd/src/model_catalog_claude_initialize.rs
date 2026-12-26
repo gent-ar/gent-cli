@@ -2,15 +2,17 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, TryLockError},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
-use gent_drivers::{PublicProvider, launch_spec::LaunchIntent};
+use gent_drivers::{ProviderHome, PublicProvider, launch_spec::LaunchIntent};
 use gent_types::{AgentChatProvider, ProviderAuthProvider};
 use serde_json::{Value, json};
 
 use super::probe::{ProbeStep, ProviderProbe};
+use super::service::{account_revision, default_home};
 use crate::ordinary_lifecycle_control::OrdinaryLifecycleControl;
+use crate::provider_accounts::ProviderAccounts;
 use crate::provider_auth_api::{LaunchAdmission, ProviderAuthPort, launch_admission};
 use crate::provider_launch_budget::ProviderLaunchError;
 
@@ -19,7 +21,7 @@ const LISTED_TTL: Duration = Duration::from_secs(600);
 const FAILED_TTL: Duration = Duration::from_secs(30);
 const SIGNED_OUT: &str = "claude is not signed in";
 
-type SlotKey = (Option<PathBuf>, PathBuf, u64, Option<SystemTime>);
+type SlotKey = (Option<PathBuf>, Option<String>);
 pub(crate) type InitializeProbe =
     dyn Fn(PathBuf, Option<&Path>) -> Result<Value, ProviderLaunchError> + Send + Sync;
 
@@ -53,6 +55,7 @@ pub(crate) enum InitializeState {
 pub(crate) struct ClaudeInitialize {
     executables: crate::provider_executables::ProviderExecutables,
     auth: Option<Arc<dyn ProviderAuthPort>>,
+    accounts: Option<ProviderAccounts>,
     probe: Box<InitializeProbe>,
     slots: Mutex<BTreeMap<SlotKey, Arc<Mutex<Slot>>>>,
 }
@@ -66,7 +69,10 @@ impl ClaudeInitialize {
         Self::with_probe(
             executables,
             None,
-            Box::new(move |executable, workspace| probe(None, timeout, executable, workspace)),
+            None,
+            Box::new(move |executable, workspace| {
+                probe(None, timeout, executable, workspace, ProviderHome::Default)
+            }),
         )
     }
 
@@ -75,12 +81,21 @@ impl ClaudeInitialize {
         timeout: Duration,
         lifecycle_control: Option<OrdinaryLifecycleControl>,
         auth: Arc<dyn ProviderAuthPort>,
+        accounts: Option<ProviderAccounts>,
     ) -> Arc<Self> {
         Self::with_probe(
             executables,
             Some(auth),
+            accounts.clone(),
             Box::new(move |executable, workspace| {
-                probe(lifecycle_control.clone(), timeout, executable, workspace)
+                let home = default_home(accounts.as_ref(), AgentChatProvider::Claude)?;
+                probe(
+                    lifecycle_control.clone(),
+                    timeout,
+                    executable,
+                    workspace,
+                    home,
+                )
             }),
         )
     }
@@ -88,18 +103,24 @@ impl ClaudeInitialize {
     pub(crate) fn with_probe(
         executables: crate::provider_executables::ProviderExecutables,
         auth: Option<Arc<dyn ProviderAuthPort>>,
+        accounts: Option<ProviderAccounts>,
         probe: Box<InitializeProbe>,
     ) -> Arc<Self> {
         Arc::new(Self {
             executables,
             auth,
+            accounts,
             probe,
             slots: Mutex::new(BTreeMap::new()),
         })
     }
 
     pub(crate) fn revision(&self) -> Option<String> {
-        self.executables.revision(AgentChatProvider::Claude)
+        account_revision(
+            self.executables.revision(AgentChatProvider::Claude),
+            self.accounts.as_ref(),
+            AgentChatProvider::Claude,
+        )
     }
 
     pub(crate) fn installed(&self) -> bool {
@@ -183,13 +204,7 @@ impl ClaudeInitialize {
 
     fn slot(&self, workspace: Option<&Path>) -> Option<(PathBuf, Arc<Mutex<Slot>>)> {
         let executable = self.executables.executable(AgentChatProvider::Claude)?;
-        let metadata = std::fs::metadata(&executable).ok();
-        let key = (
-            workspace.map(Path::to_path_buf),
-            executable.clone(),
-            metadata.as_ref().map_or(0, std::fs::Metadata::len),
-            metadata.and_then(|metadata| metadata.modified().ok()),
-        );
+        let key = (workspace.map(Path::to_path_buf), self.revision());
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         Some((executable, Arc::clone(slots.entry(key).or_default())))
     }
@@ -200,6 +215,7 @@ fn probe(
     timeout: Duration,
     executable: PathBuf,
     workspace: Option<&Path>,
+    home: ProviderHome,
 ) -> Result<Value, ProviderLaunchError> {
     let arguments = gent_drivers::launch_spec::arguments("claude", &LaunchIntent::Start)
         .map_err(|error| error.to_string())?;
@@ -217,7 +233,7 @@ fn probe(
         arguments,
         timeout,
         workspace_root: workspace.map(Path::to_path_buf),
-        home: gent_drivers::ProviderHome::Default,
+        home,
     }
     .exchange(&[frame], |value, _| Ok(initialize_response(value)))?
     .map_err(ProviderLaunchError::Failed)

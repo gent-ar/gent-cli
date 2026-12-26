@@ -2,8 +2,8 @@ use super::queries::storage_error;
 use super::{agent_chat_queue_activity as queue, agent_chat_steer_interrupt, turn_terminal};
 use gent_ports::LedgerError;
 use gent_types::{
-    AgentChatQueueDelivery, ConversationActivityFact, ConversationActivityScope, HostEpoch,
-    ReceiptId,
+    AgentChatProvider, AgentChatQueueDelivery, ConversationActivityFact, ConversationActivityScope,
+    HostEpoch, ReceiptId,
 };
 use rusqlite::{Connection, OptionalExtension};
 
@@ -17,14 +17,14 @@ pub(super) fn queue_delivery(
     let provider = db
         .query_row(
             "SELECT provider FROM agent_chat_run_selections WHERE run_id=?1",
-            [run],
+            [&run],
             |r| r.get::<_, String>(0),
         )
         .map_err(storage_error)?;
     let provider = super::agent_chat_read_ledger::provider(&provider)?;
     Ok(
         match (
-            provider.queue_delivery(),
+            delivery_into(db, conversation, &run, provider)?,
             turn_terminal::steered(db, &turn)?,
         ) {
             (AgentChatQueueDelivery::JoinTurn, false) => (
@@ -34,6 +34,32 @@ pub(super) fn queue_delivery(
             _ => (AgentChatQueueDelivery::NextTurn, true),
         },
     )
+}
+
+pub(super) fn delivery_into(
+    db: &Connection,
+    conversation: &str,
+    running: &str,
+    provider: AgentChatProvider,
+) -> Result<AgentChatQueueDelivery, LedgerError> {
+    let waits = db
+        .query_row(
+            &format!(
+                "SELECT {}",
+                super::agent_chat_runs::on_another_account(
+                    "(SELECT r.run_id FROM runs r JOIN agent_chat_run_selections s ON s.run_id=r.run_id WHERE r.conversation_id=?1 ORDER BY r.rowid DESC LIMIT 1)",
+                    "?2",
+                )
+            ),
+            [conversation, running],
+            |r| r.get(0),
+        )
+        .map_err(storage_error)?;
+    Ok(if waits {
+        AgentChatQueueDelivery::NextTurn
+    } else {
+        provider.queue_delivery()
+    })
 }
 
 pub(super) fn target(

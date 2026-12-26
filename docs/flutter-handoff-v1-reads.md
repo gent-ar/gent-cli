@@ -46,7 +46,9 @@ instead of folding from cursor zero:
    (reaching further back only while the window's carry would exceed 4096 facts), so
    a page can be shorter than `limit` while `nextBeforeCursor` is set. A set `nextBeforeCursor`
    means older history exists: start the window at the oldest returned turn. A null one means the
-   page reaches the first turn: restore the rest from cursor zero.
+   page reaches the first turn: restore the rest from cursor zero. Imported history is stored as one
+   turn, so each imported question is a boundary of its own: several entries of a page can name the
+   same `turnId`, each with its own `firstProjectionCursor`.
 2. Pick a boundary `S = firstProjectionCursor` and send
    `conversationWindowRequest{requestId, conversationId, fromCursor:{value:S}}`. The answer
    `conversationWindow{requestId, conversationId, fromCursor, lastTurn, carried}` names the turn
@@ -55,7 +57,8 @@ instead of folding from cursor zero:
    of each turn holding a pending decision (with its full request), of each turn that recorded
    subagent or command work the run's live status still counts as running (the same work that
    sets `subagentWork`, `commandWork` and `backgroundWorkRunning`), even when that turn settled,
-   and of each turn that also has facts at or after `S`; the latest `goalUpdated`, `planUpdated` and `summary`; the latest
+   and of each turn that also has facts at or after `S`, except imported history, whose entries are
+   each complete; the latest `goalUpdated`, `planUpdated` and `summary`; the latest
    32 `sideQuestionSettled`; the current task list; and the conversation's linkage facts. The task list is the
    latest `TodoWrite` or `update_plan` `toolActivity` plus, after it, each top-level `TaskCreate` with its
    final `toolOutput` (it holds the `Task #N` id) and each task's `TaskUpdate` facts that set its subject or
@@ -84,9 +87,9 @@ skip the merged ones. A lifecycle event never carries more than 64 KiB of provid
 ## Summaries of every conversation
 
 With `agent-chat-summary-follow-v1`, `followSummaries{requestId, afterCursor:{value}}` streams a
-`summary` delta whenever a conversation that is not archived changes its summary: a rename, a
-cleared name, a generated title or recap, a selection switch or a saved configuration, made by any
-client. Each delta carries the latest summary of one conversation; `afterCursor:{value:0}` first
+`summary` delta whenever a conversation that is not archived is created, even before its first turn,
+or changes its summary: a rename, a cleared name, a generated title or recap, a selection switch or
+a saved configuration, made by any client. Each delta carries the latest summary of one conversation; `afterCursor:{value:0}` first
 reports every conversation that has one. Resume from the highest delta cursor received.
 
 ## Bounded restore and the full output of a command
@@ -211,4 +214,27 @@ reason but `applying`, and offer cancel as a `switchSelection` back to `runningS
 {"type":"selectionUpdated","conversationId":"c","runId":"r","turnId":"t","hostEpoch":1,"cursor":51,
  "selection":{"provider":"claude","model":"sonnet","effort":"low","mode":"agent"},
  "previous":{"provider":"claude","model":"haiku","effort":"low","mode":"agent"},"state":"applying"}
+```
+
+## Reading a sent attachment's bytes
+
+With `attachment-read-v1`, a client reads the bytes of an attachment shown on a user message of a
+conversation. Messages carry `attachments[{attachmentId, displayName, mediaType, byteLen}]` and no
+path; Gentd verifies the stored blob against its recorded length and SHA-256 before it sends a
+byte. Without the capability, show the attachment's icon.
+
+`readAttachment{requestId, conversationId, attachmentId}` is answered by zero or more
+`attachmentChunk{requestId, offset, dataBase64}` frames in offset order, then exactly one
+`attachmentRead{requestId, attachmentId, byteLen, digestSha256}` that ends the read. Chunks use
+the `attachments-v1` upload encoding: standard padded base64 of at most 262144 decoded bytes, with
+`offset` the position of the chunk's first byte. A rejection is one
+`{"type":"error","body":{"code","message"}}` and no chunk: `attachmentNotFound` (no available
+attachment has the id), `attachmentNotInConversation` (it is not on a user message of that
+conversation), `attachmentUnavailable` (its blob or record cannot be read) or
+`attachmentUnverified` (the blob no longer matches its length or digest).
+
+```json
+{"type":"readAttachment","body":{"requestId":"r1","conversationId":"c","attachmentId":"a"}}
+{"type":"attachmentChunk","body":{"requestId":"r1","offset":0,"dataBase64":"iVBORw0KGgo="}}
+{"type":"attachmentRead","body":{"requestId":"r1","attachmentId":"a","byteLen":8,"digestSha256":"…"}}
 ```

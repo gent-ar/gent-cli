@@ -65,16 +65,16 @@ pub(crate) fn task_terminal(frame: &Value) -> Option<WorkPhase> {
     }
 }
 
-pub(crate) fn backgrounded_agent(frame: &Value) -> bool {
-    string(frame, "task_type") == Some("local_agent") && backgrounded(frame)
+pub(crate) fn agent_task(frame: &Value) -> bool {
+    string(frame, "task_type") == Some("local_agent")
 }
 
-pub(crate) fn backgrounded_command(frame: &Value) -> bool {
-    string(frame, "task_type") != Some("local_agent") && backgrounded(frame)
-}
-
-fn backgrounded(frame: &Value) -> bool {
-    frame.get("is_backgrounded").and_then(Value::as_bool) == Some(true)
+pub(crate) fn backgrounded(frame: &Value) -> bool {
+    frame
+        .get("is_backgrounded")
+        .or_else(|| frame.pointer("/patch/is_backgrounded"))
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 pub(crate) fn command_terminal(phase: &WorkPhase) -> ToolPhase {

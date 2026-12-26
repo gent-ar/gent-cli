@@ -1,4 +1,6 @@
-use gent_protocol::{ATTACHMENTS_CAPABILITY, AttachmentFrame};
+use gent_protocol::{
+    ATTACHMENT_READ_CAPABILITY, ATTACHMENTS_CAPABILITY, AttachmentFrame, AttachmentReadFrame,
+};
 use serde_json::Value;
 use tokio::io::AsyncWrite;
 
@@ -73,6 +75,11 @@ where
     if extensions.supports(ATTACHMENTS_CAPABILITY) {
         if let Ok(frame) = serde_json::from_value::<AttachmentFrame>(raw.clone()) {
             return crate::attachment_transport::write(stream, runtime, frame).await;
+        }
+    }
+    if extensions.supports(ATTACHMENT_READ_CAPABILITY) {
+        if let Ok(frame) = serde_json::from_value::<AttachmentReadFrame>(raw.clone()) {
+            return crate::attachment_transport::read(stream, runtime, frame).await;
         }
     }
     Ok(false)

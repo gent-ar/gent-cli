@@ -227,11 +227,3 @@ fn activity_for_fact(
         _ => None,
     }
 }
-
-pub(super) fn terminal(fact: &PublicWireFact) -> bool {
-    matches!(
-        fact,
-        PublicWireFact::Lifecycle(NormalizedLifecycleSignal::RootPhase { phase })
-            if matches!(phase, TurnPhase::Ready | TurnPhase::Interrupted | TurnPhase::Failed)
-    )
-}

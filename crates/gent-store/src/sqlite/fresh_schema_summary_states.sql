@@ -1,3 +1,4 @@
+CREATE INDEX IF NOT EXISTS agent_chat_projection_events_summaries ON agent_chat_projection_events (cursor, conversation_id) WHERE kind = 'summary';
 DROP VIEW IF EXISTS agent_chat_summary_states;
 CREATE VIEW agent_chat_summary_states AS SELECT conversation_id FROM agent_chat_conversations;
 CREATE TRIGGER agent_chat_summary_state_appended
@@ -11,6 +12,12 @@ BEGIN
         'summary',
         json_object('runId', (SELECT r.run_id FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = NEW.conversation_id ORDER BY r.rowid DESC LIMIT 1))
     );
+END;
+DROP TRIGGER IF EXISTS agent_chat_conversation_created;
+CREATE TRIGGER agent_chat_conversation_created
+AFTER INSERT ON agent_chat_conversations
+BEGIN
+    INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);
 END;
 DROP TRIGGER IF EXISTS agent_chat_conversation_state_changed;
 CREATE TRIGGER agent_chat_conversation_state_changed
@@ -29,8 +36,8 @@ BEGIN
 END;
 DROP TRIGGER IF EXISTS agent_chat_live_turn_changed;
 CREATE TRIGGER agent_chat_live_turn_changed
-AFTER UPDATE OF phase, host_epoch ON turns
-WHEN (OLD.phase, OLD.host_epoch) IS NOT (NEW.phase, NEW.host_epoch)
+AFTER UPDATE OF phase, host_epoch, run_id ON turns
+WHEN (OLD.phase, OLD.host_epoch, OLD.run_id) IS NOT (NEW.phase, NEW.host_epoch, NEW.run_id)
 BEGIN
     INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);
 END;

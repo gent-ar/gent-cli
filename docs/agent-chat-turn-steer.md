@@ -7,14 +7,26 @@ render the facts below.
 
 A queued prompt is delivered as soon as possible, in queue order:
 
-- Claude and Codex take mid-turn input. While a turn runs, the provider lifecycle claims the
-  oldest waiting prompt of the conversation into that turn (`claim_for_turn` in
-  `prompt_steer.rs`), whether it was queued or sent while the turn ran, so a sent prompt never
-  holds back the queue behind it, and writes it: Claude as a stream-json user message with its own uuid,
+- A prompt is admitted when it is saved. An admission that meets a full disk or a busy ledger
+  leaves the prompt queued in its place, and Gentd admits it again on its next 15 second pass,
+  without a restart or a resend. One case still fails the prompt instead: a ledger that is busy
+  at the moment a finished model download releases it.
+- Claude and Codex take mid-turn input. While a turn runs, whoever started it, the provider
+  lifecycle claims the oldest waiting prompt of the conversation into that turn
+  (`claim_for_turn` in `prompt_steer.rs`), whether it was queued or sent while the turn ran, so a
+  sent prompt never holds back the queue behind it, and writes it: Claude as a stream-json user
+  message with its own uuid,
   Codex as `turn/steer` with `expectedTurnId` and `clientUserMessageId`. It runs under the
   running turn's run, selection and permission policy. Gentd records `promptSteered`, scoped to
   that turn, only when the provider confirms consumption (Claude `command_lifecycle started` or
   the replayed uuid; Codex the `userMessage` item carrying the `clientId`).
+- Claude reads a joined message only when the tool calls of its turn have answered. While a joined
+  message is written and not started, the driver therefore asks Claude to move the foreground
+  command or sub-agent the turn waits on to the background, with the message itself or as soon as
+  Claude reports that work as started. Nothing is interrupted: the tool call answers at once, the
+  turn reads the message, and the moved work keeps running and reports its end later
+  (`docs/background-commands.md`). A command inside a sub-agent stays where it is, because the turn
+  waits on the sub-agent. Other tool calls cannot be moved and still finish first.
 - A prompt the provider returns unconsumed (Claude `command_lifecycle cancelled`, Codex a
   rejected or unconfirmed steer, or a turn that ends first) goes back to the head of the queue
   and runs next. Claude may instead run a written prompt as its own next turn; Gentd then
@@ -33,7 +45,8 @@ A queued prompt is delivered as soon as possible, in queue order:
   the turn still runs, Gentd records `promptSteerRejected` with reason `providerRejected` and
   Codex's error text in `providerMessage` (once per prompt and turn), keeps the prompt at the head
   of the queue and writes it again a second later, for as long as that turn runs. A steer still
-  unconsumed when the turn ends records `promptSteerRejected` with reason `providerUnconfirmed`
+  unconsumed when the turn ends, by `turn/completed` or, for a turn Codex started itself, by the
+  thread reporting idle, records `promptSteerRejected` with reason `providerUnconfirmed`
   and runs as the next turn.
 - Claurst has no mid-turn input; its queued prompts run as the next turn.
 - A write that fails is rejected once (`promptSteerRejected`, `deliveryRejected`) and never
@@ -41,13 +54,15 @@ A queued prompt is delivered as soon as possible, in queue order:
 
 The conversation summary carries `queueDelivery` while a turn is running: `joinTurn` when the
 running turn's provider takes queued prompts into that turn (Claude, Codex), `nextTurn` when
-they wait for the next turn (Claurst). It comes from `AgentChatProvider::queue_delivery` of the
-running run and is omitted when no turn runs.
+they wait for the next turn (Claurst, or the conversation has left the account of the running turn).
+It comes from `AgentChatProvider::queue_delivery` of the running run and is omitted when no turn runs.
 
 Each `promptQueued` carries its own `queueDelivery`, decided in the transaction that queues it:
 `joinTurn` when the conversation has a running turn (a dispatched prompt turn of this host epoch,
 or a provider-started turn) whose provider takes queued prompts into it and that turn has no
-Send now interrupt marker, the same marker that stops `claim_for_turn`; `nextTurn` otherwise.
+Send now interrupt marker, the same marker that stops `claim_for_turn`; `nextTurn` otherwise. A prompt
+never joins a turn of the same provider on an account the conversation has left, also when it was queued
+before that change.
 
 ## Remove
 

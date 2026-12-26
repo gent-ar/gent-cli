@@ -15,6 +15,7 @@ use crate::ordinary_lifecycle_router::OrdinaryPublicLifecycleRouter;
 use standalone::{StandalonePromptRelease, StandalonePromptReleaseOutcome, StandaloneReadiness};
 
 pub(super) const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const DISPATCH_BURST: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub(crate) struct OrdinaryPromptWake<L> {

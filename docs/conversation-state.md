@@ -36,10 +36,12 @@ The summary's `liveTurn` is `null` while no turn runs, otherwise `{runId, turnId
 `state` one of `running`, `waitingPermission`, `waitingQuestion` or `compacting`. A pending request
 of the current host epoch decides the waiting states; `turns.phase` never does. Database triggers
 (`fresh_schema_summary_states.sql`) append a `summary:state:` row in the transaction of every write
-that can change it, and the epoch fence appends one for each turn a restart ended, so
-`followSummaries` reports the live turn of every conversation. A summary is read when it is sent,
-so quick changes coalesce into the latest state. A background child's request can outlive its turn;
-`liveTurn` is then `null` unless another turn runs.
+that can change it and of every conversation creation or fork, and the epoch fence appends one for
+each turn a restart ended, so `followSummaries` reports the live turn of every conversation. A
+summary is read when it is sent, so quick changes coalesce into the latest state. `followSummaries` reads only the summary rows after
+its cursor (`agent_chat_projection_events_summaries`, created on open for an existing ledger), so a
+commit that changes no summary does not wake its follower. A background child's
+request can outlive its turn; `liveTurn` is then `null` unless another turn runs.
 
 # Provider usage
 

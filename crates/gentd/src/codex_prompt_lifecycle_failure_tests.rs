@@ -22,9 +22,9 @@ use crate::codex_prompt_lifecycle::{CodexPromptDispatchOutcome, CodexPromptLifec
 use crate::codex_prompt_lifecycle_tests::{Resolver, Runner, compatibility, profile};
 use crate::public_driver_runtime::PublicDriversRuntime;
 
-type Host = CodexPromptLifecycle<SqliteLedger, Runner, Resolver>;
+pub(crate) type Host = CodexPromptLifecycle<SqliteLedger, Runner, Resolver>;
 
-fn started_host(directory: &std::path::Path) -> (SqliteLedger, Runner, Host) {
+pub(crate) fn started_host(directory: &std::path::Path) -> (SqliteLedger, Runner, Host) {
     let ledger = SqliteLedger::in_memory().unwrap();
     let conversation_id = AgentChatConversationId("conversation-a".into());
     ledger

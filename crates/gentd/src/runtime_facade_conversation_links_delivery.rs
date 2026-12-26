@@ -109,16 +109,30 @@ impl RuntimeFacade {
             .conversation_projection_head()
             .map_err(ledger_error)?;
         let mut seen = ledger.commit_count();
-        let mut results = self.probe(conversation_ids, MAX_CONVERSATION_WAIT_REPLY_BYTES)?;
-        while !results.iter().all(|result| result.target.is_settled())
-            && !ledger
-                .conversation_halted_since(&from_conversation_id.0, since)
-                .map_err(ledger_error)?
-            && ledger.wait_for_commit(&mut seen, deadline)
-        {
-            results = self.probe(conversation_ids, MAX_CONVERSATION_WAIT_REPLY_BYTES)?;
-        }
-        let timed_out = !results.iter().all(|result| result.target.is_settled());
+        let mut message_waiting = false;
+        let results = loop {
+            let settled = ledger
+                .conversations_settled(conversation_ids)
+                .map_err(ledger_error)?;
+            if !settled
+                && !ledger
+                    .conversation_halted_since(&from_conversation_id.0, since)
+                    .map_err(ledger_error)?
+            {
+                message_waiting = ledger
+                    .message_joins_since(&from_conversation_id.0, since)
+                    .map_err(ledger_error)?;
+                if !message_waiting && ledger.wait_for_commit(&mut seen, deadline) {
+                    continue;
+                }
+            }
+            let results = self.probe(conversation_ids, MAX_CONVERSATION_WAIT_REPLY_BYTES)?;
+            if !settled || results.iter().all(|result| result.target.is_settled()) {
+                break results;
+            }
+        };
+        let timed_out =
+            !message_waiting && !results.iter().all(|result| result.target.is_settled());
         let host_epoch = self.host_epoch()?;
         self.collect_delegations(&from.conversation_id, &results, host_epoch, since)?;
         self.conversation_links()?
@@ -139,6 +153,7 @@ impl RuntimeFacade {
             from_conversation_id: from_conversation_id.clone(),
             results,
             timed_out,
+            message_waiting,
         }])
     }
 
@@ -150,6 +165,7 @@ impl RuntimeFacade {
         timeout_seconds: u32,
     ) -> Result<AwaitedConversation, AgentChatIntentError> {
         let ledger = self.conversation_links()?;
+        let awaited = std::slice::from_ref(child);
         let mut deadline =
             Instant::now() + Duration::from_secs(u64::from(bounded_wait_seconds(timeout_seconds)));
         let mut seen = ledger.commit_count();
@@ -165,18 +181,30 @@ impl RuntimeFacade {
                 self.arm_wake(&child.0, since)?;
                 self.interrupt_halted_delegations()?;
             }
-            let result = self
-                .probe(
-                    std::slice::from_ref(child),
-                    MAX_CONVERSATION_RUN_REPLY_BYTES,
-                )?
-                .remove(0);
-            let timed_out = !result.target.is_settled();
-            if !timed_out || !ledger.wait_for_commit(&mut seen, deadline) {
-                if timed_out && !armed {
+            let settled = ledger
+                .conversations_settled(awaited)
+                .map_err(ledger_error)?;
+            let message_waiting = !settled
+                && !armed
+                && ledger
+                    .message_joins_since(&parent.0, since)
+                    .map_err(ledger_error)?;
+            if settled || message_waiting || !ledger.wait_for_commit(&mut seen, deadline) {
+                let result = self
+                    .probe(awaited, MAX_CONVERSATION_RUN_REPLY_BYTES)?
+                    .remove(0);
+                let answered = result.target.is_settled();
+                if settled && !answered {
+                    continue;
+                }
+                if !answered && !armed {
                     self.arm_wake(&child.0, since)?;
                 }
-                return Ok(AwaitedConversation { result, timed_out });
+                return Ok(AwaitedConversation {
+                    result,
+                    timed_out: !answered && !message_waiting,
+                    message_waiting,
+                });
             }
         }
     }
@@ -224,21 +252,22 @@ impl RuntimeFacade {
         conversation_ids
             .iter()
             .map(|conversation_id| {
+                let settled = self
+                    .conversation_links()?
+                    .conversations_settled(std::slice::from_ref(conversation_id))
+                    .map_err(ledger_error)?;
                 let state = self.thread_state(conversation_id)?;
                 let label = self.conversation_label(&state.conversation_id);
-                let delegating = self
-                    .conversation_links()?
-                    .awaits_delegations(&state.conversation_id)
-                    .map_err(ledger_error)?;
+                let phase = if settled || state.is_running() {
+                    state.phase
+                } else {
+                    Some(DurableTurnPhase::Active)
+                };
                 Ok(ConversationWaitResult {
                     target: ConversationWaitTarget {
                         conversation_id: state.conversation_id,
                         label,
-                        phase: if delegating {
-                            Some(DurableTurnPhase::Active)
-                        } else {
-                            state.phase
-                        },
+                        phase,
                     },
                     reply: state
                         .last_assistant_text

@@ -6,11 +6,12 @@ use gent_protocol::{
     ConversationStatusFrame, ConversationTimelineFrame, write_json_frame,
 };
 use gent_types::CapabilitySet;
+use serde::Serialize;
 use serde_json::Value;
 use tokio::io::AsyncWrite;
 
 use crate::api::RuntimeApi;
-use crate::transport::write_error;
+use crate::transport::{off_runtime, write_error};
 
 pub(crate) mod state;
 
@@ -31,21 +32,36 @@ where
             limit,
         }) = serde_json::from_value(raw.clone())
         {
-            return write_content(stream, runtime, &conversation_id, before, limit).await;
+            return answer(stream, runtime, move |runtime| {
+                runtime
+                    .conversation_content(&conversation_id, before, limit)
+                    .map(ConversationContentFrame::Page)
+            })
+            .await;
         }
     }
     if supports(capabilities, CONVERSATION_STATUS_CAPABILITY) {
         if let Ok(ConversationStatusFrame::Request { conversation_id }) =
             serde_json::from_value(raw.clone())
         {
-            return write_status(stream, runtime, &conversation_id).await;
+            return answer(stream, runtime, move |runtime| {
+                runtime
+                    .conversation_status(&conversation_id)
+                    .map(ConversationStatusFrame::Status)
+            })
+            .await;
         }
     }
     if supports(capabilities, CONVERSATION_TIMELINE_CAPABILITY) {
         if let Ok(ConversationTimelineFrame::TimelineRequest { conversation_id }) =
             serde_json::from_value(raw.clone())
         {
-            return write_timeline(stream, runtime, &conversation_id).await;
+            return answer(stream, runtime, move |runtime| {
+                runtime
+                    .conversation_timeline(&conversation_id)
+                    .map(ConversationTimelineFrame::Timeline)
+            })
+            .await;
         }
     }
     if supports(capabilities, CONVERSATION_INDEX_CAPABILITY)
@@ -54,73 +70,26 @@ where
             Ok(ConversationIndexFrame::Request)
         )
     {
-        return write_index(stream, runtime).await;
+        return answer(stream, runtime, |runtime| {
+            runtime.conversations().map(ConversationIndexFrame::Index)
+        })
+        .await;
     }
     Ok(false)
 }
 
-async fn write_content<S, R>(
+async fn answer<S, R, F>(
     stream: &mut S,
     runtime: &R,
-    conversation_id: &str,
-    before: Option<gent_types::ConversationContentCursor>,
-    limit: u16,
+    read: impl FnOnce(R) -> Result<F, String> + Send + 'static,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
 where
     S: AsyncWrite + Unpin,
     R: RuntimeApi,
+    F: Serialize + Send + 'static,
 {
-    match runtime.conversation_content(conversation_id, before, limit) {
-        Ok(page) => write_json_frame(stream, &ConversationContentFrame::Page(page)).await?,
-        Err(message) => write_error(stream, "invalidRequest", &message).await?,
-    }
-    Ok(true)
-}
-
-async fn write_index<S, R>(
-    stream: &mut S,
-    runtime: &R,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
-where
-    S: AsyncWrite + Unpin,
-    R: RuntimeApi,
-{
-    match runtime.conversations() {
-        Ok(index) => write_json_frame(stream, &ConversationIndexFrame::Index(index)).await?,
-        Err(message) => write_error(stream, "invalidRequest", &message).await?,
-    }
-    Ok(true)
-}
-
-async fn write_status<S, R>(
-    stream: &mut S,
-    runtime: &R,
-    conversation_id: &str,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
-where
-    S: AsyncWrite + Unpin,
-    R: RuntimeApi,
-{
-    match runtime.conversation_status(conversation_id) {
-        Ok(status) => write_json_frame(stream, &ConversationStatusFrame::Status(status)).await?,
-        Err(message) => write_error(stream, "invalidRequest", &message).await?,
-    }
-    Ok(true)
-}
-
-async fn write_timeline<S, R>(
-    stream: &mut S,
-    runtime: &R,
-    conversation_id: &str,
-) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
-where
-    S: AsyncWrite + Unpin,
-    R: RuntimeApi,
-{
-    match runtime.conversation_timeline(conversation_id) {
-        Ok(timeline) => {
-            write_json_frame(stream, &ConversationTimelineFrame::Timeline(timeline)).await?;
-        }
+    match off_runtime(runtime, read).await? {
+        Ok(frame) => write_json_frame(stream, &frame).await?,
         Err(message) => write_error(stream, "invalidRequest", &message).await?,
     }
     Ok(true)
@@ -136,25 +105,43 @@ mod collision_tests;
 #[cfg(test)]
 mod tests {
     use gent_protocol::{
-        CONVERSATION_INDEX_CAPABILITY, ConversationIndexFrame, DecisionRecoveryEvidence,
-        DecisionSubmission, DependencyActionRequest, DependencyActionResult, DependencyPlan,
-        DependencyPlanRequest, Hello, PublicRunInterruptRequest, PublicRunResponse,
-        PublicRunResumeRequest, PublicRunStartRequest, WireFrame, read_frame, read_json_frame,
-        write_frame, write_json_frame,
+        CONVERSATION_CONTENT_CAPABILITY, CONVERSATION_INDEX_CAPABILITY,
+        CONVERSATION_STATUS_CAPABILITY, CONVERSATION_TIMELINE_CAPABILITY, ConversationContentFrame,
+        ConversationIndexFrame, ConversationStatusFrame, ConversationTimelineFrame,
+        DecisionRecoveryEvidence, DecisionSubmission, DependencyActionRequest,
+        DependencyActionResult, DependencyPlan, DependencyPlanRequest, Hello,
+        PublicRunInterruptRequest, PublicRunResponse, PublicRunResumeRequest,
+        PublicRunStartRequest, WireFrame, read_frame, read_json_frame, write_frame,
+        write_json_frame,
     };
     use gent_types::{
         CapabilitySet, Command, ConversationListItem, ConversationStatus, ConversationTimeline,
         DecisionCommand, DecisionSettlement, DoctorReport, EventPage, HostStatus, PROTOCOL_MAX,
         PROTOCOL_MIN, Receipt,
     };
+    use std::{
+        sync::{Arc, Mutex},
+        thread::ThreadId,
+    };
+
     use tokio::io::duplex;
 
     use crate::api::RuntimeApi;
     use crate::transport::serve_connection;
 
-    #[derive(Clone)]
+    #[derive(Clone, Default)]
     struct IndexRuntime {
         unavailable: bool,
+        readers: Arc<Mutex<Vec<ThreadId>>>,
+    }
+
+    impl IndexRuntime {
+        fn reading(&self) {
+            self.readers
+                .lock()
+                .unwrap()
+                .push(std::thread::current().id());
+        }
     }
 
     impl RuntimeApi for IndexRuntime {
@@ -208,9 +195,11 @@ mod tests {
             Err("not used".into())
         }
         fn conversation_status(&self, _: &str) -> Result<ConversationStatus, String> {
+            self.reading();
             Err("not used".into())
         }
         fn conversations(&self) -> Result<Vec<ConversationListItem>, String> {
+            self.reading();
             if self.unavailable {
                 return Err("ledger unavailable".into());
             }
@@ -220,6 +209,16 @@ mod tests {
             }])
         }
         fn conversation_timeline(&self, _: &str) -> Result<ConversationTimeline, String> {
+            self.reading();
+            Err("not used".into())
+        }
+        fn conversation_content(
+            &self,
+            _: &str,
+            _: Option<gent_types::ConversationContentCursor>,
+            _: u16,
+        ) -> Result<gent_types::ConversationContentPage, String> {
+            self.reading();
             Err("not used".into())
         }
     }
@@ -235,10 +234,7 @@ mod tests {
     #[tokio::test]
     async fn index_is_negotiated_and_returns_only_content_free_items() {
         let (mut client, server) = duplex(1024);
-        let task = tokio::spawn(serve_connection(
-            server,
-            IndexRuntime { unavailable: false },
-        ));
+        let task = tokio::spawn(serve_connection(server, IndexRuntime::default()));
         write_frame(&mut client, &hello(vec![CONVERSATION_INDEX_CAPABILITY]))
             .await
             .unwrap();
@@ -259,12 +255,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_conversation_read_leaves_the_async_worker_free() {
+        let capabilities = CapabilitySet(
+            [
+                CONVERSATION_CONTENT_CAPABILITY,
+                CONVERSATION_STATUS_CAPABILITY,
+                CONVERSATION_TIMELINE_CAPABILITY,
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        );
+        let index = CapabilitySet(vec![CONVERSATION_INDEX_CAPABILITY.into()]);
+        let conversation_id = "conversation-1".to_owned();
+        for (capabilities, request) in [
+            (
+                &capabilities,
+                serde_json::to_value(ConversationContentFrame::Request {
+                    conversation_id: conversation_id.clone(),
+                    before: None,
+                    limit: 10,
+                }),
+            ),
+            (
+                &capabilities,
+                serde_json::to_value(ConversationStatusFrame::Request {
+                    conversation_id: conversation_id.clone(),
+                }),
+            ),
+            (
+                &capabilities,
+                serde_json::to_value(ConversationTimelineFrame::TimelineRequest {
+                    conversation_id,
+                }),
+            ),
+            (
+                &index,
+                serde_json::to_value(ConversationIndexFrame::Request),
+            ),
+        ] {
+            let request = request.unwrap();
+            let runtime = IndexRuntime::default();
+            let (_client, mut server) = duplex(1024);
+            assert!(
+                super::dispatch(&mut server, &runtime, capabilities, &request)
+                    .await
+                    .unwrap()
+            );
+            let readers = runtime.readers.lock().unwrap();
+            assert_eq!(readers.len(), 1, "{request}");
+            assert_ne!(readers[0], std::thread::current().id(), "{request}");
+        }
+    }
+
+    #[tokio::test]
     async fn index_request_without_negotiated_capability_is_rejected() {
         let (mut client, server) = duplex(1024);
-        let task = tokio::spawn(serve_connection(
-            server,
-            IndexRuntime { unavailable: false },
-        ));
+        let task = tokio::spawn(serve_connection(server, IndexRuntime::default()));
         write_frame(&mut client, &hello(Vec::new())).await.unwrap();
         let _ = read_frame(&mut client).await.unwrap();
         write_json_frame(&mut client, &ConversationIndexFrame::Request)
@@ -281,7 +327,13 @@ mod tests {
     #[tokio::test]
     async fn index_runtime_failure_returns_a_protocol_error_without_side_effects() {
         let (mut client, server) = duplex(1024);
-        let task = tokio::spawn(serve_connection(server, IndexRuntime { unavailable: true }));
+        let task = tokio::spawn(serve_connection(
+            server,
+            IndexRuntime {
+                unavailable: true,
+                ..IndexRuntime::default()
+            },
+        ));
         write_frame(&mut client, &hello(vec![CONVERSATION_INDEX_CAPABILITY]))
             .await
             .unwrap();

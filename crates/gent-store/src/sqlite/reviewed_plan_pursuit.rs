@@ -27,41 +27,28 @@ pub(super) fn current(
 }
 
 const AWAITING_REVIEW: &str = concat!(
-    "SELECT t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) FROM agent_chat_run_selections s CROSS JOIN turns t ON t.run_id = s.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ",
+    "SELECT conversation_id, run_id, turn_id, content FROM (SELECT t.rowid AS position, t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) AS content FROM agent_chat_run_selections s CROSS JOIN turns t ON t.run_id = s.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ",
     visible_turn!("t.turn_id"),
-    " AND t.turn_id NOT IN (SELECT a.source_turn_id FROM reviewed_plan_artifacts a) ORDER BY t.rowid ASC LIMIT ?1"
+    " AND t.turn_id NOT IN (SELECT a.source_turn_id FROM reviewed_plan_artifacts a)) WHERE trim(content, ?2) <> '' ORDER BY position ASC LIMIT ?1"
 );
+const WHITESPACE: &str = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
 
 pub(super) fn turns_awaiting_review(connection: &Connection) -> Result<Vec<PlanTurn>, LedgerError> {
-    let mut statement = connection.prepare(AWAITING_REVIEW).map_err(storage_error)?;
-    let rows = statement
-        .query_map(
-            [i64::try_from(MAX_PLAN_PURSUIT_BATCH).unwrap_or(i64::MAX)],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                ))
-            },
-        )
+    let limit = i64::try_from(MAX_PLAN_PURSUIT_BATCH).unwrap_or(i64::MAX);
+    connection
+        .prepare_cached(AWAITING_REVIEW)
         .map_err(storage_error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(storage_error)?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(conversation_id, run_id, turn_id, content)| {
-            content
-                .filter(|content| !content.trim().is_empty())
-                .map(|content| PlanTurn {
-                    conversation_id: AgentChatConversationId(conversation_id),
-                    run_id: AgentChatRunId(run_id),
-                    turn_id,
-                    content,
-                })
+        .query_map(params![limit, WHITESPACE], |row| {
+            Ok(PlanTurn {
+                conversation_id: AgentChatConversationId(row.get(0)?),
+                run_id: AgentChatRunId(row.get(1)?),
+                turn_id: row.get(2)?,
+                content: row.get(3)?,
+            })
         })
-        .collect())
+        .map_err(storage_error)?
+        .collect::<Result<_, _>>()
+        .map_err(storage_error)
 }
 
 pub(super) fn publish(connection: &Connection, plan: &PlanArtifact) -> Result<(), LedgerError> {

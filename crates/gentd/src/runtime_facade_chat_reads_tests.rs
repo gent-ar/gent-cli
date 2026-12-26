@@ -116,6 +116,43 @@ fn a_summary_that_cannot_be_read_fails_the_follow_instead_of_marking_the_record(
 }
 
 #[test]
+fn a_page_of_summary_events_reads_the_summary_once() {
+    let reads = std::cell::Cell::new(0);
+    let summary = super::read_once(|| {
+        reads.set(reads.get() + 1);
+        Ok::<_, String>(current_summary())
+    });
+    let events = (1..=50)
+        .map(|cursor| AgentChatProjectionEvent {
+            cursor,
+            source_event_id: format!("summary:{cursor}"),
+            kind: "summary".into(),
+            payload: json!({"runId": format!("run-{cursor}")}),
+        })
+        .collect();
+    let served = deltas(events, &summary).unwrap();
+    assert_eq!(reads.get(), 1);
+    assert_eq!(
+        served,
+        (1..=50)
+            .map(|cursor| AgentChatProjectionDelta::Summary {
+                cursor: gent_protocol::ProjectionCursor { value: cursor },
+                run_id: format!("run-{cursor}"),
+                summary: Box::new(current_summary()),
+            })
+            .collect::<Vec<_>>()
+    );
+}
+
+fn current_summary() -> gent_types::AgentChatConversationSummary {
+    serde_json::from_value(json!({
+        "conversationId": "conversation-1", "title": "Current", "updatedAtUnixMs": 1,
+        "selection": {"provider": "claude", "model": "haiku", "effort": "medium", "mode": "agent"},
+    }))
+    .unwrap()
+}
+
+#[test]
 fn a_snapshot_window_keeps_its_readable_records_and_lists_the_unreadable_ones() {
     let (readable, unreadable) = readable_and_unreadable(
         vec![

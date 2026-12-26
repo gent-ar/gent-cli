@@ -127,3 +127,52 @@ fn a_usage_limit_failure_carries_the_reset_time_of_the_exhausted_window() {
         )))
     );
 }
+
+#[test]
+fn a_steer_codex_reads_is_reported_before_the_session_goes_idle() {
+    let (mut driver, _) = CodexTurnDriver::start(config(), "first").unwrap();
+    let receive = |driver: &mut CodexTurnDriver, frames: &[&str]| {
+        frames
+            .iter()
+            .flat_map(|frame| driver.receive(frame.as_bytes()).unwrap())
+            .filter(|effect| {
+                matches!(
+                    effect,
+                    CodexTurnEffect::Steer(_) | CodexTurnEffect::SessionState { .. }
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    receive(
+        &mut driver,
+        &[
+            r#"{"id":1,"result":{}}"#,
+            r#"{"id":2,"result":{"thread":{"id":"thread-private"}}}"#,
+            r#"{"id":3,"result":{"turn":{"id":"turn-1"}}}"#,
+            r#"{"method":"item/started","params":{"item":{"type":"commandExecution","id":"exec-1","command":"sleep 9","status":"inProgress"},"threadId":"thread-private","turnId":"turn-1"}}"#,
+            r#"{"method":"thread/status/changed","params":{"threadId":"thread-private","status":{"type":"idle"}}}"#,
+            r#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-1","status":"completed"}}}"#,
+            r#"{"method":"thread/status/changed","params":{"threadId":"thread-private","status":{"type":"active","activeFlags":[]}}}"#,
+            r#"{"method":"turn/started","params":{"threadId":"thread-private","turn":{"id":"turn-2"}}}"#,
+        ],
+    );
+    driver.steer("message-1", "also this", &[]).unwrap();
+    assert_eq!(
+        receive(
+            &mut driver,
+            &[
+                r#"{"id":4,"result":{"turnId":"turn-2"}}"#,
+                r#"{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"exec-1","command":"sleep 9","status":"completed","exitCode":0},"threadId":"thread-private","turnId":"turn-1"}}"#,
+                r#"{"method":"item/started","params":{"threadId":"thread-private","turnId":"turn-2","item":{"type":"userMessage","id":"item","clientId":"message-1","content":[]}}}"#,
+                r#"{"method":"thread/status/changed","params":{"threadId":"thread-private","status":{"type":"idle"}}}"#,
+                r#"{"method":"turn/completed","params":{"threadId":"thread-private","turn":{"id":"turn-2","status":"completed"}}}"#,
+            ],
+        ),
+        [
+            CodexTurnEffect::Steer(gent_drivers::codex_session::CodexSteerOutcome::Consumed {
+                message_id: "message-1".into(),
+            }),
+            CodexTurnEffect::SessionState { idle: true },
+        ]
+    );
+}

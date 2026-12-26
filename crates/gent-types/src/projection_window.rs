@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AgentChatProjectionEvent, TurnRecord};
 
+pub const IMPORTED_TURN_PREFIX: &str = "historical-import:";
 pub const MAX_TURN_CURSOR_PAGE: u16 = 200;
 pub const MAX_PROJECTION_WINDOW_CARRY: usize = 4096;
 pub const MAX_PROJECTION_WINDOW_EVENTS: u32 = 10_000;

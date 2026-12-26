@@ -76,7 +76,7 @@ impl StandaloneReadiness {
         let Err(error) = super::StandalonePromptRelease::release(self, prompt) else {
             return true;
         };
-        if matches!(error, DriveFailure::StorageFull) {
+        if super::admission_deferred(&error) {
             return false;
         }
         let reason = crate::local_model_events::failure_for(&error.to_string());

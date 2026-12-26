@@ -77,7 +77,7 @@ fn answered(text: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_chosen_account_and_model_write_the_text_of_the_staged_change() {
+async fn the_default_account_and_the_chosen_model_write_the_text_of_the_staged_change() {
     let data = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let (_directory, root) = repository();
@@ -88,8 +88,9 @@ async fn the_chosen_account_and_model_write_the_text_of_the_staged_change() {
         gent_types::AgentChatProvider::Claude,
         "Work",
     );
+    accounts(data.path()).make_default(gent_types::AgentChatProvider::Claude, &account);
     let mut client = connect(&runtime, &TEXT).await;
-    let request = write_text(&root, &json!({"accountId": account}));
+    let request = write_text(&root, &json!({}));
 
     let nothing = exchange(&mut client, &request).await;
     assert_eq!(nothing["body"]["code"], "nothingToDescribe", "{nothing}");
@@ -113,6 +114,11 @@ async fn the_chosen_account_and_model_write_the_text_of_the_staged_change() {
     let asked = std::fs::read_to_string(tools.path().join("asked")).unwrap();
     assert!(asked.contains("staged line") && !asked.contains("not staged"));
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+
+    let original = write_text(&root, &json!({"accountId": "default"}));
+    assert_eq!(exchange(&mut client, &original).await["type"], "gitReply");
+    let arguments = std::fs::read_to_string(tools.path().join("arguments")).unwrap();
+    assert!(!arguments.contains(&account), "{arguments}");
 
     let status = json!({"type": "gitRequest", "body": {
         "requestId": "status-1", "directory": root, "operation": {"kind": "status"}

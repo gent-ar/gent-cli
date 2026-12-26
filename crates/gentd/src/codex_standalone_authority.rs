@@ -38,6 +38,7 @@ pub(crate) struct StandaloneCodexConfig {
     pub(crate) mcp_config: Option<PathBuf>,
     pub(crate) mcp_injection: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
     pub(crate) accounts: Option<crate::provider_accounts::ProviderAccounts>,
+    pub(crate) subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels,
 }
 
 type StandaloneCodexRunner<L> = CodexPromptRunner<L, <L as ProcessLauncher>::Process>;
@@ -190,6 +191,7 @@ where
     )?
     .with_internal_mcp(config.mcp_injection.clone())
     .with_accounts(config.accounts.clone())
+    .with_subagents(config.subagents.clone())
     .with_launch_observer(snapshots)
     .with_attachment_roots(
         config.data_dir.join("attachments"),

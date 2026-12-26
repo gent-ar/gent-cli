@@ -122,14 +122,9 @@ impl Ends<'_> {
         }
         let derived = self
             .connection
-            .query_row(
-                &format!(
-                    "SELECT {} FROM turns t WHERE t.conversation_id = ?1 ORDER BY t.rowid DESC LIMIT 1",
-                    liveness::turn_phase("t")
-                ),
-                [child],
-                |row| decode_phase(&row.get::<_, String>(0)?),
-            )
+            .query_row(&liveness::latest_turn_phase("?1"), [child], |row| {
+                decode_phase(&row.get::<_, String>(0)?)
+            })
             .optional()
             .map_err(storage_error)?;
         Ok(derived

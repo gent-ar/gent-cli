@@ -53,6 +53,7 @@ impl crate::runtime_facade::ModelCatalogPort for Catalog {
             availability: ProviderAvailability::Ready,
             listing: ModelListing::Ready,
             models,
+            subagents: None,
         };
         Ok(ModelCatalogFrame::ModelCatalog {
             request_id,

@@ -41,7 +41,7 @@ impl TranscriptRuntime {
 }
 
 impl TranscriptPort for TranscriptRuntime {
-    fn commits(&self) -> watch::Receiver<u64> {
+    fn wakes(&self, _: &str) -> watch::Receiver<u64> {
         self.commits.subscribe()
     }
 

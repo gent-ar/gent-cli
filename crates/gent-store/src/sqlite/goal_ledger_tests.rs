@@ -8,8 +8,9 @@ use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
     AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptOrigin, AgentChatPromptSaved,
     AgentChatProvider, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
-    ConversationActivityFact, ConversationActivityScope, GoalDispatchState, GoalRecord, GoalStatus,
-    HostEpoch, PromptHoldReason, ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
+    ConversationActivityFact, ConversationActivityScope, GoalConversationActivity,
+    GoalDispatchState, GoalRecord, GoalStatus, HostEpoch, PromptHoldReason, ReceiptId,
+    ToolActivity, ToolPhase, WorkspaceRecord,
 };
 use rusqlite::params;
 
@@ -277,15 +278,24 @@ fn turn_observations_expose_continuations_dispatch_and_usage() {
 #[test]
 fn goal_c1_a_provider_started_turn_keeps_the_conversation_busy() {
     let ledger = ledger();
-    assert!(!ledger.goal_conversation_busy("conversation-1").unwrap());
+    assert_eq!(
+        ledger.goal_conversation_activity("conversation-1").unwrap(),
+        GoalConversationActivity::Quiet
+    );
     let turn = ledger
         .start_provider_turn("conversation-1", "run-1", HostEpoch(1))
         .unwrap();
-    assert!(ledger.goal_conversation_busy("conversation-1").unwrap());
+    assert_eq!(
+        ledger.goal_conversation_activity("conversation-1").unwrap(),
+        GoalConversationActivity::Working
+    );
     ledger
         .settle_provider_turn(&turn, HostEpoch(1), gent_types::DurableTurnPhase::Completed)
         .unwrap();
-    assert!(!ledger.goal_conversation_busy("conversation-1").unwrap());
+    assert_eq!(
+        ledger.goal_conversation_activity("conversation-1").unwrap(),
+        GoalConversationActivity::Quiet
+    );
 }
 
 #[test]

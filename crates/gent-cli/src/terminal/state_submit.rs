@@ -1,6 +1,6 @@
 use super::{
     UiCommand, UiEffect, UiRequest, UiState,
-    attachments::{attach, attachment_command, existing_file_path},
+    attachments::{attach_input, attachment_command, existing_file_paths},
     notices::notice,
     permissions, search, selection_commands, state_automations, state_documents, state_templates,
     state_thinking_commands,
@@ -20,8 +20,8 @@ pub(super) fn submit(state: &mut UiState) -> UiEffect {
     if text.is_empty() {
         return UiEffect::Continue;
     }
-    if let Some(path) = existing_file_path(&text) {
-        return attach(state, path);
+    if let Some(paths) = existing_file_paths(&text) {
+        return attach_input(state, paths);
     }
     if let Some((name, argument)) = gent_types::slash_command(&text) {
         return command(state, name, argument);

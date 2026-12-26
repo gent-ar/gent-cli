@@ -207,7 +207,9 @@ fn providers(catalog: Option<&ModelCatalog>) -> Value {
             json!({
                 "provider": entry.provider,
                 "availability": json!(entry.availability)["state"],
-                "defaultModel": entry.models.iter().find(|model| model.is_default).map(|model| &model.id),
+                "defaultModel": entry.subagent_model().map(|choice| &choice.model).or_else(|| {
+                    entry.models.iter().find(|model| model.is_default).map(|model| &model.id)
+                }),
                 "models": entry.models.iter().map(|model| &model.id).collect::<Vec<_>>(),
             })
         })

@@ -46,6 +46,11 @@ impl ModelCatalogPort for RecordingPort {
                         overflow: true,
                         ..CatalogModel::default()
                     }],
+                    subagents: Some(gent_protocol::model_catalog::ProviderSubagents {
+                        reach: gent_protocol::model_catalog::SubagentDefaultReach::AllSubagents,
+                        choice: None,
+                        unavailable: false,
+                    }),
                 }],
             },
         })
@@ -176,4 +181,41 @@ async fn a_runtime_without_a_catalog_answers_with_a_typed_error() {
         panic!("expected an error");
     };
     assert_eq!(code, "modelCatalogUnavailable");
+}
+
+#[tokio::test]
+async fn sub_agent_models_need_their_negotiated_capability() {
+    let request = json!({"type": "setSubagentModel", "body": {
+        "requestId": "catalog-1", "provider": "claude", "choice": {"model": "haiku"}}});
+    for negotiates in [false, true] {
+        let mut negotiated = capabilities();
+        if negotiates {
+            negotiated
+                .0
+                .push(super::MODEL_CATALOG_SUBAGENTS_CAPABILITY.into());
+        }
+        let port = Arc::new(RecordingPort::default());
+        let (mut reader, mut writer) = duplex(4096);
+        for frame in [&request, &read_request()] {
+            dispatch_port(
+                &mut writer,
+                Some(Arc::clone(&port) as Arc<dyn ModelCatalogPort>),
+                &negotiated,
+                frame,
+            )
+            .await
+            .unwrap();
+        }
+        let changes = port
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|frame| matches!(frame, ModelCatalogFrame::SetSubagentModel { .. }))
+            .count();
+        assert_eq!(changes, usize::from(negotiates));
+        let reply: serde_json::Value = read_json_frame(&mut reader).await.unwrap();
+        let entry = &reply["body"]["catalog"]["providers"][0];
+        assert_eq!(entry.get("subagents").is_some(), negotiates);
+    }
 }

@@ -263,6 +263,8 @@ pub enum AgentChatIntentFrame {
         from_conversation_id: AgentChatConversationId,
         results: Vec<ConversationWaitResult>,
         timed_out: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        message_waiting: bool,
     },
     ListLinkedConversations {
         request_id: AgentChatRequestId,

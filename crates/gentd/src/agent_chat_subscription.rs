@@ -4,6 +4,7 @@ use gent_protocol::{
     AgentChatIntentFrame, AgentChatSubscriptionEnd, AgentChatTranscriptFrame, MAX_FRAME_BYTES,
     read_json_frame, write_json_frame,
 };
+use gent_store::LedgerWake;
 use gent_types::{AgentChatConversationId, AgentChatRequestId, NormalizedTranscriptPage};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -27,7 +28,7 @@ where
     R: TranscriptPort,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
-    let mut commits = runtime.commits();
+    let mut commits = runtime.wakes(&conversation_id.0);
     let mut cursor = after_cursor;
     loop {
         commits.borrow_and_update();
@@ -84,7 +85,7 @@ where
 }
 
 pub(crate) trait TranscriptPort: Clone + Send + Sync + 'static {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64>;
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64>;
     fn transcript(
         &self,
         frame: AgentChatTranscriptFrame,
@@ -92,8 +93,8 @@ pub(crate) trait TranscriptPort: Clone + Send + Sync + 'static {
 }
 
 impl<R: RuntimeApi> TranscriptPort for R {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.ledger_commits()
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64> {
+        self.ledger_wakes(LedgerWake::Conversation(conversation_id))
     }
 
     fn transcript(

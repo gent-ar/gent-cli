@@ -18,7 +18,7 @@ struct Owner {
 }
 
 impl super::ProjectionFollowPort for Owner {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
+    fn wakes(&self, _: &str) -> tokio::sync::watch::Receiver<u64> {
         self.commits.subscribe()
     }
 

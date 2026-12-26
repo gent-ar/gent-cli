@@ -1,22 +1,20 @@
-//! Common durable recording of one already-normalized Claude or Codex wire fact.
+//! Common durable recording of already-normalized Claude or Codex wire facts.
 //!
 //! This adapter creates one daemon-owned atomic ledger batch before a future session supervisor
 //! may publish a delta. It accepts no raw provider output or provider-native session identity.
 
 use gent_drivers::public_protocol::PublicWireFact;
-use gent_ports::{Ledger, NormalizedSessionBatchLedger};
+use gent_ports::NormalizedSessionBatchLedger;
 use gent_runtime::RuntimeError;
 use gent_types::{
     HostEpoch, NormalizedProviderEvent, NormalizedSessionBatch, NormalizedSessionLifecycle,
     NormalizedTranscriptAppend,
 };
 
-use super::PublicDriversRuntime;
-
 #[path = "session_mapping.rs"]
 mod mapping;
 
-pub(crate) use mapping::{activity_for_lifecycle, transcript_content, transcript_event_id};
+pub(crate) use mapping::activity_for_lifecycle;
 
 pub(crate) fn recorded_wire_fact(
     noticed: &mut std::collections::BTreeSet<String>,
@@ -42,7 +40,7 @@ pub(crate) fn recorded_wire_fact(
             })
         })
 }
-use mapping::{activity, terminal};
+use mapping::{activity, transcript_content, transcript_event_id};
 
 /// Daemon-owned identities and a provider-normalized fact for one durable recording batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,47 +55,44 @@ pub(crate) struct NormalizedSessionFact {
     pub(crate) fact: PublicWireFact,
 }
 
-/// Cursors allocated by the durable parts of one normalized session recording.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct NormalizedSessionRecord {
-    pub(crate) lifecycle_cursor: Option<u64>,
-    pub(crate) transcript_cursor: Option<u64>,
-    pub(crate) activity_cursor: Option<u64>,
-    pub(crate) terminal_signal: bool,
+fn joined(facts: Vec<NormalizedSessionFact>) -> Vec<NormalizedSessionFact> {
+    let mut joined: Vec<NormalizedSessionFact> = Vec::with_capacity(facts.len());
+    for next in facts {
+        if !joined.last_mut().is_some_and(|last| absorbed(last, &next)) {
+            joined.push(next);
+        }
+    }
+    joined
 }
 
-impl<L, D, R> PublicDriversRuntime<L, D, R>
-where
-    L: Clone
-        + Ledger
-        + gent_ports::RunLifecycleFactLedger
-        + gent_ports::ConversationActivityLedger
-        + gent_ports::TranscriptLedger
-        + gent_ports::AgentChatPromptDispatchLedger
-        + NormalizedSessionBatchLedger,
-    D: gent_ports::PublicProviderRunner + Clone,
-    R: gent_ports::PublicProviderResolver,
-{
-    /// Atomically persists lifecycle, transcript, and activity records for a normalized provider fact.
-    ///
-    /// It intentionally does not settle a prompt: the lifecycle owner must observe a terminal
-    /// signal and prove its process/session is drained before calling the existing settlement API.
-    pub(crate) fn record_normalized_session(
-        &self,
-        coordinator_id: &str,
-        input: &NormalizedSessionFact,
-    ) -> Result<NormalizedSessionRecord, RuntimeError> {
-        validate(input)?;
-        let record = self
-            .ledger
-            .append_normalized_session_batch(&batch(coordinator_id, input)?)?;
-        Ok(NormalizedSessionRecord {
-            lifecycle_cursor: record.lifecycle_cursor,
-            transcript_cursor: record.transcript_cursor,
-            activity_cursor: record.activity_cursor,
-            terminal_signal: terminal(&input.fact),
-        })
+fn absorbed(last: &mut NormalizedSessionFact, next: &NormalizedSessionFact) -> bool {
+    match (&mut last.fact, &next.fact) {
+        (PublicWireFact::Event(event), PublicWireFact::Event(more)) => {
+            last.run_id == next.run_id
+                && last.turn_id == next.turn_id
+                && event.absorb_fragment(more)
+        }
+        _ => false,
     }
+}
+
+pub(crate) fn record_session_facts(
+    ledger: &impl NormalizedSessionBatchLedger,
+    coordinator_id: &str,
+    facts: Vec<NormalizedSessionFact>,
+) -> Result<(), RuntimeError> {
+    if facts.is_empty() {
+        return Ok(());
+    }
+    let batches = joined(facts)
+        .iter()
+        .map(|input| {
+            validate(input)?;
+            batch(coordinator_id, input)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ledger.append_normalized_session_batches(&batches)?;
+    Ok(())
 }
 
 fn batch(
@@ -195,6 +190,9 @@ fn invariant(message: &str) -> RuntimeError {
     RuntimeError::Ledger(gent_ports::LedgerError::Invariant(message.into()))
 }
 
+#[cfg(test)]
+#[path = "../streamed_fragment_tests.rs"]
+mod streamed_fragment_tests;
 #[cfg(test)]
 #[path = "session_tests.rs"]
 mod tests;

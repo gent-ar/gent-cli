@@ -51,8 +51,8 @@ pub use goal::{
     reported_goal, stopped_goal,
 };
 pub use goal_pursuit::{
-    GoalPursuitStep, MAX_CONTINUATIONS_WITHOUT_PROGRESS, accounted_goal, blocked_admission,
-    continuation_prompt, continuation_request_id, next_pursuit_step,
+    GoalPursuitStep, MAX_CONTINUATIONS_WITHOUT_PROGRESS, PROVIDER_ANSWER_SECONDS, accounted_goal,
+    blocked_admission, continuation_prompt, continuation_request_id, next_pursuit_step,
 };
 pub use lifecycle_projection::{
     LifecycleProjection, ProjectionUpdate, project_normalized_event, projected_live_status,

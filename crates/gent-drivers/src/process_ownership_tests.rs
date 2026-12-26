@@ -54,7 +54,10 @@ impl Fixture {
     }
 
     fn launch(&self) -> SystemProcess {
-        launch(self.0.path())
+        launch(
+            self.0.path(),
+            &SystemLauncher::new(1024).owning_only_the_program(),
+        )
     }
 
     fn beats(&self, name: &str) -> u64 {
@@ -95,11 +98,10 @@ fn within(limit: Duration, mut reached: impl FnMut() -> bool) -> bool {
     true
 }
 
-fn launch(directory: &Path) -> SystemProcess {
+fn launch(directory: &Path, launcher: &SystemLauncher) -> SystemProcess {
     let executable: PathBuf = directory.join(PROGRAM.0);
     let lock = crate::lock::capture("claude", &executable, "1", "test").unwrap();
-    SystemLauncher::new(1024)
-        .owning_only_the_program()
+    launcher
         .launch(&ProviderLaunch {
             permission_binding: None,
             run_id: None,
@@ -129,6 +131,20 @@ fn ending_a_program_leaves_the_browser_it_opened_running() {
 }
 
 #[test]
+fn ending_a_provider_ends_everything_it_started() {
+    let fixture = Fixture::new();
+    let process = launch(fixture.0.path(), &SystemLauncher::new(1024));
+    fixture.started();
+    process.signal_tree(ProcessTreeSignal::Kill).unwrap();
+    assert!(within(Duration::from_secs(5), || {
+        matches!(process.try_exit_code(), Ok(Some(_)))
+    }));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!fixture.lives("browser") && !fixture.lives("login"));
+    std::fs::write(fixture.0.path().join("closed"), "x").unwrap();
+}
+
+#[test]
 fn a_program_left_by_a_stopped_owner_is_ended_without_its_browser() {
     let fixture = Fixture::new();
     let process = fixture.launch();
@@ -147,7 +163,10 @@ fn a_program_left_by_a_stopped_owner_is_ended_without_its_browser() {
 fn a_hard_killed_owner_takes_the_program_but_not_the_browser() {
     const DIRECTORY: &str = "GENT_PROGRAM_OWNER_DIRECTORY";
     if let Some(directory) = std::env::var_os(DIRECTORY) {
-        let _process = launch(Path::new(&directory));
+        let _process = launch(
+            Path::new(&directory),
+            &SystemLauncher::new(1024).owning_only_the_program(),
+        );
         std::thread::sleep(Duration::from_secs(60));
         return;
     }

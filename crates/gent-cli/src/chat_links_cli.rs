@@ -71,8 +71,9 @@ fn answer(label: String, reply: &Value) -> Result<Value, Box<dyn std::error::Err
         "phase": target.phase,
         "answer": awaited.result.reply,
         "timedOut": awaited.timed_out,
+        "messageWaiting": awaited.message_waiting,
     });
-    if !awaited.timed_out && target.phase != Some(DurableTurnPhase::Completed) {
+    if target.is_settled() && target.phase != Some(DurableTurnPhase::Completed) {
         let code = match target.phase {
             Some(DurableTurnPhase::Failed) => "conversationRunFailed",
             _ => "conversationRunInterrupted",
@@ -267,8 +268,15 @@ async fn reply(
             "messageId": message_id,
         })),
         AgentChatIntentFrame::ConversationWaitSettled {
-            results, timed_out, ..
-        } => Ok(serde_json::json!({ "results": results, "timedOut": timed_out })),
+            results,
+            timed_out,
+            message_waiting,
+            ..
+        } => Ok(serde_json::json!({
+            "results": results,
+            "timedOut": timed_out,
+            "messageWaiting": message_waiting,
+        })),
         AgentChatIntentFrame::ConversationLinks { links, .. } => Ok(serde_json::json!(links)),
         AgentChatIntentFrame::ConversationHistory(history) => Ok(serde_json::json!(history.page)),
         _ => Err("gentd returned a conversation link response with a different identity".into()),

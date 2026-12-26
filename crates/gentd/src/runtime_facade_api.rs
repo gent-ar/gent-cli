@@ -1,14 +1,13 @@
 use gent_protocol::{
     AgentChatCheckpointFrame, AgentChatConversationConfigFrame, AgentChatConversationFrame,
     AgentChatIntentFrame, AgentChatProjectionDelta, AgentChatProjectionFrame,
-    AgentChatSessionFrame, AgentChatSideQuestionFrame, AgentChatTranscriptFrame, AttachmentFrame,
-    AutomationFrame, ConversationStateFrame, DecisionRecoveryEvidence, DecisionSubmission,
-    DependencyActionRequest, DependencyActionResult, DependencyPlan, DependencyPlanRequest,
-    ForgeConnectorFrame, GoalFrame, LocalModelDownloadFailure, LocalModelFrame, OrchestrationFrame,
-    PermissionPolicyFrame, ProjectionCursor, PromptProviderProvisionFrame, PromptTemplateFrame,
-    ProviderAuthFrame, ProviderReadinessFrame, PublicRunInterruptRequest, PublicRunResponse,
-    PublicRunResumeRequest, PublicRunStartRequest, ReviewedPlanFrame, WorkspaceDocumentsFrame,
-    WorkspaceGitFrame,
+    AgentChatSessionFrame, AgentChatSideQuestionFrame, AgentChatTranscriptFrame, AutomationFrame,
+    ConversationStateFrame, DecisionRecoveryEvidence, DecisionSubmission, DependencyActionRequest,
+    DependencyActionResult, DependencyPlan, DependencyPlanRequest, ForgeConnectorFrame, GoalFrame,
+    LocalModelDownloadFailure, LocalModelFrame, OrchestrationFrame, PermissionPolicyFrame,
+    ProjectionCursor, PromptProviderProvisionFrame, PromptTemplateFrame, ProviderAuthFrame,
+    ProviderReadinessFrame, PublicRunInterruptRequest, PublicRunResponse, PublicRunResumeRequest,
+    PublicRunStartRequest, ReviewedPlanFrame, WorkspaceDocumentsFrame, WorkspaceGitFrame,
 };
 use gent_runtime::{ConversationActivityRead, TurnFollowRead, TurnFollowRequest};
 use gent_types::{
@@ -50,8 +49,8 @@ impl RuntimeApi for RuntimeFacade {
     fn status(&self) -> Result<HostStatus, String> {
         self.owner_status()
     }
-    fn ledger_commits(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.transcript_import_ledger.commits()
+    fn ledger_wakes(&self, on: gent_store::LedgerWake<'_>) -> tokio::sync::watch::Receiver<u64> {
+        self.transcript_import_ledger.wakes(on)
     }
     fn submit(&self, command: Command) -> Result<Receipt, String> {
         self.coordinator.submit(&command).map_err(display)
@@ -217,8 +216,8 @@ impl RuntimeApi for RuntimeFacade {
     ) -> Result<DependencyActionResult, String> {
         self.managed_dependency_action(request)
     }
-    fn attachment(&self, frame: AttachmentFrame) -> Result<AttachmentFrame, String> {
-        attachment_api::handle(&self.attachments, self.host_epoch()?, frame)
+    fn attachments(&self) -> Option<&attachment_api::Attachments> {
+        Some(&self.attachments)
     }
     fn local_models(&self, frame: LocalModelFrame) -> Result<LocalModelFrame, String> {
         self.local_model_frame(frame)

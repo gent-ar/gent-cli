@@ -119,6 +119,7 @@ fn the_chat_list_names_every_provider_its_readiness_and_its_models() {
                 availability: ProviderAvailability::Ready,
                 listing: ModelListing::Ready,
                 models: vec![model("default", true), model("haiku", false)],
+                subagents: None,
             },
             ProviderModelCatalog {
                 provider: AgentChatProvider::Codex,
@@ -126,6 +127,7 @@ fn the_chat_list_names_every_provider_its_readiness_and_its_models() {
                 availability: ProviderAvailability::SignedOut,
                 listing: ModelListing::Loading,
                 models: Vec::new(),
+                subagents: None,
             },
         ],
     };

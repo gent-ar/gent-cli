@@ -128,6 +128,20 @@ impl AttachmentLedger for SqliteLedger {
             .collect::<Result<Vec<_>, _>>()
             .map_err(storage_error)
     }
+
+    fn attachment_in_conversation(
+        &self,
+        conversation_id: &str,
+        attachment_id: &str,
+    ) -> Result<bool, LedgerError> {
+        self.read()?
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM agent_chat_transcript_events e JOIN turn_attachments t ON t.turn_id = e.turn_id WHERE e.conversation_id = ?1 AND e.kind = 'userMessage' AND t.attachment_id = ?2)",
+                params![conversation_id, attachment_id],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)
+    }
 }
 
 fn find(

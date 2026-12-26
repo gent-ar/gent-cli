@@ -5,8 +5,7 @@ use gent_types::{
 };
 
 use super::{
-    NormalizedSessionFact, activity, batch, recorded_wire_fact, terminal, transcript_content,
-    validate,
+    NormalizedSessionFact, activity, batch, recorded_wire_fact, transcript_content, validate,
 };
 
 fn input(fact: PublicWireFact) -> NormalizedSessionFact {
@@ -37,7 +36,6 @@ fn normalized_output_requires_a_transcript_record_but_not_activity() {
         ))
     );
     assert!(activity(&input).is_none());
-    assert!(!terminal(&input.fact));
 }
 
 #[test]
@@ -142,7 +140,6 @@ fn terminal_lifecycle_produces_terminal_activity_and_never_settles_implicitly() 
             phase: TurnPhase::Ready,
         },
     ));
-    assert!(terminal(&input.fact));
     assert!(matches!(
         activity(&input),
         Some(gent_types::ConversationActivityFact::Terminal { scope, phase: TurnPhase::Ready, cause: None })

@@ -27,6 +27,7 @@ pub(super) struct LazyStandaloneProviderHost {
     host_epoch: gent_types::HostEpoch,
     mcp_config: Option<StandaloneMcpConfig>,
     accounts: Option<crate::provider_accounts::ProviderAccounts>,
+    subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels,
     readiness: StandalonePublicProviderReadinessPort,
     host: Option<Box<dyn OrdinaryLifecycleHost>>,
     control: std::sync::Arc<
@@ -56,6 +57,7 @@ impl LazyStandaloneProviderHost {
             host_epoch,
             mcp_config: config.mcp_config.clone(),
             accounts: config.accounts.clone(),
+            subagents: config.subagents.clone(),
             readiness,
             host: None,
             control,
@@ -99,6 +101,7 @@ impl LazyStandaloneProviderHost {
                             host_epoch: self.host_epoch,
                             executables: self.executables.clone(),
                             accounts: self.accounts.clone(),
+                            subagents: self.subagents.clone(),
                             mcp_config,
                             mcp_injection: self
                                 .mcp_config
@@ -122,6 +125,7 @@ impl LazyStandaloneProviderHost {
                             host_epoch: self.host_epoch,
                             executables: self.executables.clone(),
                             accounts: self.accounts.clone(),
+                            subagents: self.subagents.clone(),
                             mcp_servers: self
                                 .mcp_config
                                 .as_ref()

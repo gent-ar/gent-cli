@@ -194,7 +194,7 @@ pub(crate) fn launch_admission(
     }
 }
 
-pub(super) fn unlocked(
+pub(crate) fn unlocked(
     provider: ProviderAuthProvider,
     lifecycle: ProviderAuthLifecycle,
 ) -> ProviderAuthStatus {

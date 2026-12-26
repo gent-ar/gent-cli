@@ -95,6 +95,7 @@ fn boot(
         &state,
         &StandaloneAuthorityConfig {
             accounts: None,
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
             data_dir: data_dir.clone(),
             executables: ProviderExecutables::standalone(
                 None,

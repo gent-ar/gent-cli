@@ -441,7 +441,7 @@ fn send_now_interrupts_only_the_active_turn_and_releases_the_queued_prompt_once(
     )));
 }
 
-fn claude_conversation(ledger: &SqliteLedger) -> AgentChatConversationId {
+pub(crate) fn claude_conversation(ledger: &SqliteLedger) -> AgentChatConversationId {
     let conversation_id = AgentChatConversationId("conversation-a".into());
     ledger
         .create_agent_chat_conversation_in_workspace(

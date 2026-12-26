@@ -6,12 +6,12 @@ use gent_protocol::{
     conversation_links::LinkedConversationCreate,
     model_catalog::{
         CatalogModel, ModelCatalog, ModelCatalogFrame, ModelCatalogSelection, ModelListing,
-        ProviderAvailability, ProviderModelCatalog,
+        ProviderAvailability, ProviderModelCatalog, ProviderSubagents, SubagentDefaultReach,
     },
 };
 use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatRequestId,
-    AgentChatSelection, ReceiptId,
+    AgentChatSelection, ReceiptId, SubagentModel,
 };
 
 use super::chosen;
@@ -49,6 +49,7 @@ fn entry(
         availability,
         listing: ModelListing::Ready,
         models,
+        subagents: None,
     }
 }
 
@@ -283,4 +284,45 @@ async fn gentd_starts_each_linked_chat_on_the_selection_its_creator_chose() {
         .read_conversation_children(&top.0)
         .unwrap();
     assert_eq!(children.len(), 3);
+}
+
+#[test]
+fn an_unnamed_model_is_the_users_sub_agent_model_of_that_provider() {
+    let mut catalog = catalog(ProviderAvailability::Ready);
+    let choices = [
+        ("haiku", Some(AgentChatEffort::Low)),
+        ("gpt-5.6-luna", None),
+    ];
+    for (entry, (model, effort)) in catalog.providers.iter_mut().zip(choices) {
+        entry.subagents = Some(ProviderSubagents {
+            reach: SubagentDefaultReach::AllSubagents,
+            choice: Some(SubagentModel {
+                model: model.into(),
+                effort,
+            }),
+            unavailable: false,
+        });
+    }
+    let start = |catalog: &ModelCatalog, provider, model: Option<&str>| {
+        let selection = chosen(catalog, claude("opus"), provider, model.map(str::to_owned));
+        let selection = selection.unwrap();
+        (selection.model, selection.effort)
+    };
+    let codex = Some(AgentChatProvider::Codex);
+    let same = Some(AgentChatProvider::Claude);
+    let low = AgentChatEffort::Low;
+    let high = AgentChatEffort::High;
+    assert_eq!(start(&catalog, None, None), ("haiku".into(), low));
+    assert_eq!(start(&catalog, same, None), ("haiku".into(), low));
+    assert_eq!(start(&catalog, codex, None), ("gpt-5.6-luna".into(), low));
+    assert_eq!(start(&catalog, None, Some("opus")), ("opus".into(), high));
+    assert_eq!(
+        start(&catalog, codex, Some("gpt-5.6")),
+        ("gpt-5.6".into(), high)
+    );
+    for entry in &mut catalog.providers {
+        entry.subagents.as_mut().unwrap().unavailable = true;
+    }
+    assert_eq!(start(&catalog, None, None), ("opus".into(), high));
+    assert_eq!(start(&catalog, codex, None), ("gpt-5.6".into(), high));
 }

@@ -250,6 +250,82 @@ fn returning_to_a_provider_keeps_its_last_account() {
     assert_eq!(account(&ledger, "chat"), Some(id));
 }
 
+fn make_default(
+    ledger: &SqliteLedger,
+    receipt: &str,
+    provider: AgentChatProvider,
+    account: &str,
+) -> Result<Receipt, LedgerError> {
+    ledger.set_default_provider_account(&ReceiptId(receipt.into()), EPOCH, provider, account)
+}
+
+#[test]
+fn the_default_account_starts_new_chats_and_a_first_run_on_its_provider_only() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let (claude, codex) = (AgentChatProvider::Claude, AgentChatProvider::Codex);
+    let work = add(&ledger, claude, "work");
+    let other = add(&ledger, claude, "other");
+    let team = add(&ledger, codex, "team");
+    create(&ledger, "before", claude, None).unwrap();
+    create(&ledger, "chosen", claude, Some(&other)).unwrap();
+    make_default(&ledger, "claude", claude, &work).unwrap();
+    make_default(&ledger, "codex", codex, &team).unwrap();
+    create(&ledger, "new", claude, None).unwrap();
+    create(&ledger, "original", claude, Some("default")).unwrap();
+    assert_eq!(account(&ledger, "new"), Some(work.clone()));
+    assert_eq!(account(&ledger, "original"), None);
+    for (key, kept) in [
+        ("before", None),
+        ("original", None),
+        ("chosen", Some(other)),
+    ] {
+        switch(&ledger, key, 1, codex, None).unwrap();
+        assert_eq!(account(&ledger, key), Some(team.clone()));
+        switch(&ledger, key, 2, claude, None).unwrap();
+        assert_eq!(account(&ledger, key), kept, "{key}");
+    }
+    remove(&ledger, &work).unwrap();
+    assert_eq!(
+        ledger.default_provider_accounts().unwrap(),
+        [(codex, team)].into()
+    );
+    create(&ledger, "later", claude, None).unwrap();
+    assert_eq!(account(&ledger, "later"), None);
+    assert_eq!(account(&ledger, "new"), Some(work));
+}
+
+#[test]
+fn only_a_live_account_of_the_provider_becomes_its_default() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let (claude, codex) = (AgentChatProvider::Claude, AgentChatProvider::Codex);
+    let work = add(&ledger, claude, "work");
+    let gone = add(&ledger, claude, "gone");
+    remove(&ledger, &gone).unwrap();
+    let first = make_default(&ledger, "first", claude, &work).unwrap();
+    for (receipt, provider, id, expected) in [
+        ("nobody", claude, "nobody", "providerAccountNotFound"),
+        ("foreign", codex, work.as_str(), "providerAccountNotFound"),
+        ("gone", claude, gone.as_str(), "providerAccountRemoved"),
+        (
+            "local",
+            AgentChatProvider::Claurst,
+            "default",
+            "providerAccountUnsupported",
+        ),
+    ] {
+        assert_eq!(code(make_default(&ledger, receipt, provider, id)), expected);
+    }
+    let default = || ledger.default_provider_account(claude).unwrap();
+    assert_eq!(default(), Some(work.clone()));
+    make_default(&ledger, "back", claude, "default").unwrap();
+    assert_eq!(default(), None);
+    assert_eq!(
+        make_default(&ledger, "first", claude, &work).unwrap(),
+        first
+    );
+    assert_eq!(default(), None);
+}
+
 #[test]
 fn an_unknown_or_foreign_or_removed_account_is_refused() {
     let ledger = SqliteLedger::in_memory().unwrap();

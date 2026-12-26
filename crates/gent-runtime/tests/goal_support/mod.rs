@@ -1,6 +1,7 @@
 use gent_ports::{
     AgentChatPromptDispatchLedger, AgentChatPromptLedger, ConversationActivityLedger,
-    ConversationLedger, Ledger,
+    ConversationLedger, ConversationLinkLedger, Ledger, NormalizedSessionBatchLedger,
+    PendingPermissionLedger,
 };
 use gent_runtime::{
     AgentChatConversationAuthority, AgentChatConversationRequest, AgentChatConversationResult,
@@ -12,7 +13,7 @@ use gent_types::{
     AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatPromptCreate,
     AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatProvider, AgentChatRequestId,
     AgentChatSelection, ConversationActivityFact, ConversationActivityScope, DurableTurnPhase,
-    GoalRecord, HostEpoch, ReceiptId, WorkspaceRecord,
+    GoalRecord, HostEpoch, ReceiptId, ToolActivity, ToolPhase, WorkPhase, WorkspaceRecord,
 };
 
 pub struct Harness {
@@ -52,38 +53,40 @@ impl GoalContinuationAdmission for Unreleased {
     }
 }
 
+fn create_conversation(ledger: &SqliteLedger, request_id: &str) -> AgentChatConversationId {
+    let created =
+        AgentChatConversationService::new(ledger.clone(), AgentChatConversationAuthority::Approved)
+            .create(&AgentChatConversationRequest {
+                account_id: None,
+                request_id: AgentChatRequestId(request_id.into()),
+                receipt_id: ReceiptId(request_id.into()),
+                host_epoch: HostEpoch(1),
+                selection: AgentChatSelection {
+                    provider: AgentChatProvider::Claude,
+                    model: "haiku".into(),
+                    effort: AgentChatEffort::Low,
+                    mode: AgentChatMode::Agent,
+                },
+                workspace: WorkspaceRecord {
+                    workspace_id: "workspace".into(),
+                    canonical_path: "/workspace".into(),
+                },
+            })
+            .unwrap();
+    let AgentChatConversationResult::Created(created) = created else {
+        panic!("approved setup creates a conversation");
+    };
+    created.conversation_id
+}
+
 impl Harness {
     pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
-        let created = AgentChatConversationService::new(
-            ledger.clone(),
-            AgentChatConversationAuthority::Approved,
-        )
-        .create(&AgentChatConversationRequest {
-            account_id: None,
-            request_id: AgentChatRequestId("conversation".into()),
-            receipt_id: ReceiptId("conversation".into()),
-            host_epoch: HostEpoch(1),
-            selection: AgentChatSelection {
-                provider: AgentChatProvider::Claude,
-                model: "haiku".into(),
-                effort: AgentChatEffort::Low,
-                mode: AgentChatMode::Agent,
-            },
-            workspace: WorkspaceRecord {
-                workspace_id: "workspace".into(),
-                canonical_path: "/workspace".into(),
-            },
-        })
-        .unwrap();
-        let AgentChatConversationResult::Created(created) = created else {
-            panic!("approved setup creates a conversation");
-        };
         Self {
             goals: GoalService::new(ledger.clone(), GoalAuthority::Approved),
             pursuit: GoalPursuitService::new(ledger.clone()),
-            conversation: created.conversation_id,
+            conversation: create_conversation(&ledger, "conversation"),
             directory,
             ledger,
             epoch: HostEpoch(1),
@@ -138,6 +141,132 @@ impl Harness {
     }
 
     pub fn user_prompt(&mut self, disposition: AgentChatPromptDisposition) -> AgentChatPromptSaved {
+        self.prompt_in(self.conversation.clone(), disposition)
+    }
+
+    pub fn linked_child(&mut self, parent: &AgentChatPromptSaved) -> AgentChatPromptSaved {
+        let child = create_conversation(&self.ledger, "child");
+        self.ledger
+            .record_conversation_link(
+                &gent_types::ConversationLink {
+                    parent_conversation_id: self.conversation.0.clone(),
+                    child_conversation_id: child.0.clone(),
+                    label: "Child".into(),
+                    created_run_id: parent.run_id.0.clone(),
+                    created_turn_id: parent.message.turn_id.clone(),
+                    created_at_unix_seconds: 1,
+                },
+                &[],
+                "link-child",
+            )
+            .unwrap();
+        self.prompt_in(child, AgentChatPromptDisposition::Send)
+    }
+
+    pub fn other_chat(&mut self) -> AgentChatPromptSaved {
+        let other = create_conversation(&self.ledger, "other");
+        self.prompt_in(other, AgentChatPromptDisposition::Send)
+    }
+
+    pub fn message_sent(&mut self, from: &AgentChatPromptSaved, to: &AgentChatPromptSaved) {
+        let fact = ConversationActivityFact::ConversationMessageSent {
+            scope: self.scope(from),
+            target_conversation_id: to.message.conversation_id.clone(),
+            target_label: "Other".into(),
+            delivery: gent_types::ConversationMessageDelivery::Queued,
+            preview: "close it".into(),
+        };
+        self.publish(&fact);
+    }
+
+    pub fn provider_turn(&mut self, like: &AgentChatPromptSaved) {
+        let turn = self
+            .ledger
+            .start_provider_turn(&self.conversation.0, &like.run_id.0, self.epoch)
+            .unwrap();
+        self.ledger
+            .settle_provider_turn(&turn, self.epoch, DurableTurnPhase::Completed)
+            .unwrap();
+    }
+
+    pub fn child(&mut self, saved: &AgentChatPromptSaved, id: &str, phase: Option<WorkPhase>) {
+        let scope = self.scope(saved);
+        self.publish(&match phase {
+            None => ConversationActivityFact::SubagentStarted {
+                scope,
+                child_id: id.into(),
+                parent_tool_use_id: format!("agent-{id}"),
+            },
+            Some(phase) => ConversationActivityFact::WorkPhase {
+                scope,
+                work_id: id.into(),
+                kind: gent_types::ActivityWorkKind::Subagent,
+                phase,
+            },
+        });
+    }
+
+    pub fn tool(&mut self, saved: &AgentChatPromptSaved, id: &str, phase: ToolPhase) {
+        let fact = ConversationActivityFact::ToolActivity {
+            scope: self.scope(saved),
+            activity: ToolActivity {
+                tool_use_id: id.into(),
+                tool_name: "Bash".into(),
+                phase,
+                input: None,
+                output_digest: None,
+                parent_tool_use_id: None,
+            },
+        };
+        self.publish(&fact);
+    }
+
+    fn publish(&self, fact: &ConversationActivityFact) {
+        self.ledger
+            .append_conversation_orchestration_fact(fact, &format!("fact-{}", self.cursor))
+            .unwrap();
+    }
+
+    fn scope(&mut self, saved: &AgentChatPromptSaved) -> ConversationActivityScope {
+        self.cursor += 1;
+        ConversationActivityScope {
+            conversation_id: saved.message.conversation_id.clone(),
+            run_id: saved.run_id.0.clone(),
+            turn_id: saved.message.turn_id.clone(),
+            host_epoch: self.epoch,
+            cursor: self.cursor,
+        }
+    }
+
+    pub fn ask_permission(&self, saved: &AgentChatPromptSaved) {
+        self.ledger
+            .save_pending_permission(&gent_types::PermissionDecisionRequest {
+                binding: gent_types::PermissionDecisionBinding {
+                    decision_id: gent_types::AgentChatDecisionId("decision".into()),
+                    request_idempotency_key: "claude:decision".into(),
+                    conversation_id: AgentChatConversationId(saved.message.conversation_id.clone()),
+                    run_id: saved.run_id.clone(),
+                    turn_id: saved.message.turn_id.clone(),
+                    policy_id: "policy".into(),
+                    policy_revision: 1,
+                    host_epoch: self.epoch,
+                    request_digest_sha256: gent_types::PermissionRequestDigest("a".repeat(64)),
+                },
+                request: gent_types::PermissionRequest {
+                    tool_name: "Edit".into(),
+                    category: gent_types::PermissionCategory::Edit,
+                    input: None,
+                    child_id: None,
+                },
+            })
+            .unwrap();
+    }
+
+    fn prompt_in(
+        &mut self,
+        conversation_id: AgentChatConversationId,
+        disposition: AgentChatPromptDisposition,
+    ) -> AgentChatPromptSaved {
         self.prompts += 1;
         let saved = self
             .ledger
@@ -145,7 +274,7 @@ impl Harness {
                 request_id: AgentChatRequestId(format!("user-{}", self.prompts)),
                 receipt_id: ReceiptId(format!("user-{}", self.prompts)),
                 host_epoch: self.epoch,
-                conversation_id: self.conversation.clone(),
+                conversation_id,
                 disposition,
                 text: "user work".into(),
                 attachment_ids: vec![],
@@ -218,16 +347,10 @@ impl Harness {
     }
 
     pub fn work(&mut self, saved: &AgentChatPromptSaved, tokens: u64) {
-        self.cursor += 1;
+        let scope = self.scope(saved);
         self.ledger
             .append_conversation_activity(&ConversationActivityFact::TokenUsage {
-                scope: ConversationActivityScope {
-                    conversation_id: self.conversation.0.clone(),
-                    run_id: saved.run_id.0.clone(),
-                    turn_id: saved.message.turn_id.clone(),
-                    host_epoch: self.epoch,
-                    cursor: self.cursor,
-                },
+                scope,
                 usage: gent_types::TokenUsage {
                     input_tokens: tokens,
                     ..gent_types::TokenUsage::default()

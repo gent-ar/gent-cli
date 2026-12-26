@@ -13,7 +13,7 @@ mod agent_chat_compaction_ledger;
 mod agent_chat_conversation_config;
 mod agent_chat_conversation_config_ledger;
 mod agent_chat_ledger;
-pub use agent_chat_ledger::ModelDownloadReport;
+pub use agent_chat_ledger::{CheckpointTurn, ModelDownloadReport};
 mod agent_chat_projection_ledger;
 pub use agent_chat_projection_ledger::{SummaryChange, SummaryChanges};
 mod agent_chat_queue_activity;
@@ -38,7 +38,9 @@ mod agent_chat_workspace_ledger;
 mod attachment_ledger;
 mod automation_ledger;
 mod background_tools;
+mod cached_statements;
 mod commit_notifier;
+pub use commit_notifier::LedgerWake;
 mod connection;
 mod conversation_activity_ledger;
 mod conversation_artifacts;
@@ -293,7 +295,6 @@ impl Ledger for SqliteLedger {
         leases::claim_worktree(self, requested)
     }
     fn find_worktree_lease(&self, id: &str) -> Result<Option<WorktreeLease>, LedgerError> {
-        let connection = self.read()?;
-        find_lease(&connection, id)
+        find_lease(&*self.read()?, id)
     }
 }

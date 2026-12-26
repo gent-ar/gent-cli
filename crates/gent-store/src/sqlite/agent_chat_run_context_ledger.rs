@@ -260,6 +260,7 @@ mod tests {
                     run_id: AgentChatRunId("root".into()),
                     turn_id: Some(prompt.message.turn_id.clone()),
                     boundary: AgentChatCheckpointBoundary::TurnEnd,
+                    during_turn_id: None,
                     restoring_checkpoint_id: None,
                     commit: Some("a".repeat(40)),
                     changed_files: vec![],

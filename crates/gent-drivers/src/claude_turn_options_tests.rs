@@ -303,3 +303,30 @@ fn a_long_context_model_id_reaches_claude_unchanged() {
         assert!(arguments.windows(2).any(|pair| pair == ["--model", id]));
     }
 }
+
+#[test]
+fn a_default_sub_agent_model_reaches_claude_as_a_session_setting_only_when_it_is_chosen() {
+    let settings = |subagents| {
+        let mut arguments = Vec::new();
+        ClaudeTurnOptions::from_selection(&selection(AgentChatMode::Agent))
+            .unwrap()
+            .with_subagent_model(subagents)
+            .append_arguments(&mut arguments);
+        serde_json::from_str::<serde_json::Value>(&arguments[1]).unwrap()
+    };
+    let choice = |effort| {
+        Some(gent_types::SubagentModel {
+            model: "haiku".into(),
+            effort,
+        })
+    };
+    assert!(settings(None).get("env").is_none());
+    assert_eq!(
+        settings(choice(None))["env"],
+        serde_json::json!({"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"})
+    );
+    assert_eq!(
+        settings(choice(Some(AgentChatEffort::Low)))["env"],
+        serde_json::json!({"CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_EFFORT": "low"})
+    );
+}

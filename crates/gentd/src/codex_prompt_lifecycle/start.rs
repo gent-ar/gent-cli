@@ -52,6 +52,7 @@ where
     let upgraded =
         fresh_context.is_none() && !runtime.runs().launched_executable_is_current(&run_id)?;
     let permission = start.permission().clone();
+    let subagents = start.subagent_model().cloned();
     runner.prepare_codex_prompt(
         run_id.clone(),
         prompt.message.conversation_id.clone(),
@@ -93,6 +94,7 @@ where
                     idle_since: None,
                     awaits_first_input: false,
                     permission,
+                    subagents,
                     reconsidered_revision: None,
                     queued_permissions: std::collections::VecDeque::new(),
                     selection: crate::provider_run_state::live_selection::LiveSelection::new(

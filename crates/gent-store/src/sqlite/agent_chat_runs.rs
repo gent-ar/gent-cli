@@ -48,7 +48,7 @@ pub(super) fn insert(transaction: &Transaction<'_>, run: &NewRun<'_>) -> Result<
         .map_err(storage_error)?;
     let account = match run.account_id {
         Some(account_id) => requested(transaction, selection.provider, account_id)?,
-        None => previous(transaction, run)?,
+        None => previous_or_default(transaction, run)?,
     };
     if let Some(account_id) = account {
         transaction
@@ -83,8 +83,11 @@ fn requested(
     }
 }
 
-fn previous(connection: &Connection, run: &NewRun<'_>) -> Result<Option<String>, LedgerError> {
-    connection
+fn previous_or_default(
+    connection: &Connection,
+    run: &NewRun<'_>,
+) -> Result<Option<String>, LedgerError> {
+    let previous = connection
         .query_row(
             "SELECT a.account_id FROM runs r LEFT JOIN agent_chat_run_accounts a ON a.run_id = r.run_id
              WHERE r.conversation_id = ?1 AND r.provider = ?2 AND r.run_id <> ?3
@@ -93,8 +96,17 @@ fn previous(connection: &Connection, run: &NewRun<'_>) -> Result<Option<String>,
             |row| row.get(0),
         )
         .optional()
-        .map(Option::flatten)
-        .map_err(storage_error)
+        .map_err(storage_error)?;
+    previous.map_or_else(
+        || super::provider_accounts::default_account(connection, run.selection.provider),
+        Ok,
+    )
+}
+
+pub(super) fn on_another_account(run: &str, running: &str) -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM runs own JOIN runs other ON other.provider = own.provider LEFT JOIN agent_chat_run_accounts own_account ON own_account.run_id = own.run_id LEFT JOIN agent_chat_run_accounts other_account ON other_account.run_id = other.run_id WHERE own.run_id = {run} AND other.run_id = {running} AND own_account.account_id IS NOT other_account.account_id)"
+    )
 }
 
 pub(super) fn account(

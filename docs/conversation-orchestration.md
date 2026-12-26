@@ -23,11 +23,11 @@ parent for an existing child is a typed invariant failure. Nothing else about a 
 differs from a root conversation, so every existing restore, projection, permission, selection and
 provider path applies to it unchanged.
 
-A child inherits its parent's workspace and its parent's provider/model/effort/mode selection
-unless the caller names `workspacePath`, `provider` or `model`. A named provider without a model
-starts on that provider's default model; a named model without a provider keeps the parent's
-provider. Effort and mode are always the parent's, and the ordinary catalog fit then moves effort to
-the nearest one the chosen model offers. The choice is checked against the same model catalog
+A child inherits its parent's workspace, provider and mode unless the caller names `workspacePath` or
+`provider`. A named model always wins. Without one the child runs on the user's sub-agent model of
+that provider (`docs/model-catalog.md`) and its effort; where none is set, on the parent's model, or
+on the provider's default model when the provider differs. Otherwise the effort is the parent's, and
+the catalog fit moves it to the nearest one the model offers. The choice is checked against the same model catalog
 `gent models list` reads (`crates/gentd/src/runtime_facade_conversation_links_selection.rs`) before
 anything is created, and it is the child's selection from its first turn, because a selection
 cannot change while a turn runs. A conversation may address conversations in its own workspace, its
@@ -117,10 +117,19 @@ a suffix derived from the conversation id. Peers are informational and carry no 
 these fields are optional on the wire.
 
 A conversation may never address or await itself, and never a conversation it cannot name, so a
-wait can neither deadlock nor observe another workspace. `waitForConversations` is bounded by
+wait can never observe another workspace. `waitForConversations` is bounded by
 `MAX_CONVERSATION_WAIT_SECONDS` (900) and runs off the transport thread. On timeout it returns
 `Ok` with `timedOut: true` and one honest result per requested conversation — each target's real
 phase and last reply — instead of an error.
+
+A provider takes a queued message only between tool calls, so a wait would hold back every message
+sent to the waiter, including the question the awaited chat needs answered. Both `waitForConversations`
+and `waitSeconds` therefore end as soon as a message has been handed to the waiter's running turn,
+with `messageWaiting: true` and the chats' real phases. The unfinished children stay owed to the
+waiter and wake it when they settle. A message that starts the next turn instead (Claurst) does not
+end the wait.
+
+`tools/bench-orchestration.py <debug gentd>` times many streaming chats and opening a long one.
 
 ## The tools
 
@@ -144,7 +153,8 @@ surface:
 - `gent_chat_history` — read this chat, or one above it, a page at a time from the newest entry
   back (at most 32 KiB a page). It is how a provider reads what a frozen history excerpt left out.
 - `gent_chat_send` — say something to a chat this one created or was created by.
-- `gent_chat_wait` — block until named chats finish, or until `timeoutSeconds` elapses.
+- `gent_chat_wait` — block until named chats finish, a message arrives for the caller, or
+  `timeoutSeconds` elapses.
   Both take a linked chat's name in place of its id and send the id to Gentd; a name several chats
   share is refused with `conversationNameAmbiguous`, an unlinked peer's with
   `conversationNotLinked`, and an unknown one with Gentd's `conversationNotFound`.
@@ -152,6 +162,11 @@ surface:
   restart, and recognize the other recent chats of the workspace. It also returns `providers`: each provider's `availability`, its `defaultModel` and the
   `models` ids it offers, read from the model catalog, which are the values `gent_chat_create`
   accepts.
+
+The server runs tool calls concurrently, so an open wait holds back no other call; each reply is one
+line paired with its request by id. `notifications/cancelled` drops the named call without a reply,
+and Gentd finishes what it already accepted. At the end of stdin the process answers the calls still
+open and then exits.
 
 Codex gets the tools' guidance as developer instructions, Claude as the MCP server's `initialize`
 instructions, and Claurst, which ignores both, as the `gent` output style beside its settings.
@@ -253,11 +268,15 @@ durable consequence is identical.
 
 ## Async work wakes its parent
 
-A child started with `mode: async`, or one whose blocking wait timed out, is owed to its parent as
+A child started with `mode: async`, or one whose blocking wait ended before it settled, is owed to its parent as
 one row in `agent_chat_conversation_wakes`. When every such child of one parent turn has settled,
 Gentd saves one prompt with the `linkedCompletion` origin in the parent: a queued prompt while a
-turn runs, otherwise a new turn. Waiting on a child collects its answer and cancels its wake. A
-child that still waits for children of its own has not settled.
+turn runs, otherwise a new turn. Waiting on a child collects its answer and cancels its wake when the
+wait returns, not before, so a restart during the wait still reports the child. A child with an open
+turn, or one that still waits for children of its own, has not settled; a message it took into its
+running turn does not end that turn. A chat's phase is that of its newest open turn, otherwise of its
+newest turn, leaving out the turns of messages that joined another one (`liveness::latest_turn`), so a
+chat that took a message reads as working until its turn ends and then as that turn ended.
 
 When the parent is stopped or its turn fails, the rows of everything below it are removed and those
 chats are interrupted, so a halted parent is never woken. Stop does the same for a parent that is
@@ -274,7 +293,8 @@ prompt are written in the ledger, so after a restart:
 - A delivered message is an ordinary durable prompt, so it is recovered by the ordinary prompt
   dispatch recovery.
 - A wait does not survive a restart, because it is a read loop and never durable state. The caller
-  simply waits again; the targets' phases are read fresh from the ledger each poll.
+  simply waits again. While it is open, each poll asks the ledger only whether the wait is over; the
+  phases and replies are read once, when it ends.
 - An owed wake survives a restart. A child cut by the restart counts as settled, so its parent gets
   one prompt that names it. A turn the restart cut in the parent does not count as a Stop, and
   neither that turn's prompt nor a child's is sent again.

@@ -102,7 +102,8 @@ impl LaunchSetup {
                 conversation_config
                     .as_ref()
                     .is_some_and(|config| config.append_system_prompt),
-            );
+            )
+            .with_subagent_model(runtime.subagent_model(gent_types::AgentChatProvider::Codex));
         Ok(Self {
             working_directory,
             workspace_root,
@@ -119,6 +120,10 @@ impl LaunchSetup {
 
     pub(super) const fn permission(&self) -> &gent_types::PolicyRecord {
         &self.permission
+    }
+
+    pub(super) const fn subagent_model(&self) -> Option<&gent_types::SubagentModel> {
+        self.turn_options.subagent_model()
     }
 
     pub(super) fn start<L, D, R>(

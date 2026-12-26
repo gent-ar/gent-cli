@@ -3,17 +3,22 @@ use std::{
     time::Duration,
 };
 
-use gent_ports::{Ledger, NormalizedSessionBatchLedger, RunLease, RunLifecycleFactLedger};
+use gent_ports::{
+    AgentChatPromptDispatchLedger, Ledger, NormalizedSessionBatchLedger, RunLease,
+    RunLifecycleFactLedger,
+};
 use gent_runtime::AgentChatReadService;
 use gent_types::{
+    AgentChatConversationId, AgentChatPromptDisposition, AgentChatProvider, AgentChatRunId,
     ConversationWorkStatus, HostEpoch, NormalizedProviderEvent, NormalizedSessionBatch,
-    NormalizedSessionLifecycle,
+    NormalizedSessionLifecycle, ReceiptId,
 };
 
 use super::super::StandaloneReadiness;
 use super::install_hold_tests::{held, setup};
 use crate::{
-    ordinary_lifecycle_cadence::pair_with_readiness,
+    agent_chat_api::{PromptCommitWake, PromptWake},
+    ordinary_lifecycle_cadence::{held_recovery::StandaloneHeldRecovery, pair_with_readiness},
     ordinary_lifecycle_router::OrdinaryPublicLifecycleRouter,
 };
 
@@ -94,4 +99,45 @@ async fn startup_closes_work_a_previous_gentd_left_open_before_it_serves_even_wi
 
     assert_eq!(subagents(&ledger), ConversationWorkStatus::None);
     task.abort();
+}
+
+#[tokio::test]
+async fn a_message_whose_admission_met_a_busy_ledger_is_admitted_again_without_a_restart() {
+    let (directory, ledger, absent) = setup();
+    let message = held(&ledger, &absent, "busy");
+    let router =
+        OrdinaryPublicLifecycleRouter::new(AgentChatReadService::new(ledger.clone()), Vec::new())
+            .unwrap();
+    let (_, mut ingress, _) = pair_with_readiness(
+        Arc::new(Mutex::new(router)),
+        StandaloneReadiness::new_with_public_readiness(
+            ledger.clone(),
+            HostEpoch(1),
+            None,
+            Arc::new(crate::standalone_provider_readiness::AllowStandalonePublicProviders),
+        ),
+    );
+    let holder = rusqlite::Connection::open(directory.path().join("gent.db")).unwrap();
+    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    ingress
+        .wake_after_prompt_commit(PromptWake {
+            conversation_id: AgentChatConversationId(message.conversation.clone()),
+            run_id: AgentChatRunId(message.run.clone()),
+            receipt_id: ReceiptId(message.receipt.clone()),
+            disposition: AgentChatPromptDisposition::Send,
+        })
+        .unwrap_err();
+    holder.execute_batch("ROLLBACK").unwrap();
+    let pending = || {
+        ledger
+            .has_pending_agent_chat_prompt_dispatch(AgentChatProvider::Codex)
+            .unwrap()
+    };
+    assert!(!pending());
+
+    assert!(ingress.take_storage_retry());
+    ingress.recover().await.unwrap();
+
+    assert!(pending());
+    assert!(!ingress.take_storage_retry());
 }

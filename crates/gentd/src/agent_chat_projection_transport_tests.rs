@@ -207,7 +207,7 @@ struct ScriptedFollow(
 );
 
 impl super::ProjectionFollowPort for ScriptedFollow {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
+    fn wakes(&self, _: &str) -> tokio::sync::watch::Receiver<u64> {
         self.1.subscribe()
     }
 

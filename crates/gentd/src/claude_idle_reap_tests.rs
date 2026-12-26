@@ -4,11 +4,12 @@ use gent_drivers::claude_control::ClaudePermissionRequest;
 use gent_drivers::claude_runner::ClaudeRunnerEffect;
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_ports::{
-    ConversationActivityLedger, ConversationLedger, PendingPermissionLedger, PolicyLedger,
+    ConversationActivityLedger, ConversationLedger, GoalLedger, PendingPermissionLedger,
+    PolicyLedger,
 };
 use gent_types::{
-    AgentChatRunId, ConversationActivityFact, NormalizedLifecycleSignal, NormalizedProviderEvent,
-    TurnPhase, WorkPhase,
+    AgentChatRunId, ConversationActivityFact, GoalConversationActivity, NormalizedLifecycleSignal,
+    NormalizedProviderEvent, TurnPhase, WorkPhase,
 };
 
 use super::claude_warm_pool_tests::Pool;
@@ -291,6 +292,60 @@ fn a_continuation_turn_claude_starts_after_its_result_is_its_own_turn_and_can_as
             .iter()
             .all(|turn| turn.phase == gent_types::DurableTurnPhase::Completed)
     );
+}
+
+#[test]
+fn goal_c1_a_background_agent_holds_the_goal_and_its_unanswered_end_opens_no_turn() {
+    let mut pool = Pool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    let activity = |pool: &Pool| {
+        pool.ledger
+            .goal_conversation_activity(&conversation.0)
+            .unwrap()
+    };
+    let ready = || {
+        ClaudeRunnerEffect::Fact(PublicWireFact::Lifecycle(
+            NormalizedLifecycleSignal::RootPhase {
+                phase: TurnPhase::Ready,
+            },
+        ))
+    };
+    emit(
+        &mut pool,
+        &run_id,
+        vec![
+            ClaudeRunnerEffect::Fact(PublicWireFact::SessionStarted {
+                provider_session_id: "session-run-a".into(),
+            }),
+            child_started("background"),
+            ready(),
+        ],
+    );
+    assert_eq!(activity(&pool), GoalConversationActivity::Working);
+    emit(
+        &mut pool,
+        &run_id,
+        vec![ClaudeRunnerEffect::Fact(PublicWireFact::Event(
+            NormalizedProviderEvent::ChildTerminal {
+                child_id: "background".into(),
+                phase: WorkPhase::Done,
+            },
+        ))],
+    );
+    assert!(matches!(
+        activity(&pool),
+        GoalConversationActivity::AwaitingAnswer { .. }
+    ));
+    let turns = pool.ledger.list_run_turns(&run_id).unwrap();
+    assert!(matches!(&turns[..], [turn] if turn.phase.is_terminal()));
+    emit(
+        &mut pool,
+        &run_id,
+        vec![ClaudeRunnerEffect::ContinuationStarted, ready()],
+    );
+    assert_eq!(pool.ledger.list_run_turns(&run_id).unwrap().len(), 2);
+    assert_eq!(activity(&pool), GoalConversationActivity::Quiet);
 }
 
 #[test]

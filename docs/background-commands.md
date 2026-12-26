@@ -6,7 +6,7 @@ own `toolUseId`, instead of `completed` at launch. It is live work: count it as 
 open past its turn's `terminal` (it is never settled `failed` by the terminal). Its end is one later
 `toolActivity` for the same `toolUseId`, scoped to the turn that launched it: `completed`, `failed`,
 or `interrupted` when Stop or Send now ended it. Stop and Send now end every background command of
-the run (Claude `stop_task` per task, Codex `thread/backgroundTerminals/clean`, Gent local
+the run (Claude `stop_task` per open task, sub-agents included, Codex `thread/backgroundTerminals/clean`, Gent local
 `session/cancel` for each ACP session with a background command). Example, Claude:
 
 ```json
@@ -27,6 +27,15 @@ while the command still runs. When the command ends, Claude writes `task_updated
 again; after `stop_task` it writes the end and `idle`. The Claude driver therefore reports the
 session idle only when no background command of the run is open, so the run is polled until that
 last `idle` and the end and continuation are recorded when Claude emits them.
+
+A command or sub-agent that starts in the foreground can move to the background while it runs:
+Claude can move a command that reaches its timeout (documented by Claude, not captured), and Gent
+asks for the move when a joined message waits (`docs/agent-chat-turn-steer.md`). Claude then reports `task_updated` with
+`patch.is_backgrounded: true` for the `task_id` that `task_started` announced with
+`is_backgrounded: false`, not a second `task_started`, and answers the tool call. From that frame on
+the work is the same as work launched in the background: a command is `background` with one later
+end, held open for idle and ended by `stop_task`, and a sub-agent is a started child with its own
+end. A foreground command that ends in its turn is never `background`.
 
 Only a command that started executing becomes `background`. A Codex command whose approval
 request is still unanswered when its turn ends never ran: it ends with that turn, `interrupted`

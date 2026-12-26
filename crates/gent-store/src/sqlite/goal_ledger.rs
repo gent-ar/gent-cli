@@ -2,8 +2,8 @@
 
 use gent_ports::{GoalLedger, GoalWrite, IngressMode, LedgerError};
 use gent_types::{
-    ConversationActivityFact, ConversationActivityScope, Event, GoalRecord, GoalStatus,
-    GoalTurnObservation, HostEpoch, ReceiptId,
+    ConversationActivityFact, ConversationActivityScope, Event, GoalConversationActivity,
+    GoalRecord, GoalStatus, GoalTurnObservation, HostEpoch, ReceiptId,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -12,7 +12,7 @@ use super::queries::{append_event, host_ingress, storage_error};
 use super::{SqliteLedger, conversation_activity_ledger};
 
 #[path = "goal_turns.rs"]
-mod turns;
+pub(super) mod turns;
 
 const COLUMNS: &str = "SELECT record_json FROM conversation_goals";
 
@@ -109,8 +109,11 @@ impl GoalLedger for SqliteLedger {
         turns::observe(&*self.read()?, conversation_id, after_ordinal)
     }
 
-    fn goal_conversation_busy(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        turns::busy(&*self.read()?, conversation_id)
+    fn goal_conversation_activity(
+        &self,
+        conversation_id: &str,
+    ) -> Result<GoalConversationActivity, LedgerError> {
+        turns::activity(&*self.read()?, conversation_id)
     }
 }
 

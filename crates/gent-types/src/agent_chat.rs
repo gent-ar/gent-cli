@@ -14,7 +14,7 @@ pub use selection_update::{
 };
 
 /// A public provider choice supported by the agent-chat surface.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum AgentChatProvider {
     Claude,
@@ -57,6 +57,14 @@ pub struct AgentChatSelection {
 }
 
 /// Largest accepted UTF-8 model identifier at the public Gent boundary.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubagentModel {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<AgentChatEffort>,
+}
+
 pub(crate) const MAX_AGENT_CHAT_MODEL_BYTES: usize = 512;
 
 /// A selection field failed the provider-neutral durable contract.

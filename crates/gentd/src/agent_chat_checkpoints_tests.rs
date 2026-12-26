@@ -8,7 +8,7 @@ use gent_types::{
 };
 
 use super::support::{admit, conversation, finish, git, repository, restore};
-use super::{MAX_RETAINED_CHECKPOINTS, TurnBoundary, record};
+use super::{MAX_RETAINED_CHECKPOINTS, TurnBoundary, record, record_boundary};
 
 #[test]
 fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_files() {
@@ -140,6 +140,29 @@ fn a_folder_outside_git_keeps_conversation_only_checkpoints_and_says_files_are_u
 }
 
 #[test]
+fn a_reference_git_refuses_is_the_reported_cause_even_without_a_turn_to_tell() {
+    let ledger_directory = tempfile::tempdir().unwrap();
+    let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
+    let (_repository, root) = repository();
+    let conversation_id = conversation(&ledger, "refused", &root);
+    let error = record_boundary(
+        &ledger,
+        &TurnBoundary {
+            host_epoch: HostEpoch(1),
+            conversation_id: &conversation_id.0,
+            run_id: "run-refused",
+            turn_id: "turn-unknown",
+            workspace: &root.display().to_string(),
+            boundary: AgentChatCheckpointBoundary::TurnEnd,
+            during_turn_id: None,
+        },
+        &Ok(Some("0123456789".repeat(4))),
+    )
+    .unwrap_err();
+    assert!(error.contains("nonexistent object"), "{error}");
+}
+
+#[test]
 fn retention_drops_the_oldest_checkpoints_and_their_references() {
     let ledger_directory = tempfile::tempdir().unwrap();
     let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
@@ -163,6 +186,7 @@ fn retention_drops_the_oldest_checkpoints_and_their_references() {
                 turn_id,
                 workspace: &workspace,
                 boundary: AgentChatCheckpointBoundary::TurnEnd,
+                during_turn_id: None,
             },
             &Ok(Some(commit.clone())),
         )

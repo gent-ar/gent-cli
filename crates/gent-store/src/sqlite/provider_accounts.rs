@@ -208,8 +208,12 @@ fn conflict() -> LedgerError {
     LedgerError::Invariant("provider account receipt is bound to another change".into())
 }
 
+#[path = "provider_accounts_default.rs"]
+mod default_account;
 #[path = "provider_accounts_removal.rs"]
 mod removal;
+
+pub(super) use default_account::default_account;
 
 #[cfg(test)]
 #[path = "provider_accounts_tests.rs"]

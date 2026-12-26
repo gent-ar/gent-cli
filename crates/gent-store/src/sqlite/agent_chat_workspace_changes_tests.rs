@@ -55,17 +55,21 @@ fn terminal(ledger: &SqliteLedger, turn_id: &str) {
 }
 
 #[test]
-fn each_terminal_after_the_cursor_carries_its_workspace_and_baseline_and_records_one_fact() {
+fn each_terminal_after_the_cursor_carries_its_workspace_and_records_one_fact() {
     let ledger = SqliteLedger::in_memory().unwrap();
     conversation(&ledger);
     let head = ledger.agent_chat_projection_head().unwrap();
-    assert!(!ledger.has_workspace_baseline("conversation").unwrap());
+    assert!(ledger.workspace_baseline("conversation").unwrap().is_none());
     ledger
         .record_workspace_baseline("conversation", "a".repeat(40).as_str(), HostEpoch(1))
         .unwrap();
     ledger
         .record_workspace_baseline("conversation", "b".repeat(40).as_str(), HostEpoch(1))
         .unwrap();
+    assert_eq!(
+        ledger.workspace_baseline("conversation").unwrap(),
+        Some("a".repeat(40))
+    );
     terminal(&ledger, "turn-1");
 
     let (turns, next) = ledger.workspace_change_turns(head, 16).unwrap();
@@ -73,12 +77,8 @@ fn each_terminal_after_the_cursor_carries_its_workspace_and_baseline_and_records
     assert_eq!(next, ledger.agent_chat_projection_head().unwrap());
     let turn = &turns[0];
     assert_eq!(
-        (
-            turn.turn_id.as_str(),
-            turn.workspace_path.as_str(),
-            turn.baseline_tree.clone()
-        ),
-        ("turn-1", "/workspace", Some("a".repeat(40)))
+        (turn.turn_id.as_str(), turn.workspace_path.as_str()),
+        ("turn-1", "/workspace")
     );
     let files = vec![WorkspaceFileChange {
         path: "notes.md".into(),

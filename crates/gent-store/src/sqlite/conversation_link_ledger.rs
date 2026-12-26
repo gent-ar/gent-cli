@@ -220,9 +220,9 @@ pub(super) fn thread_state(
     };
     let latest = connection
         .query_row(
-            &format!(
-                "SELECT t.turn_id, t.run_id, {} FROM turns t WHERE t.conversation_id = ?1 ORDER BY t.rowid DESC LIMIT 1",
-                super::liveness::turn_phase("t")
+            &super::liveness::latest_turn(
+                &format!("t.turn_id, t.run_id, {}", super::liveness::turn_phase("t")),
+                "?1",
             ),
             [conversation_id],
             |row| {

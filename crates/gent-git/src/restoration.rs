@@ -92,7 +92,7 @@ pub fn plan_restore(
     let exact = exact_files::keep(&place, &tree, &changes.kept, &staging.path().join(KEPT))?;
     Ok(Some(RestorePlan {
         before: commit_tree(
-            workspace,
+            &place,
             tree,
             exact.as_ref().map(|exact| exact.commit.as_str()),
         )?,

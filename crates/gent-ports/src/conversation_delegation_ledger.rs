@@ -1,5 +1,5 @@
 use gent_types::conversation_delegation::{ConversationHistoryPage, SettledDelegation};
-use gent_types::{AgentChatPromptSaved, HostEpoch};
+use gent_types::{AgentChatConversationId, AgentChatPromptSaved, HostEpoch};
 
 use crate::LedgerError;
 
@@ -23,7 +23,12 @@ pub trait ConversationDelegationLedger: Send + Sync {
         child_conversation_ids: &[&str],
     ) -> Result<(), LedgerError>;
 
-    fn awaits_delegations(&self, conversation_id: &str) -> Result<bool, LedgerError>;
+    fn conversations_settled(
+        &self,
+        conversation_ids: &[AgentChatConversationId],
+    ) -> Result<bool, LedgerError>;
+
+    fn message_joins_since(&self, conversation_id: &str, cursor: u64) -> Result<bool, LedgerError>;
 
     fn halt_idle_conversation(&self, conversation_id: &str) -> Result<Vec<String>, LedgerError>;
 

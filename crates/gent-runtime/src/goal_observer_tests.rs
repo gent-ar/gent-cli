@@ -1,6 +1,7 @@
 use gent_ports::{GoalLedger, GoalWrite, LedgerError};
 use gent_types::{
-    AgentChatConversationId, GoalRecord, GoalReportOutcome, GoalTurnObservation, HostEpoch,
+    AgentChatConversationId, GoalConversationActivity, GoalRecord, GoalReportOutcome,
+    GoalTurnObservation, HostEpoch,
 };
 
 use super::{GoalAuthority, GoalControl, GoalResult, GoalService};
@@ -38,7 +39,7 @@ impl GoalLedger for PanicLedger {
     fn goal_turns(&self, _: &str, _: u64) -> Result<Vec<GoalTurnObservation>, LedgerError> {
         panic!("observer goal read reached the ledger")
     }
-    fn goal_conversation_busy(&self, _: &str) -> Result<bool, LedgerError> {
+    fn goal_conversation_activity(&self, _: &str) -> Result<GoalConversationActivity, LedgerError> {
         panic!("observer goal read reached the ledger")
     }
 }

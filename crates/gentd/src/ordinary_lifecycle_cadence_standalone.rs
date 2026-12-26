@@ -58,11 +58,18 @@ impl StandaloneReadiness {
 
     fn admission_error(&self, error: impl Into<DriveFailure>) -> DriveFailure {
         let error = error.into();
-        if matches!(error, DriveFailure::StorageFull) {
+        if admission_deferred(&error) {
             self.storage_retry.store(true, Ordering::Release);
         }
         error
     }
+}
+
+const fn admission_deferred(error: &DriveFailure) -> bool {
+    matches!(
+        error,
+        DriveFailure::StorageFull | DriveFailure::LedgerBusy(_)
+    )
 }
 
 impl std::fmt::Debug for StandaloneReadiness {
@@ -167,7 +174,7 @@ impl StandalonePromptRelease for StandaloneReadiness {
             }
             if let Err(error) = readiness.hold(&prompt, PromptHoldReason::ModelDownload) {
                 models.downloads.release(&model_id, &holder);
-                if matches!(error, DriveFailure::StorageFull) {
+                if admission_deferred(&error) {
                     readiness.waiters.stop_waiting(&prompt);
                 } else {
                     let reason = crate::local_model_events::failure_for(&error.to_string());

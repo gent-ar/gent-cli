@@ -2,7 +2,13 @@ use gent_ports::{
     HostIngress, IngressMode, LedgerError, RunLease, RunRecord, RunSessionBinding, WorktreeLease,
 };
 use gent_types::{Command, Event, HostEpoch, Receipt, ReceiptId, ReceiptStatus, RunVersionLock};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use super::cached_statements::{execute, first_row};
+
+pub(super) const APPEND_EVENT: &str = "INSERT INTO events (event_id, receipt_id, host_epoch, kind, payload) VALUES (?1, ?2, ?3, ?4, ?5)";
+pub(super) const FIND_EVENT: &str = "SELECT cursor, event_id, receipt_id, host_epoch, kind, payload FROM events WHERE event_id = ?1";
+pub(super) const HOST_INGRESS: &str = "SELECT epoch, ingress FROM host_state WHERE singleton = 1";
 
 pub(super) fn insert_receipt(
     connection: &Connection,
@@ -49,7 +55,17 @@ pub(super) fn command_fingerprint(command: &Command) -> Result<String, LedgerErr
     Ok(format!("{:x}", digest.finalize()))
 }
 pub(super) fn append_event(connection: &Connection, event: &Event) -> Result<Event, LedgerError> {
-    connection.execute("INSERT INTO events (event_id, receipt_id, host_epoch, kind, payload) VALUES (?1, ?2, ?3, ?4, ?5)", params![event.event_id, event.receipt_id.0, event.host_epoch.0, event.kind, serde_json::to_string(&event.payload).map_err(storage_error)?]).map_err(storage_error)?;
+    execute(
+        connection,
+        APPEND_EVENT,
+        params![
+            event.event_id,
+            event.receipt_id.0,
+            event.host_epoch.0,
+            event.kind,
+            serde_json::to_string(&event.payload).map_err(storage_error)?
+        ],
+    )?;
     Ok(Event {
         cursor: u64::try_from(connection.last_insert_rowid()).map_err(storage_error)?,
         ..event.clone()
@@ -59,9 +75,7 @@ pub(super) fn find_event(
     connection: &Connection,
     event_id: &str,
 ) -> Result<Option<Event>, LedgerError> {
-    connection.query_row("SELECT cursor, event_id, receipt_id, host_epoch, kind, payload FROM events WHERE event_id = ?1", [event_id], |row| Ok(Event {
-        cursor: row.get(0)?, event_id: row.get(1)?, receipt_id: ReceiptId(row.get(2)?), host_epoch: HostEpoch(row.get(3)?), kind: row.get(4)?, payload: serde_json::from_str(&row.get::<_, String>(5)?).map_err(json_error)?,
-    })).optional().map_err(storage_error)
+    first_row(connection, FIND_EVENT, [event_id], stored_event)
 }
 pub(super) fn events_page(
     connection: &Connection,
@@ -70,73 +84,65 @@ pub(super) fn events_page(
 ) -> Result<Vec<Event>, LedgerError> {
     let limit = i64::try_from(limit)
         .map_err(|_| LedgerError::Invariant("event page limit exceeds SQLite range".into()))?;
-    let mut statement = connection.prepare("SELECT cursor, event_id, receipt_id, host_epoch, kind, payload FROM events WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2").map_err(storage_error)?;
-    let rows = statement
-        .query_map(rusqlite::params![cursor, limit], |row| {
-            Ok(Event {
-                cursor: row.get(0)?,
-                event_id: row.get(1)?,
-                receipt_id: ReceiptId(row.get(2)?),
-                host_epoch: HostEpoch(row.get(3)?),
-                kind: row.get(4)?,
-                payload: serde_json::from_str(&row.get::<_, String>(5)?).map_err(json_error)?,
-            })
-        })
-        .map_err(storage_error)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)
+    connection.prepare_cached("SELECT cursor, event_id, receipt_id, host_epoch, kind, payload FROM events WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2").map_err(storage_error)?
+        .query_map(params![cursor, limit], stored_event)
+        .map_err(storage_error)?
+        .collect::<Result<_, _>>()
+        .map_err(storage_error)
+}
+fn stored_event(row: &Row<'_>) -> rusqlite::Result<Event> {
+    Ok(Event {
+        cursor: row.get(0)?,
+        event_id: row.get(1)?,
+        receipt_id: ReceiptId(row.get(2)?),
+        host_epoch: HostEpoch(row.get(3)?),
+        kind: row.get(4)?,
+        payload: serde_json::from_str(&row.get::<_, String>(5)?).map_err(json_error)?,
+    })
 }
 pub(super) fn host_ingress(connection: &Connection) -> Result<HostIngress, LedgerError> {
-    connection
-        .query_row(
-            "SELECT epoch, ingress FROM host_state WHERE singleton = 1",
-            [],
-            |row| {
-                Ok(HostIngress {
-                    epoch: HostEpoch(row.get(0)?),
-                    mode: decode_ingress(&row.get::<_, String>(1)?)?,
-                })
-            },
-        )
-        .map_err(storage_error)
+    first_row(connection, HOST_INGRESS, [], |row| {
+        Ok(HostIngress {
+            epoch: HostEpoch(row.get(0)?),
+            mode: decode_ingress(&row.get::<_, String>(1)?)?,
+        })
+    })?
+    .ok_or_else(|| storage_error(rusqlite::Error::QueryReturnedNoRows))
 }
 pub(super) fn find_receipt(
     connection: &Connection,
     key: &str,
 ) -> Result<Option<Receipt>, LedgerError> {
-    connection
-        .query_row(
-            "SELECT receipt_id, status, host_epoch FROM receipts WHERE idempotency_key = ?1",
-            [key],
-            |row| {
-                Ok(Receipt {
-                    receipt_id: ReceiptId(row.get(0)?),
-                    idempotency_key: key.into(),
-                    status: decode_status(&row.get::<_, String>(1)?)?,
-                    host_epoch: HostEpoch(row.get(2)?),
-                })
-            },
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        connection,
+        "SELECT receipt_id, status, host_epoch FROM receipts WHERE idempotency_key = ?1",
+        [key],
+        |row| {
+            Ok(Receipt {
+                receipt_id: ReceiptId(row.get(0)?),
+                idempotency_key: key.into(),
+                status: decode_status(&row.get::<_, String>(1)?)?,
+                host_epoch: HostEpoch(row.get(2)?),
+            })
+        },
+    )
 }
 pub(super) fn find_run(
     connection: &Connection,
     id: &str,
 ) -> Result<Option<RunRecord>, LedgerError> {
-    connection
-        .query_row(
-            "SELECT run_id, parent_run_id, provider FROM runs WHERE run_id = ?1",
-            [id],
-            |row| {
-                Ok(RunRecord {
-                    run_id: row.get(0)?,
-                    parent_run_id: row.get(1)?,
-                    provider: row.get(2)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        connection,
+        "SELECT run_id, parent_run_id, provider FROM runs WHERE run_id = ?1",
+        [id],
+        |row| {
+            Ok(RunRecord {
+                run_id: row.get(0)?,
+                parent_run_id: row.get(1)?,
+                provider: row.get(2)?,
+            })
+        },
+    )
 }
 pub(super) fn save_run_version_lock(
     connection: &Connection,
@@ -195,62 +201,56 @@ pub(super) fn find_run_session_binding(
     connection: &Connection,
     run_id: &str,
 ) -> Result<Option<RunSessionBinding>, LedgerError> {
-    connection
-        .query_row(
-            "SELECT run_id, provider_session_id FROM run_session_bindings WHERE run_id = ?1",
-            [run_id],
-            |row| {
-                Ok(RunSessionBinding {
-                    run_id: row.get(0)?,
-                    provider_session_id: row.get(1)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        connection,
+        "SELECT run_id, provider_session_id FROM run_session_bindings WHERE run_id = ?1",
+        [run_id],
+        |row| {
+            Ok(RunSessionBinding {
+                run_id: row.get(0)?,
+                provider_session_id: row.get(1)?,
+            })
+        },
+    )
 }
 pub(super) fn find_run_lease(
     connection: &Connection,
     id: &str,
 ) -> Result<Option<RunLease>, LedgerError> {
-    connection
-        .query_row(
-            "SELECT run_id, coordinator_id, host_epoch FROM run_leases WHERE run_id = ?1",
-            [id],
-            |row| {
-                Ok(RunLease {
-                    run_id: row.get(0)?,
-                    coordinator_id: row.get(1)?,
-                    host_epoch: HostEpoch(row.get(2)?),
-                })
-            },
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        connection,
+        "SELECT run_id, coordinator_id, host_epoch FROM run_leases WHERE run_id = ?1",
+        [id],
+        |row| {
+            Ok(RunLease {
+                run_id: row.get(0)?,
+                coordinator_id: row.get(1)?,
+                host_epoch: HostEpoch(row.get(2)?),
+            })
+        },
+    )
 }
 pub(super) fn insert_run_lease(
     connection: &Connection,
     lease: &RunLease,
 ) -> Result<(), LedgerError> {
-    connection
-        .execute(
-            "INSERT INTO run_leases (run_id, coordinator_id, host_epoch) VALUES (?1, ?2, ?3)",
-            params![lease.run_id, lease.coordinator_id, lease.host_epoch.0],
-        )
-        .map(|_| ())
-        .map_err(storage_error)
+    execute(
+        connection,
+        "INSERT INTO run_leases (run_id, coordinator_id, host_epoch) VALUES (?1, ?2, ?3)",
+        params![lease.run_id, lease.coordinator_id, lease.host_epoch.0],
+    )
+    .map(|_| ())
 }
 pub(super) fn replace_run_lease(
     connection: &Connection,
     lease: &RunLease,
 ) -> Result<(), LedgerError> {
-    connection
-        .execute(
-            "UPDATE run_leases SET coordinator_id = ?1, host_epoch = ?2 WHERE run_id = ?3",
-            params![lease.coordinator_id, lease.host_epoch.0, lease.run_id],
-        )
-        .map(|_| ())
-        .map_err(storage_error)
+    execute(
+        connection,
+        "UPDATE run_leases SET coordinator_id = ?1, host_epoch = ?2 WHERE run_id = ?3",
+        params![lease.coordinator_id, lease.host_epoch.0, lease.run_id],
+    )
+    .map(|_| ())
 }
 pub(super) fn find_lease(
     connection: &Connection,

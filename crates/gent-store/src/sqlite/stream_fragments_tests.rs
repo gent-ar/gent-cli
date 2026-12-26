@@ -218,3 +218,59 @@ fn a_retried_fragment_returns_its_cursors_and_a_changed_one_conflicts() {
     changed.transcript.as_mut().unwrap().text = "changed".into();
     assert!(ledger.append_normalized_session_batch(&changed).is_err());
 }
+
+#[test]
+fn a_full_disk_keeps_none_of_the_fragments_of_one_batch() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let turn_id = prepare(&ledger);
+    let before = rows(&ledger);
+    let connection = ledger.lock().unwrap();
+    let pages: u64 = connection
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .unwrap();
+    connection
+        .execute_batch(&format!("PRAGMA max_page_count = {}", pages + 8))
+        .unwrap();
+    drop(connection);
+    let fragments = (0..50)
+        .map(|index| {
+            let mut fragment = output(&turn_id, index);
+            fragment.transcript.as_mut().unwrap().text = "x".repeat(10_000);
+            fragment
+        })
+        .collect::<Vec<_>>();
+
+    let error = ledger
+        .append_normalized_session_batches(&fragments)
+        .unwrap_err();
+
+    assert!(error.is_storage_full(), "{error}");
+    assert_eq!(rows(&ledger), before);
+}
+
+#[test]
+fn only_a_streamed_piece_leaves_its_disk_write_to_the_next_commit() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let turn_id = prepare(&ledger);
+    ledger
+        .lock()
+        .unwrap()
+        .execute_batch("CREATE TEMP TABLE levels (level INTEGER); CREATE TEMP TRIGGER recorded AFTER INSERT ON agent_chat_transcript_events BEGIN INSERT INTO levels SELECT synchronous FROM pragma_synchronous; END;")
+        .unwrap();
+    ledger
+        .append_normalized_session_batches(&[output(&turn_id, 0)])
+        .unwrap();
+    ledger
+        .append_normalized_session_batches(&[final_reply(&turn_id, "done")])
+        .unwrap();
+    let levels = ledger
+        .lock()
+        .unwrap()
+        .prepare("SELECT level FROM levels")
+        .unwrap()
+        .query_map([], |row| row.get::<_, u8>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(levels, [1, 2]);
+}

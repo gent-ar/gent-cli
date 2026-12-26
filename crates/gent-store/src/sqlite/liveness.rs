@@ -31,16 +31,47 @@ pub(super) fn turn_phase(turn: &str) -> String {
     )
 }
 
+pub(super) const JOINED_ANOTHER_TURN: &str = "EXISTS(SELECT 1 FROM conversation_messages joined_m CROSS JOIN agent_chat_projection_events joined_e ON joined_e.source_event_id = 'activity:agent-chat-queue:' || joined_m.message_id || ':steered' WHERE joined_m.turn_id = t.turn_id)";
+
+pub(super) fn latest_turn(columns: &str, conversation: &str) -> String {
+    let phase = turn_phase("t");
+    format!(
+        "SELECT {columns} FROM runs r CROSS JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = {conversation} AND NOT {JOINED_ANOTHER_TURN} ORDER BY {phase} NOT IN {TERMINAL} DESC, t.rowid DESC LIMIT 1"
+    )
+}
+
+pub(super) fn latest_turn_phase(conversation: &str) -> String {
+    latest_turn(&turn_phase("t"), conversation)
+}
+
+pub(super) fn has_open_turn(conversation: &str) -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM turns open_turn WHERE open_turn.conversation_id = {conversation} AND {})",
+        turn_open("open_turn")
+    )
+}
+
+pub(super) fn working(conversation: &str) -> String {
+    format!(
+        "({} OR {})",
+        has_open_turn(conversation),
+        awaits_wake(conversation)
+    )
+}
+
+pub(super) fn awaits_wake(conversation: &str) -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM agent_chat_conversation_wakes below JOIN agent_chat_conversation_links below_l ON below_l.child_conversation_id = below.child_conversation_id WHERE below_l.parent_conversation_id = {conversation})"
+    )
+}
+
 pub(super) fn conversation_has_open_turn(
     connection: &Connection,
     conversation_id: &str,
 ) -> Result<bool, LedgerError> {
     connection
         .query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id = ?1 AND {})",
-                turn_open("t")
-            ),
+            &format!("SELECT {}", has_open_turn("?1")),
             [conversation_id],
             |row| row.get(0),
         )

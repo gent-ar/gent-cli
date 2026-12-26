@@ -1,9 +1,15 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    DurableTurnPhase, GoalDispatchState, GoalTurnObservation, ProviderFailureClassification,
+    DurableTurnPhase, GoalConversationActivity, GoalDispatchState, GoalTurnObservation,
+    ProviderFailureClassification,
 };
 use rusqlite::{Connection, params};
 
+use super::super::{
+    background_tools::{self, Scope},
+    cached_statements::first_row,
+    liveness, projection_liveness,
+};
 use super::storage_error;
 
 struct ObservedRow {
@@ -33,8 +39,8 @@ fn observation_query() -> String {
          LEFT JOIN receipts r ON r.idempotency_key = p.idempotency_key \
          LEFT JOIN agent_chat_transcript_events te ON te.event_id = 'user:' || m.message_id \
          WHERE o.conversation_id = ?1 AND o.ordinal > ?2 ORDER BY o.ordinal ASC LIMIT ?3",
-        super::super::liveness::turn_phase("t"),
-        super::super::liveness::dispatch_state("d")
+        liveness::turn_phase("t"),
+        liveness::dispatch_state("d")
     )
 }
 
@@ -101,10 +107,73 @@ pub(super) fn observe(
         .collect()
 }
 
-pub(super) fn busy(connection: &Connection, conversation_id: &str) -> Result<bool, LedgerError> {
-    Ok(
-        super::super::projection_liveness::live_turn(connection, conversation_id)?.is_some()
-            || super::super::projection_liveness::live_child(connection, conversation_id)?,
+pub(super) fn activity(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<GoalConversationActivity, LedgerError> {
+    let holds = |query: &str| {
+        first_row(connection, query, [conversation_id], |row| {
+            row.get::<_, bool>(0)
+        })
+        .map(Option::unwrap_or_default)
+    };
+    if projection_liveness::live_turn(connection, conversation_id)?.is_some()
+        || projection_liveness::live_child(connection, conversation_id)?
+        || holds(&other_chats_working())?
+    {
+        return Ok(GoalConversationActivity::Working);
+    }
+    if let Some(ended_at_unix_seconds) =
+        first_row(connection, &unanswered_end(), [conversation_id], |row| {
+            row.get(0)
+        })?
+    {
+        return Ok(GoalConversationActivity::AwaitingAnswer {
+            ended_at_unix_seconds,
+        });
+    }
+    let waits = background_tools::any_open(connection, &Scope::Conversation(conversation_id))?
+        && holds(&last_turn_only_waited())?;
+    Ok(if waits {
+        GoalConversationActivity::AwaitingCommand
+    } else {
+        GoalConversationActivity::Quiet
+    })
+}
+
+pub(in crate::sqlite) fn other_chats_working() -> String {
+    format!(
+        "SELECT {} \
+         OR EXISTS(SELECT 1 FROM agent_chat_conversation_links child WHERE child.parent_conversation_id = ?1 AND {}) \
+         OR EXISTS(SELECT 1 FROM runs r CROSS JOIN conversation_activity_facts sent INDEXED BY conversation_activity_facts_by_type ON sent.conversation_id = r.conversation_id AND sent.run_id = r.run_id AND json_extract(sent.payload, '$.type') = 'conversationMessageSent' WHERE r.conversation_id = ?1 AND {})",
+        liveness::awaits_wake("?1"),
+        liveness::working("child.child_conversation_id"),
+        liveness::has_open_turn("json_extract(sent.payload, '$.targetConversationId')")
+    )
+}
+
+pub(in crate::sqlite) fn last_turn_only_waited() -> String {
+    format!(
+        "SELECT NOT EXISTS(SELECT 1 FROM conversation_activity_facts call WHERE call.conversation_id = ?1 AND call.run_id = last.run_id AND json_extract(call.payload, '$.turnId') = +last.turn_id AND json_extract(call.payload, '$.type') = 'toolActivity') {}",
+        last_turn()
+    )
+}
+
+pub(in crate::sqlite) fn unanswered_end() -> String {
+    format!(
+        "SELECT coalesce(recorded_at_unix_ms, 0) / 1000 FROM ({} \
+         UNION ALL SELECT child.cursor, child.recorded_at_unix_ms FROM runs r CROSS JOIN conversation_activity_facts child ON child.conversation_id = r.conversation_id AND child.run_id = r.run_id AND child.cursor = (SELECT phase.cursor FROM conversation_activity_facts phase INDEXED BY conversation_activity_facts_by_type WHERE phase.conversation_id = r.conversation_id AND phase.run_id = r.run_id AND json_extract(phase.payload, '$.type') = 'workPhase' AND phase.cursor > (SELECT epoch_floor FROM host_state WHERE singleton = 1) AND json_extract(phase.payload, '$.kind') = 'subagent' AND json_extract(phase.payload, '$.phase') IN ('done', 'failed', 'interrupted') ORDER BY phase.cursor DESC LIMIT 1) WHERE r.conversation_id = ?1) \
+         WHERE cursor > coalesce((SELECT (SELECT MIN(own.cursor) FROM conversation_activity_facts own INDEXED BY conversation_activity_facts_by_turn_type WHERE own.conversation_id = ?1 AND own.run_id = last.run_id AND json_extract(own.payload, '$.turnId') = +last.turn_id) {}), 0) \
+         ORDER BY cursor DESC LIMIT 1",
+        background_tools::ENDED,
+        last_turn()
+    )
+}
+
+fn last_turn() -> String {
+    format!(
+        "FROM runs r CROSS JOIN turns last ON last.turn_id = (SELECT t.turn_id FROM turns t WHERE t.run_id = r.run_id AND t.phase = 'completed' AND NOT {} ORDER BY t.sequence DESC LIMIT 1) WHERE r.conversation_id = ?1 ORDER BY last.rowid DESC LIMIT 1",
+        liveness::JOINED_ANOTHER_TURN
     )
 }
 

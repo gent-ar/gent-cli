@@ -1,6 +1,6 @@
 use gent_types::{
-    DurableTurnPhase, GoalDispatchState, GoalStatus, GoalStatusReason, GoalTurnObservation,
-    ProviderFailureClassification,
+    DurableTurnPhase, GoalConversationActivity, GoalDispatchState, GoalStatus, GoalStatusReason,
+    GoalTurnObservation, ProviderFailureClassification,
 };
 
 use crate::goal_tests::active;
@@ -51,11 +51,14 @@ fn accounting_adds_tokens_and_advances_through_the_terminal_prefix() {
             ..turn(5, DurableTurnPhase::Completed)
         },
     ];
-    let next = accounted_goal(&goal, &turns, 120);
+    let next = accounted_goal(&goal, &turns, GoalConversationActivity::Quiet, 120);
     assert_eq!(next.accounted_through_ordinal, 3);
     assert_eq!(next.tokens_used, 40);
     assert_eq!(next.revision, 2);
-    assert_eq!(accounted_goal(&next, &turns, 130), next);
+    assert_eq!(
+        accounted_goal(&next, &turns, GoalConversationActivity::Quiet, 130),
+        next
+    );
 }
 
 #[test]
@@ -65,16 +68,19 @@ fn goal_c6_every_unattended_continuation_turn_counts_toward_the_ceiling() {
         goal = accounted_goal(
             &goal,
             &[continuation(ordinal, DurableTurnPhase::Completed)],
+            GoalConversationActivity::Quiet,
             110,
         );
         if goal.turns_without_progress < MAX_CONTINUATIONS_WITHOUT_PROGRESS {
             assert_eq!(
-                next_pursuit_step(&goal, &[], false, 111),
+                next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 111),
                 GoalPursuitStep::Admit
             );
         }
     }
-    let GoalPursuitStep::Settle(blocked) = next_pursuit_step(&goal, &[], false, 120) else {
+    let GoalPursuitStep::Settle(blocked) =
+        next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 120)
+    else {
         panic!("a goal past its progress ceiling must settle");
     };
     assert_eq!(blocked.status, GoalStatus::Blocked);
@@ -83,6 +89,7 @@ fn goal_c6_every_unattended_continuation_turn_counts_toward_the_ceiling() {
     let user_turn = accounted_goal(
         &goal,
         &[turn(next_ordinal, DurableTurnPhase::Completed)],
+        GoalConversationActivity::Quiet,
         130,
     );
     assert_eq!(user_turn.turns_without_progress, 0);
@@ -109,11 +116,11 @@ fn provider_failures_settle_with_typed_reasons_and_restart_loss_pauses() {
             failure,
             ..continuation(3, DurableTurnPhase::Failed)
         };
-        let next = accounted_goal(&goal, &[failed], 150);
+        let next = accounted_goal(&goal, &[failed], GoalConversationActivity::Quiet, 150);
         assert_eq!((next.status, next.reason), (status, reason));
         assert_eq!((next.time_used_seconds, next.active_since), (50, None));
         assert_eq!(
-            next_pursuit_step(&next, &[], false, 151),
+            next_pursuit_step(&next, &[], GoalConversationActivity::Quiet, 151),
             GoalPursuitStep::Idle
         );
     }
@@ -121,13 +128,13 @@ fn provider_failures_settle_with_typed_reasons_and_restart_loss_pauses() {
         dispatch: GoalDispatchState::Unprovable,
         ..continuation(3, DurableTurnPhase::Failed)
     };
-    let lost = accounted_goal(&goal, &[unprovable], 150);
+    let lost = accounted_goal(&goal, &[unprovable], GoalConversationActivity::Quiet, 150);
     assert_eq!(
         (lost.status, lost.reason),
         (GoalStatus::Paused, GoalStatusReason::TurnInterrupted)
     );
     assert_eq!(
-        next_pursuit_step(&lost, &[], false, 151),
+        next_pursuit_step(&lost, &[], GoalConversationActivity::Quiet, 151),
         GoalPursuitStep::Idle
     );
 }
@@ -136,7 +143,7 @@ fn provider_failures_settle_with_typed_reasons_and_restart_loss_pauses() {
 fn goal_c4_a_latest_turn_that_did_not_finish_on_its_own_pauses_the_goal() {
     for phase in [DurableTurnPhase::Interrupted, DurableTurnPhase::Cancelled] {
         for ended in [continuation(3, phase), turn(3, phase)] {
-            let next = accounted_goal(&active(100), &[ended], 120);
+            let next = accounted_goal(&active(100), &[ended], GoalConversationActivity::Quiet, 120);
             assert_eq!(
                 (next.status, next.reason, next.revision),
                 (GoalStatus::Paused, GoalStatusReason::TurnInterrupted, 2)
@@ -147,7 +154,7 @@ fn goal_c4_a_latest_turn_that_did_not_finish_on_its_own_pauses_the_goal() {
             );
             for now in [121, 122] {
                 assert_eq!(
-                    next_pursuit_step(&next, &[], false, now),
+                    next_pursuit_step(&next, &[], GoalConversationActivity::Quiet, now),
                     GoalPursuitStep::Idle
                 );
             }
@@ -167,6 +174,7 @@ fn goal_c4_a_prompt_withdrawn_before_delivery_is_not_a_turn_end() {
             continuation(3, DurableTurnPhase::Completed),
             withdrawn.clone(),
         ],
+        GoalConversationActivity::Quiet,
         120,
     );
     assert_eq!(
@@ -174,12 +182,13 @@ fn goal_c4_a_prompt_withdrawn_before_delivery_is_not_a_turn_end() {
         (GoalStatus::Active, 4)
     );
     assert_eq!(
-        next_pursuit_step(&next, &[], false, 121),
+        next_pursuit_step(&next, &[], GoalConversationActivity::Quiet, 121),
         GoalPursuitStep::Admit
     );
     let after_interrupt = accounted_goal(
         &active(100),
         &[continuation(3, DurableTurnPhase::Interrupted), withdrawn],
+        GoalConversationActivity::Quiet,
         120,
     );
     assert_eq!(after_interrupt.reason, GoalStatusReason::TurnInterrupted);
@@ -195,35 +204,101 @@ fn goal_c5_an_interrupt_followed_by_a_waiting_prompt_keeps_the_goal_active() {
         continuation(3, DurableTurnPhase::Interrupted),
         waiting.clone(),
     ];
-    let next = accounted_goal(&active(100), &turns, 120);
+    let next = accounted_goal(&active(100), &turns, GoalConversationActivity::Quiet, 120);
     assert_eq!(
         (next.status, next.accounted_through_ordinal),
         (GoalStatus::Active, 3)
     );
     assert_eq!(
-        next_pursuit_step(&next, &[waiting], false, 121),
+        next_pursuit_step(&next, &[waiting], GoalConversationActivity::Quiet, 121),
         GoalPursuitStep::Wait
     );
 }
 
 #[test]
 fn goal_c1_live_provider_work_defers_the_continuation_until_quiescent() {
-    let finished = accounted_goal(&active(100), &[turn(3, DurableTurnPhase::Completed)], 110);
+    let finished = accounted_goal(
+        &active(100),
+        &[turn(3, DurableTurnPhase::Completed)],
+        GoalConversationActivity::Quiet,
+        110,
+    );
     assert_eq!(
-        next_pursuit_step(&finished, &[], true, 111),
+        next_pursuit_step(&finished, &[], GoalConversationActivity::Working, 111),
         GoalPursuitStep::Wait
     );
     assert_eq!(
-        next_pursuit_step(&finished, &[], false, 112),
+        next_pursuit_step(&finished, &[], GoalConversationActivity::Quiet, 112),
         GoalPursuitStep::Admit
     );
 }
 
 #[test]
-fn goal_c2_one_natural_turn_end_has_one_continuation_identity() {
-    let finished = accounted_goal(&active(100), &[turn(3, DurableTurnPhase::Completed)], 110);
+fn goal_c1_a_goal_waits_for_a_command_only_after_a_continuation_that_waited() {
+    let awaiting = GoalConversationActivity::AwaitingCommand;
+    let mut goal = active(100);
     assert_eq!(
-        accounted_goal(&finished, &[turn(3, DurableTurnPhase::Completed)], 111),
+        next_pursuit_step(&goal, &[], awaiting, 110),
+        GoalPursuitStep::Admit
+    );
+    for ordinal in 3..3 + 2 * u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS) {
+        goal = accounted_goal(
+            &goal,
+            &[continuation(ordinal, DurableTurnPhase::Completed)],
+            awaiting,
+            110,
+        );
+        assert_eq!(
+            next_pursuit_step(&goal, &[], awaiting, 111),
+            GoalPursuitStep::Wait
+        );
+        assert_eq!(
+            next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 112),
+            GoalPursuitStep::Admit
+        );
+    }
+    let answered = accounted_goal(
+        &goal,
+        &[turn(90, DurableTurnPhase::Completed)],
+        awaiting,
+        120,
+    );
+    assert_eq!(
+        next_pursuit_step(&answered, &[], awaiting, 121),
+        GoalPursuitStep::Admit
+    );
+}
+
+#[test]
+fn goal_c1_an_ended_task_holds_the_goal_only_for_a_fixed_time_after_its_end() {
+    let ended = GoalConversationActivity::AwaitingAnswer {
+        ended_at_unix_seconds: 200,
+    };
+    for (now, step) in [
+        (199, GoalPursuitStep::Admit),
+        (200, GoalPursuitStep::WaitForAnswer { seconds: 10 }),
+        (209, GoalPursuitStep::WaitForAnswer { seconds: 1 }),
+        (210, GoalPursuitStep::Admit),
+    ] {
+        assert_eq!(next_pursuit_step(&active(100), &[], ended, now), step);
+    }
+}
+
+#[test]
+fn goal_c2_one_natural_turn_end_has_one_continuation_identity() {
+    let finished = accounted_goal(
+        &active(100),
+        &[turn(3, DurableTurnPhase::Completed)],
+        GoalConversationActivity::Quiet,
+        110,
+    );
+    assert_eq!(
+        accounted_goal(
+            &finished,
+            &[turn(3, DurableTurnPhase::Completed)],
+            GoalConversationActivity::Quiet,
+            111
+        ),
         finished
     );
     assert_eq!(
@@ -234,7 +309,7 @@ fn goal_c2_one_natural_turn_end_has_one_continuation_identity() {
         next_pursuit_step(
             &finished,
             &[continuation(4, DurableTurnPhase::Active)],
-            false,
+            GoalConversationActivity::Quiet,
             112
         ),
         GoalPursuitStep::Wait
@@ -249,7 +324,7 @@ fn a_waiting_user_prompt_always_runs_before_the_next_continuation() {
         ..turn(3, DurableTurnPhase::Active)
     };
     assert_eq!(
-        next_pursuit_step(&goal, &[queued], false, 110),
+        next_pursuit_step(&goal, &[queued], GoalConversationActivity::Quiet, 110),
         GoalPursuitStep::Wait
     );
 }
@@ -262,7 +337,9 @@ fn a_held_continuation_blocks_instead_of_spinning() {
         held: true,
         ..continuation(3, DurableTurnPhase::Active)
     };
-    let GoalPursuitStep::Settle(blocked) = next_pursuit_step(&goal, &[held], false, 110) else {
+    let GoalPursuitStep::Settle(blocked) =
+        next_pursuit_step(&goal, &[held], GoalConversationActivity::Quiet, 110)
+    else {
         panic!("held continuation must settle the goal");
     };
     assert_eq!(blocked.reason, GoalStatusReason::AdmissionHeld);
@@ -271,7 +348,7 @@ fn a_held_continuation_blocks_instead_of_spinning() {
         ..continuation(3, DurableTurnPhase::Active)
     };
     assert_eq!(
-        next_pursuit_step(&goal, &[unreleased], false, 110),
+        next_pursuit_step(&goal, &[unreleased], GoalConversationActivity::Quiet, 110),
         GoalPursuitStep::Rewake {
             message_id: "message-3".into()
         }
@@ -287,9 +364,12 @@ fn an_exhausted_budget_settles_before_another_continuation() {
             tokens: 1_000,
             ..continuation(3, DurableTurnPhase::Completed)
         }],
+        GoalConversationActivity::Quiet,
         110,
     );
-    let GoalPursuitStep::Settle(limited) = next_pursuit_step(&spent, &[], false, 111) else {
+    let GoalPursuitStep::Settle(limited) =
+        next_pursuit_step(&spent, &[], GoalConversationActivity::Quiet, 111)
+    else {
         panic!("spent budget must settle the goal");
     };
     assert_eq!(limited.status, GoalStatus::BudgetLimited);
@@ -301,7 +381,7 @@ fn a_paused_goal_does_not_schedule_but_its_running_turn_is_left_alone() {
     let paused = apply_user_command(&active(100), 1, GoalUserCommand::Pause, 110).unwrap();
     let running = continuation(3, DurableTurnPhase::Active);
     assert_eq!(
-        next_pursuit_step(&paused, &[running], false, 120),
+        next_pursuit_step(&paused, &[running], GoalConversationActivity::Quiet, 120),
         GoalPursuitStep::Idle
     );
 }

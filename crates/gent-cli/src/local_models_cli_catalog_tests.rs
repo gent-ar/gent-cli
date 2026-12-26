@@ -80,6 +80,7 @@ fn every_provider_is_listed_in_gentd_order_with_its_state_efforts_and_local_inst
                         },
                     ),
                 ],
+                subagents: None,
             },
             ProviderModelCatalog {
                 provider: AgentChatProvider::Claude,
@@ -87,6 +88,7 @@ fn every_provider_is_listed_in_gentd_order_with_its_state_efforts_and_local_inst
                 availability: ProviderAvailability::NotInstalled,
                 listing: ModelListing::Ready,
                 models: vec![model("default", "Default", true)],
+                subagents: None,
             },
             ProviderModelCatalog {
                 provider: AgentChatProvider::Codex,
@@ -96,6 +98,7 @@ fn every_provider_is_listed_in_gentd_order_with_its_state_efforts_and_local_inst
                     message: "not signed in".into(),
                 },
                 models: vec![sonnet],
+                subagents: None,
             },
         ],
     };

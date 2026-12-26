@@ -39,7 +39,7 @@ where
             .active
             .iter()
             .filter(|(run_id, binding)| {
-                binding.turns.prompt_open()
+                binding.turns.turn_open()
                     && !binding.turns.releasing()
                     && binding
                         .steer_retry_at
@@ -54,10 +54,8 @@ where
                 .active
                 .get(&run_id)
                 .ok_or_else(missing_binding)?
-                .prompt
-                .message
-                .turn_id
-                .clone();
+                .turn_id()
+                .to_owned();
             while let Some(prompt) = self.runtime.claim_joining_prompt(
                 &self.coordinator_id,
                 host_epoch,
@@ -135,7 +133,7 @@ where
         else {
             return Ok(());
         };
-        let turn_id = binding.prompt.message.turn_id.clone();
+        let turn_id = binding.turn_id().to_owned();
         match returned {
             None => {
                 let _ = self.runtime.ledger().deliver_steered_agent_chat_prompt(
@@ -200,7 +198,7 @@ where
         };
         binding.steer_retry_at = None;
         let returned = AgentChatSteerReturn {
-            turn_id: binding.prompt.message.turn_id.clone(),
+            turn_id: binding.turn_id().to_owned(),
             reason: AgentChatSteerReturnReason::ProviderUnconfirmed,
             provider_message: None,
         };

@@ -73,6 +73,8 @@ impl FakeClaudeDaemon {
             state.coordinator().clone(),
             &StandaloneClaudeConfig {
                 accounts: None,
+                subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(
+                ),
                 mcp_injection: None,
                 data_dir,
                 coordinator_id: format!("gentd-{}", epoch.0),

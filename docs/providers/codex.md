@@ -46,8 +46,9 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   while no client turn is live (`D:codex_session/notifications.rs`) becomes
   `ProviderTurnStarted`, adopts that turn id for interrupt and completion, and opens a Gent
   provider turn (`G:codex_prompt_lifecycle/provider_turn.rs`), settled by its `turn/completed`
-  or by the thread reporting idle. Approvals inside it bind to that turn. Not live-verified: the
-  test account was at its usage limit.
+  or by the thread reporting idle. Approvals inside it bind to that turn, and queued prompts are
+  steered into it as into a client turn; the ones it leaves unread run as the next turn.
+  Not live-verified: the test account was at its usage limit.
 - Child threads: a frame whose `threadId` is a spawned child, or any thread other than the root,
   never opens, ends or fails the root turn (`D:codex_turn/facts.rs::attribute_to_child`). Its
   tools carry the spawning tool as `parentToolUseId`, its reply text becomes that tool's output,
@@ -78,6 +79,12 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   activity per turn (`<turnId>:plan`, each step's text as `content`), replaced in place by every
   later update. The checklist is not a proposed plan: only an `item/completed` of type `plan` is,
   and Codex refuses `update_plan` in Plan mode.
+- Sub-agent model: `D:codex_session/wire.rs` adds the user's choice to the thread `config`
+  (`agents.default_subagent_model`, `agents.default_subagent_reasoning_effort`). In the source of 0.172.0
+  (`core/src/agent/child_config.rs`) a model named by `spawn_agent` wins, then this default, then the
+  parent's model; a role file overrides all three; without an effort the model's own default is used;
+  and a model that `spawn_agent` does not offer fails the spawn, so gentd passes only a listed one. The
+  keys are absent in 0.140.0 and present in 0.153.4. Not observed on a real session.
 - Live selection: a model or effort change while a turn runs is
   `turn/settings/update{threadId, turnId, model, effort}` (experimental, schema only with
   `generate-json-schema --experimental`; present in 0.170.0). Codex answers `applied` only

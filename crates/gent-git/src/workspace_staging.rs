@@ -13,6 +13,7 @@ pub(crate) struct Place {
     pub(crate) root: PathBuf,
     pub(crate) git_directory: PathBuf,
     pub(crate) prefix: String,
+    pub(crate) head: Option<String>,
     index: PathBuf,
 }
 
@@ -26,6 +27,8 @@ impl Place {
             "--git-path",
             "index",
             "--show-prefix",
+            "--revs-only",
+            "HEAD^{commit}",
         ])
         .succeed(workspace)?;
         let mut lines = output.text()?.lines();
@@ -35,6 +38,7 @@ impl Place {
             git_directory: path()?,
             index: path()?,
             prefix: lines.next().unwrap_or_default().to_owned(),
+            head: lines.next().map(str::to_owned),
         })
     }
 }

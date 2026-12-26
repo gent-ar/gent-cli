@@ -60,7 +60,7 @@ struct Source {
 }
 
 impl TurnFollowPort for Source {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
+    fn wakes(&self, _: &str) -> tokio::sync::watch::Receiver<u64> {
         self.commits.subscribe()
     }
 

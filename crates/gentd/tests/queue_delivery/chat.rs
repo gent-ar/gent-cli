@@ -6,8 +6,9 @@ use std::{
 
 use super::support::{Gentd, gentd};
 use gent_protocol::{
-    AGENT_CHAT_ARCHIVE_CAPABILITY, AGENT_CHAT_INTENTS_CAPABILITY, Hello, WireFrame, read_frame,
-    read_json_frame, write_frame, write_json_frame,
+    AGENT_CHAT_ARCHIVE_CAPABILITY, AGENT_CHAT_INTENTS_CAPABILITY, Hello, WireFrame,
+    conversation_links::CONVERSATION_LINKS_CAPABILITY, read_frame, read_json_frame, write_frame,
+    write_json_frame,
 };
 use gent_types::{CapabilitySet, PROTOCOL_MAX, PROTOCOL_MIN};
 use serde_json::{Value, json};
@@ -74,22 +75,66 @@ fn connect(data_dir: &Path) -> std::future::Ready<std::io::Result<Stream>> {
     )
 }
 
+pub struct Client(Stream);
+
+impl Client {
+    pub async fn open(data_dir: &Path) -> Self {
+        Self::greet(connect(data_dir).await.unwrap()).await
+    }
+
+    async fn greet(mut stream: Stream) -> Self {
+        write_frame(
+            &mut stream,
+            &WireFrame::Hello(Hello {
+                protocol_min: PROTOCOL_MIN,
+                protocol_max: PROTOCOL_MAX,
+                capabilities: CapabilitySet(vec![
+                    AGENT_CHAT_ARCHIVE_CAPABILITY.into(),
+                    AGENT_CHAT_INTENTS_CAPABILITY.into(),
+                    CONVERSATION_LINKS_CAPABILITY.into(),
+                ]),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            read_frame(&mut stream).await.unwrap(),
+            WireFrame::Negotiated(_)
+        ));
+        Self(stream)
+    }
+
+    pub async fn ask(&mut self, kind: &str, body: Value) -> Value {
+        write_json_frame(&mut self.0, &json!({"type": kind, "body": body}))
+            .await
+            .unwrap();
+        let reply: Value = read_json_frame(&mut self.0).await.unwrap();
+        assert_ne!(reply["type"], "error", "{kind}: {reply}");
+        reply["body"].clone()
+    }
+}
+
 pub struct Daemon {
     process: Gentd,
-    stream: Stream,
+    client: Client,
 }
 
 impl Daemon {
     pub async fn start(data_dir: &Path, claude: &Path) -> Self {
+        Self::launch(data_dir, claude, None).await
+    }
+
+    pub async fn launch(data_dir: &Path, claude: &Path, git_trace: Option<&Path>) -> Self {
         let mut process = Gentd(
             gentd(data_dir)
                 .arg("--standalone-authority")
                 .env("GENT_CLAUDE_EXECUTABLE", claude)
+                .envs(git_trace.map(|file| ("GIT_TRACE2_EVENT", file)))
                 .spawn()
                 .unwrap(),
         );
         let deadline = Instant::now() + Duration::from_secs(60);
-        let mut stream = loop {
+        let stream = loop {
             if let Ok(stream) = connect(data_dir).await {
                 break stream;
             }
@@ -100,33 +145,12 @@ impl Daemon {
             assert!(Instant::now() < deadline, "gentd did not serve");
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
-        write_frame(
-            &mut stream,
-            &WireFrame::Hello(Hello {
-                protocol_min: PROTOCOL_MIN,
-                protocol_max: PROTOCOL_MAX,
-                capabilities: CapabilitySet(vec![
-                    AGENT_CHAT_ARCHIVE_CAPABILITY.into(),
-                    AGENT_CHAT_INTENTS_CAPABILITY.into(),
-                ]),
-            }),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(
-            read_frame(&mut stream).await.unwrap(),
-            WireFrame::Negotiated(_)
-        ));
-        Self { process, stream }
+        let client = Client::greet(stream).await;
+        Self { process, client }
     }
 
     pub async fn ask(&mut self, kind: &str, body: Value) -> Value {
-        write_json_frame(&mut self.stream, &json!({"type": kind, "body": body}))
-            .await
-            .unwrap();
-        let reply: Value = read_json_frame(&mut self.stream).await.unwrap();
-        assert_ne!(reply["type"], "error", "{kind}: {reply}");
-        reply["body"].clone()
+        self.client.ask(kind, body).await
     }
 
     pub async fn prompt(&mut self, kind: &str, conversation: &str, text: &str) -> String {

@@ -12,8 +12,8 @@ use gent_types::{
     ProviderAuthStatus,
 };
 
-pub(crate) use self::provider_auth_check::{LaunchAdmission, launch_admission};
-use self::provider_auth_check::{ProviderAuthChecks, unlocked};
+use self::provider_auth_check::ProviderAuthChecks;
+pub(crate) use self::provider_auth_check::{LaunchAdmission, launch_admission, unlocked};
 use self::provider_auth_process::{
     PROBE_TIMEOUT, agent_provider, authentication, challenge_id, identified_lock, now, public_lock,
 };

@@ -195,21 +195,25 @@ fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<HeldPrompt> {
     })
 }
 
-fn recorded(
-    transaction: &Transaction<'_>,
-    prompt: &HeldPrompt,
-    kinds: &[&str],
-) -> Result<bool, LedgerError> {
+pub(in crate::sqlite) fn recorded_query(kinds: &[&str]) -> String {
     let list = kinds
         .iter()
         .map(|kind| format!("'{kind}'"))
         .collect::<Vec<_>>()
         .join(", ");
+    format!(
+        "SELECT 1 FROM conversation_activity_facts INDEXED BY conversation_activity_facts_by_message WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') IN ({list}) AND json_extract(payload, '$.messageId') = ?3 LIMIT 1"
+    )
+}
+
+fn recorded(
+    transaction: &Transaction<'_>,
+    prompt: &HeldPrompt,
+    kinds: &[&str],
+) -> Result<bool, LedgerError> {
     transaction
         .query_row(
-            &format!(
-                "SELECT 1 FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') IN ({list}) AND json_extract(payload, '$.messageId') = ?3 LIMIT 1"
-            ),
+            &recorded_query(kinds),
             params![prompt.conversation, prompt.run, prompt.message],
             |_| Ok(true),
         )

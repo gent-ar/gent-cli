@@ -60,6 +60,8 @@ pub struct ConversationWaitResult {
 pub struct AwaitedConversation {
     pub result: ConversationWaitResult,
     pub timed_out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub message_waiting: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

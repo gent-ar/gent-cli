@@ -4,7 +4,8 @@ use rusqlite::{Connection, Transaction, params_from_iter, types::Value};
 
 use super::{conversation_activity_ledger, queries};
 
-const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_tool WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
+const OPEN: &str = "SELECT f.cursor, f.payload FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_background WHERE json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND NOT EXISTS (SELECT 1 FROM conversation_activity_facts g WHERE g.conversation_id = f.conversation_id AND g.cursor > f.cursor AND json_extract(g.payload, '$.type') = 'toolActivity' AND json_extract(g.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId'))";
+pub(super) const ENDED: &str = "SELECT ended.cursor, ended.recorded_at_unix_ms FROM conversation_activity_facts f INDEXED BY conversation_activity_facts_by_background CROSS JOIN conversation_activity_facts ended ON ended.conversation_id = f.conversation_id AND json_extract(ended.payload, '$.activity.toolUseId') = json_extract(f.payload, '$.activity.toolUseId') WHERE f.conversation_id = ?1 AND f.cursor > (SELECT epoch_floor FROM host_state WHERE singleton = 1) AND json_extract(f.payload, '$.type') = 'toolActivity' AND json_extract(f.payload, '$.activity.phase') = 'background' AND json_extract(ended.payload, '$.type') = 'toolActivity' AND json_extract(ended.payload, '$.activity.phase') <> 'background' AND ended.cursor > f.cursor";
 const RUN: &str = " AND f.conversation_id = (SELECT r.conversation_id FROM runs r WHERE r.run_id = ?1) AND f.run_id = ?1 AND f.cursor > ?2";
 
 pub(super) enum Scope<'a> {
@@ -47,8 +48,8 @@ fn open(
         .collect()
 }
 
-pub(super) fn any_open(connection: &Connection, run_id: &str) -> Result<bool, LedgerError> {
-    Ok(!open(connection, &Scope::Run(run_id))?.is_empty())
+pub(super) fn any_open(connection: &Connection, scope: &Scope<'_>) -> Result<bool, LedgerError> {
+    Ok(!open(connection, scope)?.is_empty())
 }
 
 pub(super) fn end(

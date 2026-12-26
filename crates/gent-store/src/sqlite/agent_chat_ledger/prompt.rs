@@ -9,7 +9,6 @@ use gent_types::{
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::super::SqliteLedger;
-use super::super::agent_chat_workspace_changes::append_workspace_baseline;
 use super::super::liveness::conversation_has_open_turn;
 use super::super::queries::{find_receipt, insert_receipt, receipt_repeats_command, storage_error};
 use super::prompt_dispatch::require_open;
@@ -34,7 +33,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
-        let saved = save_in(&transaction, prompt, None, &user_origin(prompt), true, None)?;
+        let saved = save_in(&transaction, prompt, None, &user_origin(prompt), true)?;
         let (run_id, turn_id) = super::super::agent_chat_send_now::apply(
             &transaction,
             &prompt.receipt_id,
@@ -50,22 +49,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         &self,
         prompt: &AgentChatPromptCreate,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, &user_origin(prompt), None)
-    }
-
-    fn save_agent_chat_prompt_with_workspace_baseline(
-        &self,
-        prompt: &AgentChatPromptCreate,
-        tree: &str,
-    ) -> Result<AgentChatPromptSaved, LedgerError> {
-        let origin = user_origin(prompt);
-        let result = save(self, prompt, None, &origin, Some(tree));
-        if matches!(result, Err(LedgerError::Busy(_))) {
-            // Preserve the snapshot across one transient writer timeout. The receipt fence
-            // keeps the operation idempotent if the original result was already settled.
-            return save(self, prompt, None, &origin, Some(tree));
-        }
-        result
+        save(self, prompt, None, &user_origin(prompt))
     }
 
     fn save_agent_chat_prompt_with_origin(
@@ -73,7 +57,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         prompt: &AgentChatPromptCreate,
         origin: &AgentChatPromptOrigin,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(self, prompt, None, origin, None)
+        save(self, prompt, None, origin)
     }
 
     fn save_agent_chat_prompt_for_run(
@@ -81,13 +65,7 @@ impl AgentChatPromptLedger for SqliteLedger {
         prompt: &AgentChatPromptCreate,
         expected_run_id: &AgentChatRunId,
     ) -> Result<AgentChatPromptSaved, LedgerError> {
-        save(
-            self,
-            prompt,
-            Some(expected_run_id),
-            &user_origin(prompt),
-            None,
-        )
+        save(self, prompt, Some(expected_run_id), &user_origin(prompt))
     }
 }
 
@@ -96,20 +74,12 @@ fn save(
     prompt: &AgentChatPromptCreate,
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
-    workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     let mut connection = ledger.lock()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage_error)?;
-    let saved = save_in(
-        &transaction,
-        prompt,
-        expected_run_id,
-        origin,
-        false,
-        workspace_baseline,
-    )?;
+    let saved = save_in(&transaction, prompt, expected_run_id, origin, false)?;
     transaction.commit().map_err(storage_error)?;
     Ok(saved)
 }
@@ -120,7 +90,6 @@ pub(in crate::sqlite) fn save_in(
     expected_run_id: Option<&AgentChatRunId>,
     origin: &AgentChatPromptOrigin,
     steer: bool,
-    workspace_baseline: Option<&str>,
 ) -> Result<AgentChatPromptSaved, LedgerError> {
     validate(prompt)?;
     let mut command = command_for(prompt);
@@ -150,14 +119,6 @@ pub(in crate::sqlite) fn save_in(
         return Err(LedgerError::Invariant(
             "agent chat prompt run is no longer the durable current run".into(),
         ));
-    }
-    if let Some(tree) = workspace_baseline {
-        append_workspace_baseline(
-            transaction,
-            &prompt.conversation_id.0,
-            tree,
-            prompt.host_epoch,
-        )?;
     }
     let saved_as = if conversation_has_open_turn(transaction, &prompt.conversation_id.0)? {
         AgentChatPromptDisposition::Queue

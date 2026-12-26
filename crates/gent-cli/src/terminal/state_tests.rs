@@ -322,6 +322,54 @@ fn pasted_escaped_file_path_attaches_and_is_sent_with_the_prompt() {
 }
 
 #[test]
+fn pasted_file_path_keeps_the_draft() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("notes.txt");
+    std::fs::write(&path, "attached").unwrap();
+    let mut state = UiState::new(vec![item("one")])
+        .with_chat_input(true)
+        .with_command_catalog(Some(crate::terminal::commands::tests::catalog()));
+    state.apply(UiCommand::Paste("explain this".into()));
+    state.apply(UiCommand::Paste(format!("\"{}\" ", path.display())));
+    assert_eq!(state.attachment_count(), 1);
+    assert_eq!(
+        state.apply(UiCommand::SubmitPrompt),
+        UiEffect::Request(UiRequest::Send {
+            conversation_id: "one".into(),
+            text: "explain this".into(),
+            attachments: vec![path],
+        })
+    );
+}
+
+#[test]
+fn typed_quoted_file_paths_all_attach_on_submit() {
+    let directory = tempfile::Builder::new()
+        .prefix("gent typed paths ")
+        .tempdir()
+        .unwrap();
+    let mut state = UiState::new(vec![item("one")])
+        .with_chat_input(true)
+        .with_command_catalog(Some(crate::terminal::commands::tests::catalog()));
+    for name in ["first.txt", "second $one.txt"] {
+        let path = directory.path().join(name);
+        std::fs::write(&path, "attached").unwrap();
+        let path = path.display().to_string();
+        let typed = if cfg!(windows) {
+            path
+        } else {
+            path.replace('$', "\\$")
+        };
+        for character in format!("\"{typed}\" ").chars() {
+            state.apply(UiCommand::Insert(character));
+        }
+    }
+    assert_eq!(state.apply(UiCommand::SubmitPrompt), UiEffect::Continue);
+    assert_eq!(state.attachment_count(), 2);
+    assert_eq!(state.apply(UiCommand::SubmitPrompt), UiEffect::Continue);
+}
+
+#[test]
 fn pasted_file_url_attaches_the_local_file() {
     let directory = tempfile::Builder::new()
         .prefix("gent attachment url ")

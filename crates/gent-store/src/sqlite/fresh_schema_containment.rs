@@ -233,6 +233,18 @@ fn add_status_indexes(transaction: &rusqlite::Transaction<'_>) -> Result<(), Led
         transaction,
         &["run_lifecycle_facts", "conversation_activity_facts"],
     )? {
+        if !has_column(
+            transaction,
+            "conversation_activity_facts",
+            "recorded_at_unix_ms",
+        )? {
+            transaction
+                .execute(
+                    "ALTER TABLE conversation_activity_facts ADD COLUMN recorded_at_unix_ms INTEGER",
+                    [],
+                )
+                .map_err(storage_error)?;
+        }
         transaction
             .execute_batch(include_str!("fresh_schema_lifecycle_status.sql"))
             .map_err(storage_error)?;

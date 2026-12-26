@@ -75,7 +75,7 @@ fn commit(
         .env("GIT_INDEX_FILE", &scratch.0)
         .stdin(entries.concat())
         .succeed(&place.root)?;
-    commit_tree(&place.root, write_tree(&place.root, &scratch)?, None)
+    commit_tree(place, write_tree(&place.root, &scratch)?, None)
 }
 
 fn quoted(path: &str) -> String {

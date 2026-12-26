@@ -3,7 +3,9 @@ use std::{fs, sync::mpsc, time::Duration};
 use gent_types::AgentChatCheckpointBoundary;
 
 use super::*;
-use crate::agent_chat_checkpoint_api::capture::support::{listed, repository, restore, turn};
+use crate::agent_chat_checkpoint_api::capture::support::{
+    listed, repository, restore, snapshot, turn,
+};
 use crate::workspace_git_gate::occupancy;
 
 const SETTLE: Duration = Duration::from_millis(300);
@@ -49,7 +51,7 @@ async fn a_prompt_sent_during_a_restore_waits_and_starts_on_the_restored_files()
     let begin = listed(&ledger, &conversation).pop().unwrap();
 
     let (done, on_done) = mpsc::channel();
-    std::thread::scope(|scope| {
+    let accepted = std::thread::scope(|scope| {
         let restoring = occupancy::restore(&folder.display().to_string());
         let sending = scope.spawn(|| {
             let outcome = sent(&runtime, &conversation);
@@ -60,8 +62,12 @@ async fn a_prompt_sent_during_a_restore_waits_and_starts_on_the_restored_files()
         assert!(!ledger.conversation_has_open_turn(&conversation.0).unwrap());
         restore(&ledger, &conversation, &begin, "during").unwrap();
         drop(restoring);
-        sending.join().unwrap().unwrap();
+        sending.join().unwrap().unwrap()
     });
+    let [AgentChatIntentFrame::Accepted { message_id, .. }] = accepted.as_slice() else {
+        panic!("expected an accepted prompt");
+    };
+    snapshot(&ledger, message_id);
 
     assert_eq!(
         fs::read_to_string(folder.join("main.rs")).unwrap(),

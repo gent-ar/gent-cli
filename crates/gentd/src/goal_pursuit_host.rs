@@ -68,11 +68,12 @@ impl GoalPursuitHost {
                     for failure in &tick.failures {
                         eprintln!("goal pursuit could not continue a goal: {failure}");
                     }
-                    if tick.workspace_held {
+                    let retry = if tick.workspace_held {
                         Some(COMMIT_SETTLE)
                     } else {
                         (!tick.failures.is_empty()).then(|| retry_after(recheck))
-                    }
+                    };
+                    retry.into_iter().chain(tick.recheck_after).min()
                 }
                 Ok(Err(error)) => {
                     eprintln!("goal pursuit tick failed: {error}");

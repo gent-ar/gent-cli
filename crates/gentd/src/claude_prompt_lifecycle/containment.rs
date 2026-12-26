@@ -4,7 +4,7 @@ use gent_ports::{
     PolicyLedger, PublicProviderResolver, TranscriptLedger,
 };
 use gent_runtime::RuntimeError;
-use gent_types::{AgentChatPromptSaved, DurableTurnPhase, HostEpoch, ToolPhase};
+use gent_types::{AgentChatPromptSaved, AgentChatProvider, DurableTurnPhase, HostEpoch, ToolPhase};
 
 use super::{ClaudePromptDispatchOutcome, ClaudePromptExecution, ClaudePromptLifecycle};
 use crate::public_driver_runtime::run_failure::{
@@ -73,7 +73,13 @@ where
         };
         let launched = binding.permission.clone();
         let conversation_id = binding.prompt.message.conversation_id.clone();
-        let respawn = binding.selection.respawn();
+        let respawn = binding.selection.respawn()
+            || (binding.liveness().idle()
+                && self.runtime.subagent_model_outdated(
+                    run_id,
+                    AgentChatProvider::Claude,
+                    binding.subagents.as_ref(),
+                )?);
         if self.runner.has_claude_session(run_id)
             && (respawn
                 || !self.runtime.runs().launched_executable_is_current(run_id)?

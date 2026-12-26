@@ -1,24 +1,31 @@
 use gent_ports::MAX_GOAL_TURN_OBSERVATIONS;
 use gent_types::{
-    DurableTurnPhase, GoalDispatchState, GoalRecord, GoalStatus, GoalStatusReason,
-    GoalTurnObservation, ProviderFailureClassification,
+    DurableTurnPhase, GoalConversationActivity, GoalDispatchState, GoalRecord, GoalStatus,
+    GoalStatusReason, GoalTurnObservation, ProviderFailureClassification,
 };
 
 use crate::goal::transition;
 
 pub const MAX_CONTINUATIONS_WITHOUT_PROGRESS: u16 = 20;
+pub const PROVIDER_ANSWER_SECONDS: u64 = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GoalPursuitStep {
     Idle,
     Wait,
+    WaitForAnswer { seconds: u64 },
     Rewake { message_id: String },
     Settle(GoalRecord),
     Admit,
 }
 
 #[must_use]
-pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: u64) -> GoalRecord {
+pub fn accounted_goal(
+    current: &GoalRecord,
+    turns: &[GoalTurnObservation],
+    activity: GoalConversationActivity,
+    now: u64,
+) -> GoalRecord {
     let mut next = current.clone();
     let mut cut_short = false;
     for turn in turns {
@@ -38,7 +45,10 @@ pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: 
         next.tokens_used = next.tokens_used.saturating_add(turn.tokens);
         match turn.phase {
             DurableTurnPhase::Completed if continues(&next, turn) => {
-                next.turns_without_progress = next.turns_without_progress.saturating_add(1);
+                next.turns_without_progress = match activity {
+                    GoalConversationActivity::AwaitingCommand => next.turns_without_progress.max(1),
+                    _ => next.turns_without_progress.saturating_add(1),
+                };
             }
             DurableTurnPhase::Completed => next.turns_without_progress = 0,
             DurableTurnPhase::Failed if turn.dispatch != GoalDispatchState::Unprovable => {
@@ -69,7 +79,7 @@ pub fn accounted_goal(current: &GoalRecord, turns: &[GoalTurnObservation], now: 
 pub fn next_pursuit_step(
     current: &GoalRecord,
     turns: &[GoalTurnObservation],
-    busy: bool,
+    activity: GoalConversationActivity,
     now: u64,
 ) -> GoalPursuitStep {
     if current.status != GoalStatus::Active {
@@ -94,8 +104,20 @@ pub fn next_pursuit_step(
         }
         return GoalPursuitStep::Wait;
     }
-    if busy {
-        return GoalPursuitStep::Wait;
+    let answered_a_continuation = current.turns_without_progress > 0;
+    match activity {
+        GoalConversationActivity::Working => return GoalPursuitStep::Wait,
+        GoalConversationActivity::AwaitingCommand if answered_a_continuation => {
+            return GoalPursuitStep::Wait;
+        }
+        GoalConversationActivity::AwaitingAnswer {
+            ended_at_unix_seconds: ended_at,
+        } if (ended_at..ended_at + PROVIDER_ANSWER_SECONDS).contains(&now) => {
+            return GoalPursuitStep::WaitForAnswer {
+                seconds: ended_at + PROVIDER_ANSWER_SECONDS - now,
+            };
+        }
+        _ => {}
     }
     if current.budget_exhausted() {
         return GoalPursuitStep::Settle(transition(
@@ -144,7 +166,8 @@ pub fn continuation_prompt(goal: &GoalRecord) -> String {
          `gent_goal_update` tool from the `gent-goal` MCP server with goalId \"{}\" and status \
          \"complete\". If you cannot make further progress without the user, call it with status \
          \"blocked\" and a short note explaining why. Obey Gent permissions and stop for required \
-         user decisions.",
+         user decisions. If you are only waiting for a running command, agent or chat, end your \
+         turn without calling any tool and do not poll it: Gent continues you when it finishes.",
         goal.objective, goal.binding.goal_id, goal.binding.goal_id
     )
 }

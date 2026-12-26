@@ -68,6 +68,36 @@ refuses a catalog with fields it does not know.
 An effort is moved to the nearest one a model lists only while the provider's listing is ready.
 While it is loading or has failed, the chosen effort is sent as it is.
 
+## Sub-agent models
+
+A client that negotiates `model-catalog-subagents-v1` receives `subagents{reach, choice?, unavailable?}`
+on every provider entry and may send `setSubagentModel{requestId, provider, choice}`, where `choice` is
+`{model, effort?}` or null to unset it; the reply is the catalog. The choices are stored beside the
+default model in `<data dir>/model-catalog.json`. Without the capability neither exists.
+
+The choice is the model of a sub-agent for which nobody named one. Unset, nothing is passed and every
+path behaves as it did before. A choice must be a listed model other than the alias `default`, with
+an effort that model lists; otherwise `selectionModelUnavailable`. A model that is later not listed, or
+whose local file is missing, is reported as `unavailable` and is not used until it is listed again.
+`model_catalog_subagents.rs` decides this once, for the wire and for every launch.
+
+| Spawn | Model without a choice | With a choice |
+|---|---|---|
+| `gent_chat_create`, `gent_chat_run`, `createLinkedConversation` | the parent's, or the provider's default on another provider | the choice; a model named in the request wins |
+| Claude's own sub-agents | Claude's rules, normally the chat's | `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_EFFORT` in the launch's `--settings` `env` |
+| Codex's own sub-agents | the chat's | `agents.default_subagent_model` and `agents.default_subagent_reasoning_effort` in the `config` of `thread/start` and `thread/resume` |
+| Gent local's own sub-agents | the chat's | the chat's: one `llama-server` serves one model |
+
+`reach` says which of a provider's own sub-agents follow the choice: `allSubagents` (Codex),
+`exceptExploreAndPlan` (Claude) or `linkedChats` (Gent local, none of its own). An agent definition that
+sets a model wins in Claude and in Codex. Claude's forks and its built-in Explore and Plan agents
+keep their own rule. Automations, goals, side questions, titles, recaps and Git text start no
+sub-agent and are not affected.
+
+A provider reads the setting when its process starts. After a change, the next prompt of an idle chat
+restarts its process and resumes the session; a running turn, or a chat with background work, keeps
+the old value until a later prompt finds it idle.
+
 ## Updating models without an app or Gent release
 
 Claude and Codex models change with the provider version, and the provider version is pinned by

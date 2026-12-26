@@ -1,6 +1,7 @@
 use std::io;
 
 use gent_protocol::{EventStreamFrame, MAX_FRAME_BYTES, read_json_frame, write_json_frame};
+use gent_store::LedgerWake;
 use gent_types::EventPage;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -19,7 +20,7 @@ where
     R: RuntimeApi,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
-    let mut commits = runtime.ledger_commits();
+    let mut commits = runtime.ledger_wakes(LedgerWake::Commit);
     commits.borrow_and_update();
     let (mut sent, mut due) = match send_page(&mut writer, &runtime, after_cursor, true).await {
         Ok(sent) => sent,

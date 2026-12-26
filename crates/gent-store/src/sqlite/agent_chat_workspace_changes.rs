@@ -18,35 +18,10 @@ pub struct WorkspaceChangeTurn {
     pub turn_id: String,
     pub host_epoch: HostEpoch,
     pub workspace_path: String,
-    pub baseline_tree: Option<String>,
 }
 
 fn baseline_event_id(conversation_id: &str) -> String {
     format!("agent-chat-workspace-baseline:{conversation_id}")
-}
-
-pub(super) fn append_workspace_baseline(
-    transaction: &rusqlite::Transaction<'_>,
-    conversation_id: &str,
-    tree: &str,
-    host_epoch: HostEpoch,
-) -> Result<(), LedgerError> {
-    let event_id = baseline_event_id(conversation_id);
-    if find_event(transaction, &event_id)?.is_some() {
-        return Ok(());
-    }
-    append_event(
-        transaction,
-        &Event {
-            cursor: 0,
-            receipt_id: ReceiptId(event_id.clone()),
-            event_id,
-            host_epoch,
-            kind: "agentChatWorkspaceBaseline".into(),
-            payload: serde_json::json!({ "conversationId": conversation_id, "tree": tree }),
-        },
-    )?;
-    Ok(())
 }
 
 impl SqliteLedger {
@@ -74,8 +49,11 @@ impl SqliteLedger {
             .map_err(storage_error)
     }
 
-    pub fn has_workspace_baseline(&self, conversation_id: &str) -> Result<bool, LedgerError> {
-        Ok(find_event(&*self.read()?, &baseline_event_id(conversation_id))?.is_some())
+    pub fn workspace_baseline(&self, conversation_id: &str) -> Result<Option<String>, LedgerError> {
+        Ok(
+            find_event(&*self.read()?, &baseline_event_id(conversation_id))?
+                .and_then(|event| event.payload["tree"].as_str().map(str::to_owned)),
+        )
     }
 
     pub fn record_workspace_baseline(
@@ -88,7 +66,20 @@ impl SqliteLedger {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
-        append_workspace_baseline(&transaction, conversation_id, tree, host_epoch)?;
+        let event_id = baseline_event_id(conversation_id);
+        if find_event(&transaction, &event_id)?.is_none() {
+            append_event(
+                &transaction,
+                &Event {
+                    cursor: 0,
+                    receipt_id: ReceiptId(event_id.clone()),
+                    event_id,
+                    host_epoch,
+                    kind: "agentChatWorkspaceBaseline".into(),
+                    payload: serde_json::json!({ "conversationId": conversation_id, "tree": tree }),
+                },
+            )?;
+        }
         transaction.commit().map_err(storage_error)
     }
 
@@ -106,7 +97,7 @@ impl SqliteLedger {
             )
             .map_err(storage_error)?;
         let mut statement = connection
-            .prepare_cached("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), COALESCE(x.execution_path, w.canonical_path), json_extract(b.payload, '$.tree') FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id LEFT JOIN events b ON b.event_id = 'agent-chat-workspace-baseline:' || p.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 AND p.cursor <= ?2 ORDER BY p.cursor LIMIT ?3")
+            .prepare_cached("SELECT p.cursor, p.conversation_id, json_extract(p.payload, '$.activity.runId'), json_extract(p.payload, '$.activity.turnId'), json_extract(p.payload, '$.activity.hostEpoch'), COALESCE(x.execution_path, w.canonical_path) FROM agent_chat_projection_events p JOIN agent_chat_conversations c ON c.conversation_id = p.conversation_id JOIN workspaces w ON w.workspace_id = c.workspace_id LEFT JOIN agent_chat_conversation_worktrees x ON x.conversation_id = c.conversation_id WHERE p.kind = 'activity' AND json_extract(p.payload, '$.activity.type') = 'terminal' AND p.cursor > ?1 AND p.cursor <= ?2 ORDER BY p.cursor LIMIT ?3")
             .map_err(storage_error)?;
         let turns = statement
             .query_map(
@@ -119,7 +110,6 @@ impl SqliteLedger {
                         turn_id: row.get(3)?,
                         host_epoch: HostEpoch(row.get(4)?),
                         workspace_path: row.get(5)?,
-                        baseline_tree: row.get(6)?,
                     })
                 },
             )

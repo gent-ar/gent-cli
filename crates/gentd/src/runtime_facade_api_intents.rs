@@ -4,8 +4,7 @@ use gent_types::HostEpoch;
 
 use super::{RuntimeFacade, prompt_admission};
 use crate::{
-    agent_chat_api::{self, IntentContext, PromptCommitWake},
-    agent_chat_checkpoint_api::capture::PromptSnapshots,
+    agent_chat_api::{self, PromptCommitWake},
     agent_chat_intent_error::AgentChatIntentError,
 };
 
@@ -63,18 +62,6 @@ impl RuntimeFacade {
                 &entries,
             )?]);
         }
-        let snapshots = if prompt_admission::prompt_intent(&frame)
-            && let Some(conversation_id) = prompt_admission::admitted_conversation(&frame)
-        {
-            PromptSnapshots::prepare(&self.transcript_import_ledger, conversation_id)
-                .map_err(gent_runtime::RuntimeError::Ledger)?
-        } else {
-            PromptSnapshots::default()
-        };
-        let context = IntentContext {
-            host_epoch,
-            workspace_baseline: snapshots.baseline.as_deref(),
-        };
         let replies = if let Some(ingress) = &self.ordinary_prompt_ingress {
             let _permit = prompt_admission::prompt_intent(&frame)
                 .then(|| ingress.acquire_prompt())
@@ -86,7 +73,7 @@ impl RuntimeFacade {
                 &self.agent_chat_prompts,
                 &self.agent_chat_switches,
                 &self.agent_chat_forks,
-                context,
+                host_epoch,
                 frame,
                 &mut ingress,
             )
@@ -96,28 +83,11 @@ impl RuntimeFacade {
                 &self.agent_chat_prompts,
                 &self.agent_chat_switches,
                 &self.agent_chat_forks,
-                context,
+                host_epoch,
                 frame,
             )
         }?;
         self.remember_switched_selection(switched, &replies);
-        for reply in &replies {
-            if let AgentChatIntentFrame::Accepted {
-                conversation_id,
-                run_id,
-                turn_id,
-                ..
-            } = reply
-            {
-                snapshots.record_turn_start(
-                    &self.transcript_import_ledger,
-                    host_epoch,
-                    conversation_id,
-                    run_id,
-                    turn_id,
-                );
-            }
-        }
         for reply in &replies {
             if let AgentChatIntentFrame::Switched {
                 conversation_id,

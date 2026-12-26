@@ -139,6 +139,20 @@ impl ProviderAccounts {
         Ok(())
     }
 
+    pub(crate) fn default_account(
+        &self,
+        provider: AgentChatProvider,
+    ) -> Result<Option<String>, ProviderAccountError> {
+        Ok(self.ledger.default_provider_account(provider)?)
+    }
+
+    pub(crate) fn default_home(
+        &self,
+        provider: AgentChatProvider,
+    ) -> Result<ProviderHome, ProviderAccountError> {
+        self.home(provider, self.default_account(provider)?.as_deref())
+    }
+
     pub(crate) fn run_account_is_removed(&self, run_id: &str) -> Result<bool, LedgerError> {
         let Some(account_id) = self.ledger.run_provider_account(run_id)? else {
             return Ok(false);

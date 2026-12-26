@@ -79,15 +79,14 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         authority_release.clone(),
     );
     let accounts = stages::provider_accounts(&state, &data_dir);
-    let authority = compose_standalone_authority(
-        &state,
-        &StandaloneAuthorityConfig {
-            data_dir: data_dir.clone(),
-            executables: executables.clone(),
-            mcp_config: mcp_config.clone(),
-            accounts: Some(accounts.clone()),
-        },
-    )?;
+    let config = StandaloneAuthorityConfig {
+        data_dir: data_dir.clone(),
+        executables: executables.clone(),
+        mcp_config: mcp_config.clone(),
+        accounts: Some(accounts.clone()),
+        subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
+    };
+    let authority = compose_standalone_authority(&state, &config)?;
     let prompt_provider_provision = verified_release
         .as_ref()
         .map(|(release, verified)| {
@@ -127,8 +126,10 @@ pub(crate) async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         &data_dir,
         crate::runtime_facade::model_catalog::StandaloneModelCatalogConfig {
             local_models: authority.claurst_models().clone(),
-            auth: std::sync::Arc::clone(&provider_auth),
+            auth: account_host.default_account_auth(),
+            accounts: Some(accounts),
             executables: executables.clone(),
+            subagents: config.subagents,
             published_authority: stages::published_authority(&args, authority_release.as_ref()),
         },
     );

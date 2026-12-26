@@ -69,6 +69,7 @@ fn start(data: &Path) -> Daemon {
             mcp_config: None,
             mcp_injection: None,
             accounts: Some(accounts.clone()),
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
         },
         SystemLauncher::new(64 * 1024),
     )
@@ -85,6 +86,7 @@ fn start(data: &Path) -> Daemon {
             mcp_config: None,
             mcp_injection: None,
             accounts: Some(accounts.clone()),
+            subagents: crate::runtime_facade::model_catalog::subagents::SubagentModels::default(),
         },
         SystemLauncher::new(64 * 1024),
     )

@@ -1,11 +1,12 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
 };
 
 use gent_protocol::{DEFAULT_LOCAL_MODEL_ID, model_catalog::ModelCatalogSelection};
-use gent_types::AgentChatProvider;
+use gent_types::{AgentChatProvider, SubagentModel};
 use serde::{Deserialize, Serialize};
 
 const PREFERENCES_FILE: &str = "model-catalog.json";
@@ -15,6 +16,8 @@ const PREFERENCES_FILE: &str = "model-catalog.json";
 struct ModelCatalogPreferences {
     default_selection: Option<ModelCatalogSelection>,
     declined_downloads: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    subagent_models: BTreeMap<AgentChatProvider, SubagentModel>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +59,23 @@ impl ModelCatalogDefaults {
 
     pub(crate) fn save_selection(&self, selection: ModelCatalogSelection) -> Result<(), String> {
         self.update(|preferences| preferences.default_selection = Some(selection))
+    }
+
+    pub(crate) fn subagent_model(&self, provider: AgentChatProvider) -> Option<SubagentModel> {
+        self.lock().subagent_models.get(&provider).cloned()
+    }
+
+    pub(crate) fn save_subagent_model(
+        &self,
+        provider: AgentChatProvider,
+        choice: Option<SubagentModel>,
+    ) -> Result<(), String> {
+        self.update(|preferences| {
+            match choice {
+                Some(choice) => preferences.subagent_models.insert(provider, choice),
+                None => preferences.subagent_models.remove(&provider),
+            };
+        })
     }
 
     pub(crate) fn declined(&self, model_id: &str) -> bool {

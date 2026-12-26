@@ -257,6 +257,15 @@ async fn whenever_gentd_is_killed_every_message_gets_its_answer_or_the_notice() 
             daemon.prompt(kind, &chat.conversation, &text).await;
             sent.push(text);
         }
+        if opening == "HOLD" {
+            wait_until(
+                "the turn that never ends by itself has begun",
+                &chat.data_dir,
+                &format!("SELECT m.text FROM agent_chat_prompt_dispatches d JOIN conversation_messages m USING (message_id) WHERE d.state = 'started' AND m.text = 'HOLD of round {round}'"),
+                &[&format!("HOLD of round {round}")],
+            )
+            .await;
+        }
         tokio::time::sleep(Duration::from_millis(delay)).await;
         daemon.kill();
         let never_written = query(&chat.data_dir, NEVER_WRITTEN);

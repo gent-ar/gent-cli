@@ -64,8 +64,16 @@ impl AgentChatCheckpoints {
                 request_id,
                 conversation_id,
                 turn_id,
+                from,
+                path,
             } => {
-                let (text, truncated) = turn_diff::read(&self.ledger, &conversation_id, &turn_id)?;
+                let (text, truncated) = turn_diff::read(
+                    &self.ledger,
+                    &conversation_id,
+                    &turn_id,
+                    from,
+                    path.as_deref(),
+                )?;
                 Ok(AgentChatCheckpointFrame::TurnDiff {
                     request_id,
                     conversation_id,

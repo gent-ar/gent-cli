@@ -156,6 +156,7 @@ fn keep_current_files(
             run_id: AgentChatRunId(run_id),
             turn_id: None,
             boundary: AgentChatCheckpointBoundary::BeforeRestore,
+            during_turn_id: None,
             restoring_checkpoint_id: Some(restore.checkpoint_id.clone()),
             commit: Some(plan.before.commit.clone()),
             changed_files: Vec::new(),

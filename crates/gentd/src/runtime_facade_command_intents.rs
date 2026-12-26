@@ -44,7 +44,7 @@ pub(super) fn resolve(
                     .clone()
                     .ok_or_else(|| invalid("a workspace"))?,
                 selection: detail.map(|detail| detail.summary.selection.clone()),
-                account_id: detail.and_then(|detail| detail.summary.account_id.clone()),
+                account_id: detail.map(|detail| detail.summary.chosen_account().into()),
             }
         }
         (Intent::ForkConversation, Some(detail)) => AgentChatIntentFrame::ForkConversation {

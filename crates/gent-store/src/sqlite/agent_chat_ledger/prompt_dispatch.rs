@@ -288,5 +288,7 @@ mod failure_notice;
 mod steer;
 #[path = "prompt_steer_cut.rs"]
 pub(in crate::sqlite) mod steer_cut;
+#[path = "prompt_steer_waiting.rs"]
+pub(in crate::sqlite) mod steer_waiting;
 #[path = "prompt_dispatch_terminal.rs"]
 mod terminal;

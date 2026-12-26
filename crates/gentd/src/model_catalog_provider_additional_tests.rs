@@ -101,6 +101,7 @@ fn a_provider_that_does_not_answer_within_its_budget_times_out_as_retryable() {
                 "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exit 0; fi\nexec sleep 30\n",
             )),
         ),
+        accounts: None,
         auth: Arc::new(FixedAuth(ProviderAuthLifecycle::Authenticated)),
         timeout: Duration::from_millis(300),
     };
@@ -133,6 +134,7 @@ fn a_provider_account_still_being_checked_is_awaited_instead_of_reported_signed_
     let source = CodexModelSource {
         lifecycle_control: None,
         executables: crate::provider_executables::ProviderExecutables::explicit(None, None),
+        accounts: None,
         auth: Arc::new(SettlingAuth(std::sync::atomic::AtomicUsize::new(0))),
         timeout: Duration::from_secs(1),
     };

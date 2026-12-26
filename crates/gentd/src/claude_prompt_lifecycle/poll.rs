@@ -7,7 +7,7 @@ use gent_ports::{
     PolicyLedger, PublicProviderResolver, TranscriptLedger,
 };
 use gent_runtime::RuntimeError;
-use gent_types::{DurableTurnPhase, HostEpoch};
+use gent_types::{DurableTurnPhase, HostEpoch, NormalizedProviderEvent};
 
 use super::{
     ClaudePromptExecution, ClaudePromptLifecycle, ClaudePromptPoll, missing_binding, terminal,
@@ -54,25 +54,23 @@ where
             .idle_since = None;
         let mut facts: u16 = promoted.map_or(0, |record| record.facts);
         let mut result = None;
+        let mut heard = Vec::new();
         for effect in effects {
             if self.belongs_to_halted_turn(run_id, &effect) {
                 continue;
             }
+            if !matches!(
+                effect,
+                ClaudeRunnerEffect::Fact(_) | ClaudeRunnerEffect::TurnResult { .. }
+            ) {
+                self.record_heard(run_id, host_epoch, &mut heard)?;
+            }
             match effect {
                 ClaudeRunnerEffect::Fact(fact) => {
-                    let provider_failure = matches!(
-                        &fact,
-                        PublicWireFact::Event(
-                            gent_types::NormalizedProviderEvent::ProviderFailure { .. }
-                        )
-                    );
-                    self.record_wire(run_id, host_epoch, &fact)?;
-                    self.track_child(run_id, &fact)?;
-                    if provider_failure {
-                        let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
-                        binding.failure_reported_turn = Some(binding.turn_id().to_owned());
-                    }
-                    if let Some(phase) = terminal::phase(&fact) {
+                    let phase = terminal::phase(&fact);
+                    heard.push(fact);
+                    if let Some(phase) = phase {
+                        self.record_heard(run_id, host_epoch, &mut heard)?;
                         self.settle_result(run_id, host_epoch, phase, result.take())?;
                     }
                     facts = facts.saturating_add(1);
@@ -159,9 +157,27 @@ where
                 }
             }
         }
+        self.record_heard(run_id, host_epoch, &mut heard)?;
         Ok(Some(ClaudePromptPoll {
             facts,
             exited: false,
         }))
+    }
+
+    fn record_heard(
+        &mut self,
+        run_id: &str,
+        host_epoch: HostEpoch,
+        heard: &mut Vec<PublicWireFact>,
+    ) -> Result<(), RuntimeError> {
+        self.record_facts(run_id, host_epoch, heard.clone())?;
+        for fact in heard.drain(..) {
+            self.track_child(run_id, &fact)?;
+            if let PublicWireFact::Event(NormalizedProviderEvent::ProviderFailure { .. }) = fact {
+                let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
+                binding.failure_reported_turn = Some(binding.turn_id().to_owned());
+            }
+        }
+        Ok(())
     }
 }

@@ -1,5 +1,6 @@
 use gent_types::{
     AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection, PermissionMode,
+    SubagentModel,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -11,6 +12,7 @@ pub struct CodexTurnOptions {
     plan: bool,
     text_only: bool,
     configured_append_system_prompt: Option<String>,
+    subagents: Option<SubagentModel>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,6 +30,32 @@ pub enum CodexTurnEffort {
     XHigh,
     Max,
     Ultra,
+}
+
+impl From<AgentChatEffort> for CodexTurnEffort {
+    fn from(effort: AgentChatEffort) -> Self {
+        match effort {
+            AgentChatEffort::Low => Self::Low,
+            AgentChatEffort::Medium => Self::Medium,
+            AgentChatEffort::High => Self::High,
+            AgentChatEffort::XHigh => Self::XHigh,
+            AgentChatEffort::Max => Self::Max,
+            AgentChatEffort::Ultra => Self::Ultra,
+        }
+    }
+}
+
+impl CodexTurnEffort {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+            Self::Ultra => "ultra",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,14 +89,6 @@ impl CodexTurnOptions {
         if selection.validate().is_err() {
             return Err(CodexSessionError::InvalidModel);
         }
-        let effort = match selection.effort {
-            AgentChatEffort::Low => CodexTurnEffort::Low,
-            AgentChatEffort::Medium => CodexTurnEffort::Medium,
-            AgentChatEffort::High => CodexTurnEffort::High,
-            AgentChatEffort::XHigh => CodexTurnEffort::XHigh,
-            AgentChatEffort::Max => CodexTurnEffort::Max,
-            AgentChatEffort::Ultra => CodexTurnEffort::Ultra,
-        };
         let mode_sandbox = match selection.mode {
             AgentChatMode::Ask | AgentChatMode::Plan => CodexSandboxPolicy::ReadOnly,
             AgentChatMode::Agent => CodexSandboxPolicy::WorkspaceWrite {
@@ -93,12 +113,13 @@ impl CodexTurnOptions {
         };
         Ok(Self {
             model: (selection.model != "default").then(|| selection.model.clone()),
-            effort,
+            effort: selection.effort.into(),
             sandbox,
             approval,
             plan: selection.mode == AgentChatMode::Plan,
             text_only: false,
             configured_append_system_prompt: None,
+            subagents: None,
         })
     }
 
@@ -113,6 +134,7 @@ impl CodexTurnOptions {
                 plan: false,
                 text_only: false,
                 configured_append_system_prompt: None,
+                subagents: None,
             })
             .ok_or(CodexSessionError::InvalidModel)
     }
@@ -132,6 +154,17 @@ impl CodexTurnOptions {
     ) -> Self {
         self.configured_append_system_prompt = system_prompt.filter(|_| append_system_prompt);
         self
+    }
+
+    #[must_use]
+    pub fn with_subagent_model(mut self, subagents: Option<SubagentModel>) -> Self {
+        self.subagents = subagents;
+        self
+    }
+
+    #[must_use]
+    pub const fn subagent_model(&self) -> Option<&SubagentModel> {
+        self.subagents.as_ref()
     }
 
     pub(crate) const fn is_text_only(&self) -> bool {
@@ -159,14 +192,7 @@ impl CodexTurnOptions {
     }
 
     pub(crate) fn effort(&self) -> &'static str {
-        match self.effort {
-            CodexTurnEffort::Low => "low",
-            CodexTurnEffort::Medium => "medium",
-            CodexTurnEffort::High => "high",
-            CodexTurnEffort::XHigh => "xhigh",
-            CodexTurnEffort::Max => "max",
-            CodexTurnEffort::Ultra => "ultra",
-        }
+        self.effort.as_str()
     }
 
     pub(super) fn retarget(&mut self, next: &Self) -> Result<(), CodexSessionError> {

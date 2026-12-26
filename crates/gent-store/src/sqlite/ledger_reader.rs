@@ -8,7 +8,13 @@ use std::{
 use gent_ports::LedgerError;
 use rusqlite::{Connection, OpenFlags};
 
-use super::{connection::WRITE_TIMEOUT, queries::storage_error};
+use super::{
+    cached_statements::CACHED_STATEMENTS, connection::WRITE_TIMEOUT, queries::storage_error,
+};
+
+#[path = "log_checkpoints.rs"]
+mod log_checkpoints;
+use log_checkpoints::LogCheckpoints;
 
 const IDLE_READERS: usize = 8;
 const LOG_LIMIT: u64 = if cfg!(test) { 8_000_000 } else { 256_000_000 };
@@ -20,6 +26,7 @@ struct Readers {
     path: PathBuf,
     log: PathBuf,
     idle: Mutex<Vec<Connection>>,
+    checkpoints: LogCheckpoints,
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +40,7 @@ impl ReaderPool {
             path: path.to_owned(),
             log: log.into(),
             idle: Mutex::new(vec![open_reader(path)?]),
+            checkpoints: LogCheckpoints::start(path)?,
         })))
     }
 
@@ -50,6 +58,7 @@ impl ReaderPool {
     }
 
     pub(super) fn bound_log(&self, writer: &Connection) -> Result<(), LedgerError> {
+        self.0.checkpoints.count_a_write();
         if std::fs::metadata(&self.0.log).map_or(0, |log| log.len()) <= LOG_LIMIT {
             return Ok(());
         }
@@ -132,6 +141,7 @@ pub(super) fn open_reader(path: &Path) -> Result<Connection, LedgerError> {
     connection
         .busy_timeout(READ_TIMEOUT)
         .map_err(storage_error)?;
+    connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
     Ok(connection)
 }
 

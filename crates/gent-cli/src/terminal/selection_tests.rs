@@ -33,6 +33,7 @@ fn provider(
         availability: ProviderAvailability::Ready,
         listing: ModelListing::Ready,
         models,
+        subagents: None,
     }
 }
 

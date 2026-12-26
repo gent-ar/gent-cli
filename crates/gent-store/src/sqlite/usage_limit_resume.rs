@@ -105,7 +105,6 @@ impl UsageLimitResumeLedger for SqliteLedger {
                 resumes_turn_id: due.turn_id.clone(),
             },
             false,
-            None,
         )?;
         transaction.commit().map_err(storage_error)?;
         Ok(Some(saved))

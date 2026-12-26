@@ -259,6 +259,66 @@ async fn started_source_projects_pending_permission_into_shared_activity() {
 }
 
 #[tokio::test]
+async fn neighbouring_text_of_one_drain_is_recorded_as_one_piece() {
+    let ledger = prepared_ledger();
+    let saved = ledger
+        .save_agent_chat_prompt(&AgentChatPromptCreate {
+            request_id: AgentChatRequestId("request-joined".into()),
+            receipt_id: ReceiptId("receipt-joined".into()),
+            host_epoch: HostEpoch(1),
+            conversation_id: AgentChatConversationId("conversation-a".into()),
+            disposition: AgentChatPromptDisposition::Send,
+            attachment_ids: vec![],
+            tool_source_ids: vec![],
+            text: "count to three".into(),
+        })
+        .unwrap();
+    let bridge = FakePrivateClaurstBridge::default();
+    let binding = binding();
+    bridge.push_start_binding(binding.clone());
+    let texts = ["one ", "two ", "three"];
+    bridge.push_batch(ClaurstDrainBatch {
+        facts: (1..)
+            .zip(texts)
+            .map(|(cursor, text)| ClaurstNormalizedFact {
+                source_id: binding.source_id.clone(),
+                cursor,
+                value: ClaurstFactValue::Event(NormalizedProviderEvent::Output {
+                    text: text.into(),
+                    is_partial: true,
+                }),
+            })
+            .collect(),
+        permissions: vec![],
+        checkpoint: Some(checkpoint(3)),
+        session_binding: Some(binding.clone()),
+        terminal: None,
+    });
+    let mut ingress = PrivateClaurstIngress::new(
+        Coordinator::new(ledger.clone(), CapabilitySet::default()),
+        ledger.clone(),
+        bridge,
+        "daemon-a".into(),
+    );
+    let mut request = start_request();
+    request.turn_id = saved.message.turn_id;
+    ingress.start(request, HostEpoch(1)).await.unwrap();
+    ingress
+        .drain(&binding.source_id, HostEpoch(1))
+        .await
+        .unwrap();
+    let recorded = ledger
+        .normalized_transcript_page(&AgentChatConversationId("conversation-a".into()), 0, 8)
+        .unwrap()
+        .events
+        .into_iter()
+        .skip(1)
+        .map(|event| (event.text, event.is_partial))
+        .collect::<Vec<_>>();
+    assert_eq!(recorded, [("one two three".to_owned(), true)]);
+}
+
+#[tokio::test]
 async fn an_answer_streamed_over_several_drains_reaches_its_end() {
     let ledger = prepared_ledger();
     let saved = ledger

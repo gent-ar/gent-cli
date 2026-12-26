@@ -5,8 +5,9 @@ use gent_types::{
     LiveTurn, LiveTurnState, LiveWork, LiveWorkKind, PermissionRequest, ProjectionLiveness,
     WorkPhase,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
+use super::cached_statements::first_row;
 use super::queries::{host_ingress, storage_error};
 use super::run_live_status::WorkKind;
 use super::{SqliteLedger, liveness};
@@ -18,7 +19,7 @@ mod page;
 
 const RUNS: &str = "SELECT run_id FROM runs WHERE conversation_id = ?1";
 const RECENT_ACTIVITY: &str = "SELECT json_extract(payload, '$.type'), json_extract(payload, '$.turnId'), coalesce(json_extract(payload, '$.activity.toolUseId'), json_extract(payload, '$.childId'), json_extract(payload, '$.workId'), json_extract(payload, '$.commandId')), coalesce(json_extract(payload, '$.activity.phase'), json_extract(payload, '$.phase')), json_extract(payload, '$.kind') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor > ?3 AND json_extract(payload, '$.type') IN ('toolActivity', 'subagentStarted', 'workPhase', 'userCommand') ORDER BY cursor";
-const LATEST_ROOT_PHASE: &str = "SELECT json_extract(payload, '$.phase') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.type') = 'rootPhase' ORDER BY cursor DESC LIMIT 1";
+pub(super) const LATEST_ROOT_PHASE: &str = "SELECT json_extract(payload, '$.phase') FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.type') = 'rootPhase' ORDER BY cursor DESC LIMIT 1";
 
 impl SqliteLedger {
     pub fn projection_liveness(
@@ -73,12 +74,10 @@ pub(super) fn live_turn(
     connection: &Connection,
     conversation_id: &str,
 ) -> Result<Option<LiveTurn>, LedgerError> {
-    let Some((run_id, turn_id)) = connection
-        .query_row(&live_turn_query(), [conversation_id], |row| {
+    let Some((run_id, turn_id)) =
+        first_row(connection, &live_turn_query(), [conversation_id], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .optional()
-        .map_err(storage_error)?
+        })?
     else {
         return Ok(None);
     };
@@ -107,14 +106,12 @@ fn root_phase(
     run_id: &str,
     turn_id: &str,
 ) -> Result<Option<String>, LedgerError> {
-    connection
-        .query_row(
-            LATEST_ROOT_PHASE,
-            params![conversation_id, run_id, turn_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage_error)
+    first_row(
+        connection,
+        LATEST_ROOT_PHASE,
+        [conversation_id, run_id, turn_id],
+        |row| row.get(0),
+    )
 }
 
 pub(super) fn live_child(

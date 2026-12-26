@@ -59,6 +59,7 @@ fn fixture_with(
     let initialize = ClaudeInitialize::with_probe(
         crate::provider_executables::ProviderExecutables::explicit(Some(executable), None),
         Some(auth),
+        None,
         Box::new(move |_, _| {
             counted.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(duration);

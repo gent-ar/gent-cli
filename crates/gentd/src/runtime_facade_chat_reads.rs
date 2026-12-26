@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use gent_protocol::{
     AgentChatConversationFrame, AgentChatProjectionDelta, AgentChatProjectionFrame,
     AgentChatProjectionSnapshot, AgentChatTranscriptFrame, ProjectionCursor, ProjectionRecordKind,
@@ -156,12 +158,12 @@ pub(super) fn follow(
         .projection(conversation_id, after_cursor.value, 100)
         .map_err(|error| error.to_string())?
         .events;
-    let summary = || {
+    let summary = read_once(|| {
         reads
             .summary(conversation_id)
             .map(|summary| summary_with_mcp(facade, summary))
             .map_err(|error| error.to_string())
-    };
+    });
     let deltas = deltas(events, &summary).map(coalesce::coalesce_streamed_output)?;
     let Some(bounded) = bounded else {
         return Ok(deltas);
@@ -172,6 +174,11 @@ pub(super) fn follow(
             .streamed_output_totals(conversation_id, after, through)
             .map_err(|error| error.to_string())
     })
+}
+
+fn read_once<T: Clone>(read: impl Fn() -> T) -> impl Fn() -> T {
+    let value = OnceCell::new();
+    move || value.get_or_init(&read).clone()
 }
 
 fn projection_reads(

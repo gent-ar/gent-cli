@@ -136,6 +136,7 @@ fn a_read_is_answered_by_the_writer_when_no_reader_can_be_opened() {
         log: missing.clone(),
         path: missing,
         idle: std::sync::Mutex::new(Vec::new()),
+        checkpoints: super::LogCheckpoints::start(&root.path().join("gent.db")).unwrap(),
     })));
     assert!(ledger.find_run("r").unwrap().is_some());
     ledger.create_run(&run("after")).unwrap();
@@ -156,6 +157,33 @@ fn a_write_waits_only_briefly_for_a_long_read_once_the_log_is_full() {
     drop(long);
     ledger.create_run(&run("after")).unwrap();
     assert!(log_size(&root) < super::LOG_LIMIT);
+}
+
+#[test]
+fn the_log_is_copied_into_the_database_apart_from_the_writes() {
+    let (root, ledger) = on_disk();
+    let database = || {
+        std::fs::metadata(root.path().join("gent.db"))
+            .unwrap()
+            .len()
+    };
+    let before = database();
+    ledger
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE bulk (body BLOB); INSERT INTO bulk VALUES (randomblob(5000000));",
+        )
+        .unwrap();
+    assert_eq!(database(), before);
+    for index in 0..super::log_checkpoints::WRITES_PER_CHECKPOINT {
+        ledger.create_run(&run(&format!("run-{index}"))).unwrap();
+    }
+    let started = std::time::Instant::now();
+    while database() < 5_000_000 {
+        assert!(started.elapsed() < ANSWER_WINDOW);
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn write_a_megabyte(ledger: &SqliteLedger) {

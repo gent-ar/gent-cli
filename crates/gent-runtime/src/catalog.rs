@@ -4,6 +4,7 @@ use gent_protocol::agent_chat_receipt_lookup::AGENT_CHAT_RECEIPT_LOOKUP_CAPABILI
 use gent_protocol::conversation_links::CONVERSATION_LINKS_CAPABILITY;
 use gent_protocol::model_catalog::{
     LOCAL_MODEL_FILES_CAPABILITY, MODEL_CATALOG_CAPABILITY, MODEL_CATALOG_DETAILS_CAPABILITY,
+    MODEL_CATALOG_SUBAGENTS_CAPABILITY,
 };
 use gent_protocol::{
     AGENT_CHAT_ANSWER_ATTACHMENTS_CAPABILITY, AGENT_CHAT_BOUNDED_OUTPUT_CAPABILITY,
@@ -106,6 +107,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
     let local_models = profile.local_models_enabled();
     let provider_auth = profile.provider_auth_enabled();
     let projection = profile.agent_chat_projection_enabled();
+    let accounts = agent_chat && provider_auth;
     let workspace_git = agent_chat && profile.has(RuntimeCapabilityFeature::WorkspaceGit);
     let profiled = [
         (agent_chat, RuntimeCapability::AgentChatIntents.wire_name()),
@@ -116,10 +118,8 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, gent_protocol::AGENT_CHAT_RENAME_CAPABILITY),
         (agent_chat, AGENT_CHAT_CONVERSATION_STATE_CAPABILITY),
         (agent_chat, gent_protocol::PROVIDER_USAGE_CAPABILITY),
-        (
-            agent_chat && provider_auth,
-            gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY,
-        ),
+        (accounts, gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY),
+        (accounts, gent_protocol::PROVIDER_DEFAULT_ACCOUNT_CAPABILITY),
         (agent_chat, AGENT_CHAT_USER_COMMAND_CAPABILITY),
         (agent_chat, "agent-chat-steer-turn-claude-v1"),
         (agent_chat, "agent-chat-steer-turn-codex-v1"),
@@ -131,6 +131,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY),
         (agent_chat, AGENT_CHAT_CONVERSATIONS_CAPABILITY),
         (agent_chat, AGENT_CHAT_TRANSCRIPT_CAPABILITY),
+        (agent_chat, gent_protocol::ATTACHMENT_READ_CAPABILITY),
         (agent_chat, AGENT_CHAT_SESSIONS_CAPABILITY),
         (agent_chat, GOAL_CAPABILITY),
         (agent_chat, CONVERSATION_LINKS_CAPABILITY),
@@ -140,6 +141,10 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY),
         (agent_chat, AGENT_CHAT_CHECKPOINT_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_TURN_DIFF_CAPABILITY),
+        (
+            agent_chat,
+            gent_protocol::AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY,
+        ),
         (agent_chat, AGENT_CHAT_SIDE_QUESTION_CAPABILITY),
         (
             agent_chat,
@@ -229,6 +234,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (local_models, MODEL_CATALOG_CAPABILITY),
         (local_models, LOCAL_MODEL_FILES_CAPABILITY),
         (local_models, MODEL_CATALOG_DETAILS_CAPABILITY),
+        (local_models, MODEL_CATALOG_SUBAGENTS_CAPABILITY),
         (true, CONVERSATION_STATUS_CAPABILITY),
         (true, CONVERSATION_INDEX_CAPABILITY),
         (true, CONVERSATION_TIMELINE_CAPABILITY),

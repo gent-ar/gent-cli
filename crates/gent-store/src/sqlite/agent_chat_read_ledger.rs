@@ -6,9 +6,23 @@ use gent_types::{
     AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatRun, AgentChatRunState,
     AgentChatSelection, NormalizedTranscriptPage,
 };
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, Row};
 
-use super::{SqliteLedger, queries::storage_error, transcript_ledger};
+use super::{
+    SqliteLedger, cached_statements::first_row, queries::storage_error, transcript_ledger,
+};
+
+const CURRENT_RUN: &str = "SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1";
+const PLACE: &str = "SELECT c.workspace_id, w.canonical_path, c.updated_at_unix_ms, (SELECT g.containment FROM agent_chat_conversation_configs g WHERE g.conversation_id = c.conversation_id ORDER BY g.revision DESC LIMIT 1) FROM agent_chat_conversations c LEFT JOIN workspaces w ON w.workspace_id = c.workspace_id WHERE c.conversation_id = ?1";
+const WORKTREE: &str = "SELECT execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?1";
+const METADATA: &str = "SELECT text FROM conversation_artifacts WHERE conversation_id = ?1 AND kind = ?2 AND status = 'completed' AND text IS NOT NULL ORDER BY rowid DESC LIMIT 1";
+
+fn open_turns_query() -> String {
+    format!(
+        "SELECT s.run_id, s.provider, s.model, s.effort, s.mode FROM turns t JOIN agent_chat_run_selections s ON s.run_id = t.run_id WHERE t.conversation_id = ?1 AND {} ORDER BY t.rowid DESC",
+        super::liveness::turn_open("t")
+    )
+}
 
 impl AgentChatReadLedger for SqliteLedger {
     fn read_agent_chat_summary(
@@ -45,29 +59,43 @@ fn summary(
     conversation_id: &str,
 ) -> Result<AgentChatConversationSummary, LedgerError> {
     let connection = ledger.read()?;
-    let open = super::liveness::turn_open("t");
-    let queue_delivery = connection.query_row(&format!("SELECT s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id], |row| selection_at(row, 0)).optional().map_err(storage_error)?.map(|running| running.provider.queue_delivery());
-    let (current_run_id, selection) = connection.query_row("SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1", [conversation_id], |row| Ok((row.get::<_, String>(0)?, selection_at(row, 1)?))).optional().map_err(storage_error)?.ok_or(LedgerError::Rejected(gent_types::AgentChatRejection::ConversationNotFound))?;
-    let earlier = connection.query_row(&format!("SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id JOIN turns t ON t.run_id = r.run_id WHERE r.conversation_id = ?1 AND r.run_id <> ?2 AND {open} ORDER BY t.rowid DESC LIMIT 1"), [conversation_id, current_run_id.as_str()], |row| Ok((row.get::<_, String>(0)?, selection_at(row, 1)?))).optional().map_err(storage_error)?;
+    let (current_run_id, selection) =
+        first_row(&connection, CURRENT_RUN, [conversation_id], selected_run)?.ok_or(
+            LedgerError::Rejected(gent_types::AgentChatRejection::ConversationNotFound),
+        )?;
+    let open = open_turns(&connection, conversation_id)?;
+    let earlier = open.iter().find(|(run_id, _)| *run_id != current_run_id);
+    let queue_delivery = earlier
+        .or(open.first())
+        .map(|(run_id, running)| {
+            super::agent_chat_steer_target::delivery_into(
+                &connection,
+                conversation_id,
+                run_id,
+                running.provider,
+            )
+        })
+        .transpose()?;
     let selection_pending = super::agent_chat_selection_pending::pending(
         &connection,
         conversation_id,
         &current_run_id,
-        earlier,
+        earlier.cloned(),
     )?;
     let selection_applies_next_turn = selection_pending.as_ref().is_some_and(|pending| {
         pending.reason != gent_types::AgentChatSelectionPendingReason::Applying
     });
     let title = metadata(&connection, conversation_id, "title")?;
     let recap = metadata(&connection, conversation_id, "recap")?;
-    let (workspace_id, workspace_path, updated_at_unix_ms, containment) = connection
-        .query_row(
-            "SELECT c.workspace_id, w.canonical_path, c.updated_at_unix_ms, (SELECT g.containment FROM agent_chat_conversation_configs g WHERE g.conversation_id = c.conversation_id ORDER BY g.revision DESC LIMIT 1) FROM agent_chat_conversations c LEFT JOIN workspaces w ON w.workspace_id = c.workspace_id WHERE c.conversation_id = ?1",
-            [conversation_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, Option<String>>(3)?)),
-        )
-        .optional()
-        .map_err(storage_error)?
+    let (workspace_id, workspace_path, updated_at_unix_ms, containment) =
+        first_row(&connection, PLACE, [conversation_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?
         .unwrap_or((None, None, 0, None));
     Ok(AgentChatConversationSummary {
         conversation_id: conversation_id.into(),
@@ -94,31 +122,43 @@ fn summary(
     })
 }
 
-pub(super) fn worktree(
-    connection: &rusqlite::Connection,
+fn open_turns(
+    connection: &Connection,
     conversation_id: &str,
-) -> Result<Option<gent_types::AgentChatConversationWorktree>, LedgerError> {
+) -> Result<Vec<(String, AgentChatSelection)>, LedgerError> {
     connection
-        .query_row(
-            "SELECT execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?1",
-            [conversation_id],
-            |row| {
-                Ok(gent_types::AgentChatConversationWorktree {
-                    path: row.get(0)?,
-                    branch: row.get(1)?,
-                })
-            },
-        )
-        .optional()
+        .prepare_cached(&open_turns_query())
+        .map_err(storage_error)?
+        .query_map([conversation_id], selected_run)
+        .map_err(storage_error)?
+        .collect::<Result<_, _>>()
         .map_err(storage_error)
 }
 
+fn selected_run(row: &Row<'_>) -> rusqlite::Result<(String, AgentChatSelection)> {
+    Ok((row.get(0)?, selection_at(row, 1)?))
+}
+
+pub(super) fn worktree(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<gent_types::AgentChatConversationWorktree>, LedgerError> {
+    first_row(connection, WORKTREE, [conversation_id], |row| {
+        Ok(gent_types::AgentChatConversationWorktree {
+            path: row.get(0)?,
+            branch: row.get(1)?,
+        })
+    })
+}
+
 pub(super) fn metadata(
-    connection: &rusqlite::Connection,
+    connection: &Connection,
     conversation_id: &str,
     kind: &str,
 ) -> Result<Option<String>, LedgerError> {
-    connection.query_row("SELECT text FROM conversation_artifacts WHERE conversation_id = ?1 AND kind = ?2 AND status = 'completed' AND text IS NOT NULL ORDER BY rowid DESC LIMIT 1", [conversation_id, kind], |row| row.get(0)).optional().map_err(storage_error)
+    first_row(connection, METADATA, [conversation_id, kind], |row| {
+        row.get(0)
+    })
 }
 
 fn detail(
@@ -151,10 +191,7 @@ fn detail(
     })
 }
 
-pub(super) fn selection_at(
-    row: &rusqlite::Row<'_>,
-    start: usize,
-) -> rusqlite::Result<AgentChatSelection> {
+pub(super) fn selection_at(row: &Row<'_>, start: usize) -> rusqlite::Result<AgentChatSelection> {
     Ok(AgentChatSelection {
         provider: provider(&row.get::<_, String>(start)?).map_err(to_sql_error)?,
         model: row.get(start + 1)?,
@@ -196,3 +233,7 @@ fn mode(value: &str) -> Result<AgentChatMode, LedgerError> {
 fn to_sql_error(error: LedgerError) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(error))
 }
+
+#[cfg(test)]
+#[path = "agent_chat_read_cost_tests.rs"]
+mod cost_tests;

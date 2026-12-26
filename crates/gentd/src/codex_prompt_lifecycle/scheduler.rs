@@ -8,7 +8,9 @@ use gent_runtime::RuntimeError;
 use gent_types::HostEpoch;
 
 use super::{CodexPromptDispatchOutcome, CodexPromptLifecycle};
+use crate::ordinary_lifecycle_cadence::DISPATCH_BURST;
 use crate::public_driver_runtime::run_failure::storage_full;
+use std::time::Instant;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CodexLifecycleTick {
@@ -122,7 +124,17 @@ where
         self.send_unsent_interrupts();
         self.steer_active(host_epoch)?;
         self.apply_selections(host_epoch)?;
-        let dispatch = Some(self.dispatch_next(host_epoch)?);
+        let began = Instant::now();
+        let mut dispatch = self.dispatch_next(host_epoch)?;
+        while matches!(dispatch, CodexPromptDispatchOutcome::Started { .. })
+            && began.elapsed() < DISPATCH_BURST
+        {
+            match self.dispatch_next(host_epoch)? {
+                CodexPromptDispatchOutcome::Empty => break,
+                next => dispatch = next,
+            }
+        }
+        let dispatch = Some(dispatch);
         Ok(CodexLifecycleTick {
             dispatch,
             polled_runs: batch.polled_runs,

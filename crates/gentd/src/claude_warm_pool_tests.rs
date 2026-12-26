@@ -21,6 +21,7 @@ use crate::claude_prompt_lifecycle::{
 };
 use crate::claude_prompt_lifecycle_tests::{Resolver, compatibility, profile};
 use crate::public_driver_runtime::PublicDriversRuntime;
+use crate::runtime_facade::model_catalog::subagents::SubagentModels;
 
 #[derive(Default, Debug)]
 pub(crate) struct State {
@@ -176,12 +177,14 @@ pub(crate) struct Pool {
     pub(crate) ledger: SqliteLedger,
     pub(crate) runner: Runner,
     pub(crate) host: ApprovedClaudeHost<SqliteLedger, Runner, Resolver>,
+    pub(crate) subagents: SubagentModels,
     prompts: u32,
 }
 
 impl Pool {
     pub(crate) fn new(capacity: usize) -> Self {
         let ledger = SqliteLedger::in_memory().unwrap();
+        let subagents = SubagentModels::default();
         let runner = Runner::default();
         let compatibility = compatibility();
         let runtime = PublicDriversRuntime::new(
@@ -192,13 +195,15 @@ impl Pool {
             runner.clone(),
             Resolver,
         )
-        .unwrap();
+        .unwrap()
+        .with_subagents(subagents.clone());
         let host =
             ApprovedClaudeHost::new(runtime, "daemon-a".into(), HostEpoch(1), capacity, None);
         Self {
             ledger,
             runner,
             host,
+            subagents,
             prompts: 0,
         }
     }

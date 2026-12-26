@@ -426,3 +426,40 @@ fn a_repeated_approval_after_a_restart_returns_the_started_run_and_a_changed_one
         Err(gent_ports::LedgerError::StaleEpoch { .. })
     ));
 }
+
+#[test]
+fn completed_turns_without_a_plan_never_hide_a_later_plan() {
+    let (ledger, _, _) = seeded();
+    let connection = ledger.lock().unwrap();
+    for index in 0..18 {
+        let turn_id = format!("later-turn-{index}");
+        connection
+            .execute(
+                "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES (?1, 'conversation-1', 'run-1', ?2, 'completed')",
+                rusqlite::params![turn_id, 100 + index],
+            )
+            .unwrap();
+        let (kind, text) = match index {
+            16 => ("plan", "\n\t\u{a0}"),
+            17 => ("plan", "1. The real plan"),
+            _ => ("assistantMessage", "Only an answer"),
+        };
+        connection
+            .execute(
+                "INSERT INTO agent_chat_transcript_events (conversation_id, cursor, event_id, turn_id, run_id, kind, text, is_partial) VALUES ('conversation-1', ?1, ?2, ?3, 'run-1', ?4, ?5, 0)",
+                rusqlite::params![1000 + index, format!("later-event-{index}"), turn_id, kind, text],
+            )
+            .unwrap();
+    }
+    drop(connection);
+
+    let awaiting = ledger.plan_turns_awaiting_review().unwrap();
+
+    assert_eq!(
+        awaiting
+            .iter()
+            .map(|turn| (turn.turn_id.as_str(), turn.content.as_str()))
+            .collect::<Vec<_>>(),
+        [("later-turn-17", "1. The real plan")]
+    );
+}

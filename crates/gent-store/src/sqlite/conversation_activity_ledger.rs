@@ -1,9 +1,10 @@
 use gent_core::{activity_scope, validate_conversation_activity_fact};
 use gent_ports::{ConversationActivityLedger, LedgerError, MAX_CONVERSATION_ACTIVITY_PAGE_FACTS};
 use gent_types::{ConversationActivityFact, ConversationActivityPage};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 
 use super::SqliteLedger;
+use super::cached_statements::{execute, first_row};
 use super::conversations::conversation_id_for_run;
 use super::queries::{find_run, storage_error};
 
@@ -39,23 +40,28 @@ pub(super) fn append(
     validate(connection, fact)?;
     let scope = activity_scope(fact);
     let payload = encode(fact)?;
-    let existing = connection
-        .query_row(
-            "SELECT payload FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor = ?3",
-            params![scope.conversation_id, scope.run_id, scope.cursor],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(storage_error)?;
+    let existing = first_row(
+        connection,
+        "SELECT payload FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor = ?3",
+        params![scope.conversation_id, scope.run_id, scope.cursor],
+        |row| row.get::<_, String>(0),
+    )?;
     if let Some(existing) = existing {
         return (existing == payload).then_some(()).ok_or_else(|| {
             LedgerError::Invariant("activity cursor conflicts with an immutable fact".into())
         });
     }
-    connection.execute(
-        "INSERT INTO conversation_activity_facts (conversation_id, run_id, host_epoch, cursor, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![scope.conversation_id, scope.run_id, scope.host_epoch.0, scope.cursor, payload],
-    ).map_err(storage_error)?;
+    execute(
+        connection,
+        "INSERT INTO conversation_activity_facts (conversation_id, run_id, host_epoch, cursor, payload, recorded_at_unix_ms) VALUES (?1, ?2, ?3, ?4, ?5, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
+        params![
+            scope.conversation_id,
+            scope.run_id,
+            scope.host_epoch.0,
+            scope.cursor,
+            payload
+        ],
+    )?;
     if let ConversationActivityFact::Terminal { phase, .. } = fact {
         super::turn_terminal::record_published(connection, &scope.turn_id, phase)?;
     }

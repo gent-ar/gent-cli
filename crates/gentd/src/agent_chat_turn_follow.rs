@@ -5,6 +5,7 @@ use gent_protocol::{
     write_json_frame,
 };
 use gent_runtime::{TurnFollowRead, TurnFollowRequest};
+use gent_store::LedgerWake;
 use gent_types::{AgentChatConversationId, AgentChatRequestId, AgentChatRunId, HostEpoch};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -38,7 +39,7 @@ where
         expected_epoch,
     };
     let (mut reader, mut writer) = tokio::io::split(stream);
-    let mut commits = runtime.commits();
+    let mut commits = runtime.wakes(&scope.conversation_id.0);
     let mut cursor = after_cursor;
     loop {
         commits.borrow_and_update();
@@ -189,14 +190,14 @@ where
 }
 
 pub(crate) trait TurnFollowPort: Clone + Send + Sync + 'static {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64>;
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64>;
     fn host_epoch(&self) -> Result<HostEpoch, String>;
     fn read(&self, request: TurnFollowRequest) -> Result<TurnFollowRead, String>;
 }
 
 impl<R: RuntimeApi> TurnFollowPort for R {
-    fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.ledger_commits()
+    fn wakes(&self, conversation_id: &str) -> tokio::sync::watch::Receiver<u64> {
+        self.ledger_wakes(LedgerWake::Conversation(conversation_id))
     }
 
     fn host_epoch(&self) -> Result<HostEpoch, String> {

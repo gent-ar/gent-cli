@@ -90,3 +90,58 @@ fn fencing_moves_the_floor_to_the_last_fact_so_earlier_work_no_longer_counts() {
         .unwrap();
     assert_eq!(super::floor(&connection).unwrap(), last);
 }
+
+#[test]
+fn the_latest_turn_is_the_working_one_and_never_a_message_that_joined_it() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let connection = ledger.lock().unwrap();
+    connection
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+            INSERT INTO conversations (conversation_id) VALUES ('conversation');
+            INSERT INTO runs (run_id, provider, conversation_id) VALUES ('run', 'codex', 'conversation');
+            INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES ('root', 'conversation', 'run', 1, 'active', 1), ('joined', 'conversation', 'run', 2, 'completed', 1);
+            INSERT INTO conversation_messages (message_id, turn_id, conversation_id, run_id, text, text_digest_sha256, byte_len) VALUES ('message', 'joined', 'conversation', 'run', 'more', 'digest', 4);
+            INSERT INTO agent_chat_projection_events (conversation_id, source_event_id, kind, payload) VALUES ('conversation', 'activity:agent-chat-queue:message:steered', 'activity', '{}');",
+        )
+        .unwrap();
+    let query = super::latest_turn(&format!("t.turn_id, {}", super::turn_phase("t")), "?1");
+    let latest = || -> (String, String) {
+        connection
+            .query_row(&query, ["conversation"], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+    };
+    assert_eq!(latest(), ("root".into(), "active".into()));
+    for phase in ["failed", "interrupted", "completed"] {
+        connection
+            .execute(
+                "UPDATE turns SET phase = ?1 WHERE turn_id = 'root'",
+                [phase],
+            )
+            .unwrap();
+        assert_eq!(latest(), ("root".into(), phase.into()));
+    }
+    connection
+        .execute(
+            "INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase, host_epoch) VALUES ('later', 'conversation', 'run', 3, 'completed', 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(latest(), ("later".into(), "completed".into()));
+
+    let plan = connection
+        .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+        .unwrap()
+        .query_map(["conversation"], |row| row.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(
+        !plan
+            .iter()
+            .any(|step| step.starts_with("SCAN") && !step.contains("CONSTANT ROW")),
+        "{plan:?}"
+    );
+}

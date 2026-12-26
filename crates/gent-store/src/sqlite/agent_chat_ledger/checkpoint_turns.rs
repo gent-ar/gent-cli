@@ -1,10 +1,14 @@
 use gent_ports::LedgerError;
-use gent_types::HostEpoch;
+use gent_types::{AgentChatQueueDelivery, HostEpoch};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
+use super::super::super::agent_chat_send_now::running_turn;
+use super::super::super::agent_chat_steer_target::queue_delivery;
 use super::super::super::liveness::{EPOCH, turn_open};
 use super::super::super::queries::storage_error;
 use super::super::super::{SqliteLedger, agent_chat_archive, turn_terminal};
+use super::super::prompt_dispatch::steer_waiting::joining_in_order;
+use super::capture_key;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CheckpointTurn {
@@ -13,6 +17,7 @@ pub struct CheckpointTurn {
     pub run_id: String,
     pub turn_id: String,
     pub workspace_path: String,
+    pub during_turn_id: Option<String>,
 }
 
 const TURN: &str =
@@ -32,10 +37,53 @@ impl SqliteLedger {
         &self,
         message_id: &str,
     ) -> Result<Option<CheckpointTurn>, LedgerError> {
-        self.checkpoint_turn(
-            &format!("{TURN}, {EPOCH} FROM conversation_messages m JOIN turns t ON t.turn_id = m.turn_id {WORKSPACE} JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id WHERE m.message_id = ?1 AND d.state <> 'settled' AND NOT EXISTS (SELECT 1 FROM agent_chat_file_checkpoints c WHERE c.conversation_id = t.conversation_id AND c.turn_id = t.turn_id AND c.boundary = 'turnStart')"),
+        let Some(mut turn) = self.checkpoint_turn(
+            &format!("{TURN}, {EPOCH} FROM conversation_messages m JOIN turns t ON t.turn_id = m.turn_id {WORKSPACE} JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id WHERE m.message_id = ?1 AND d.state <> 'settled'"),
             message_id,
-        )
+        )?
+        else {
+            return Ok(None);
+        };
+        let connection = self.read()?;
+        turn.during_turn_id = running_turn(&connection, &turn.conversation_id)?
+            .map(|(_, running)| running)
+            .filter(|running| *running != turn.turn_id);
+        let captured = connection
+            .query_row(
+                "SELECT checkpoint_id, idempotency_key FROM agent_chat_file_checkpoints WHERE conversation_id = ?1 AND turn_id = ?2 AND boundary = 'turnStart'",
+                [&turn.conversation_id, &turn.turn_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        let current = captured
+            .is_some_and(|(id, key)| key == capture_key(&id, turn.during_turn_id.as_deref()));
+        Ok((!current).then_some(turn))
+    }
+
+    pub fn forget_turn_start(&self, turn: &CheckpointTurn) -> Result<(), LedgerError> {
+        self.lock()?
+            .execute(
+                "DELETE FROM agent_chat_file_checkpoints WHERE conversation_id = ?1 AND turn_id = ?2 AND boundary = 'turnStart'",
+                [&turn.conversation_id, &turn.turn_id],
+            )
+            .map(|_| ())
+            .map_err(storage_error)
+    }
+
+    pub fn prompts_sharing_launch_snapshot(
+        &self,
+        message_id: &str,
+        turn: &CheckpointTurn,
+    ) -> Result<Vec<String>, LedgerError> {
+        let connection = self.read()?;
+        let mut prompts = vec![message_id.to_owned()];
+        let (delivery, _) = queue_delivery(&connection, &turn.conversation_id)?;
+        if delivery == AgentChatQueueDelivery::JoinTurn {
+            let joining = joining_in_order(&connection, &turn.run_id)?;
+            prompts.extend(joining.into_iter().filter(|joining| joining != message_id));
+        }
+        Ok(prompts)
     }
 
     pub fn ended_turn_without_checkpoint(
@@ -61,6 +109,7 @@ impl SqliteLedger {
                     turn_id: row.get(2)?,
                     workspace_path: row.get(3)?,
                     host_epoch: HostEpoch(row.get(4)?),
+                    during_turn_id: None,
                 })
             })
             .optional()

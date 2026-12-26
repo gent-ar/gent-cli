@@ -1,5 +1,6 @@
 //! Dormant, separately approved public-driver composition edge; `main` never constructs it.
 use crate::provider_effects::ProviderEffectDispatcher;
+use crate::runtime_facade::model_catalog::subagents::SubagentModels;
 use gent_ports::{
     AgentChatPromptDispatchLedger, AgentChatReadLedger, ConversationActivityLedger, Ledger,
     PublicProviderResolver, PublicProviderRunner, TranscriptLedger,
@@ -32,6 +33,7 @@ pub(crate) struct PublicDriversRuntime<L, D, R> {
     codex_attachment_root: Option<PathBuf>,
     internal_mcp: Option<crate::standalone_mcp_config::InjectedInternalMcp>,
     accounts: Option<crate::provider_accounts::ProviderAccounts>,
+    subagents: SubagentModels,
 }
 impl<L, D, R> PublicDriversRuntime<L, D, R>
 where

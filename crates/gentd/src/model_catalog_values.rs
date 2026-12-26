@@ -1,9 +1,11 @@
 use std::time::{Duration, Instant};
 
+use gent_drivers::ProviderHome;
 use gent_protocol::model_catalog::{CatalogModel, ProviderAvailability};
-use gent_types::{AgentChatEffort, ProviderAuthLifecycle, ProviderAuthProvider};
+use gent_types::{AgentChatEffort, AgentChatProvider, ProviderAuthLifecycle, ProviderAuthProvider};
 
 use crate::{
+    provider_accounts::ProviderAccounts,
     provider_auth_api::{ProviderAuthPort, STATUS_SETTLE_BOUND},
     provider_launch_budget::ProviderLaunchError,
 };
@@ -43,6 +45,29 @@ pub(crate) fn provider_default_model() -> CatalogModel {
         is_default: true,
         ..CatalogModel::default()
     }
+}
+
+pub(crate) fn account_revision(
+    revision: Option<String>,
+    accounts: Option<&ProviderAccounts>,
+    provider: AgentChatProvider,
+) -> Option<String> {
+    let account_id = accounts.and_then(|accounts| accounts.default_account(provider).ok()?);
+    revision.map(|revision| match account_id {
+        Some(account_id) => format!("{revision}:{account_id}"),
+        None => revision,
+    })
+}
+
+pub(crate) fn default_home(
+    accounts: Option<&ProviderAccounts>,
+    provider: AgentChatProvider,
+) -> Result<ProviderHome, String> {
+    accounts
+        .map_or(Ok(ProviderHome::Default), |accounts| {
+            accounts.default_home(provider)
+        })
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn public_availability(

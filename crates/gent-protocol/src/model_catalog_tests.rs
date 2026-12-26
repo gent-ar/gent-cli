@@ -59,6 +59,7 @@ fn local_catalog(install: LocalModelInstallState) -> ModelCatalogFrame {
                     }),
                     ..CatalogModel::default()
                 }],
+                subagents: None,
             }],
         },
     }

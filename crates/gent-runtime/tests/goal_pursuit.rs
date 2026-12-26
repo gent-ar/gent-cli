@@ -2,11 +2,15 @@ mod goal_support;
 #[path = "goal_support/usage_limit_resume.rs"]
 mod usage_limit_resume;
 
-use gent_core::MAX_CONTINUATIONS_WITHOUT_PROGRESS;
-use gent_ports::{AgentChatPromptDispatchLedger, GoalLedger};
+use gent_core::{MAX_CONTINUATIONS_WITHOUT_PROGRESS, PROVIDER_ANSWER_SECONDS};
+use gent_ports::{
+    AgentChatPromptDispatchLedger, ConversationDelegationLedger, GoalLedger,
+    NormalizedSessionBatchLedger,
+};
 use gent_runtime::GoalControl;
 use gent_types::{
-    AgentChatPromptDisposition, AgentChatProvider, DurableTurnPhase, GoalStatus, GoalStatusReason,
+    AgentChatPromptDisposition, AgentChatProvider, DurableTurnPhase, GoalConversationActivity,
+    GoalStatus, GoalStatusReason, ToolPhase, WorkPhase,
 };
 use goal_support::{Harness, Refusing, Unreleased};
 
@@ -31,6 +35,256 @@ fn a_settled_turn_admits_exactly_one_continuation_carrying_the_goal() {
     let accounted = harness.current();
     assert_eq!(accounted.tokens_used, 500);
     assert_eq!(accounted.status, GoalStatus::Active);
+}
+
+#[test]
+fn goal_c1_a_goal_waits_for_the_chat_it_handed_work_to_and_then_continues_once() {
+    let mut harness = Harness::new();
+    harness.set("Rebuild the film", None, 100);
+    assert_eq!(harness.tick(101).admitted.len(), 1);
+    let lead = harness.start_next();
+    harness.linked_child(&lead);
+    let child = harness.start_next();
+    assert_ne!(child.message.conversation_id, lead.message.conversation_id);
+    harness.settle(&lead, DurableTurnPhase::Completed);
+    assert_eq!(harness.tick(102).admitted.len(), 0);
+    assert_eq!(harness.tick(103).admitted.len(), 0);
+    harness.ask_permission(&child);
+    assert_eq!(harness.tick(104).admitted.len(), 0);
+    harness.settle(&child, DurableTurnPhase::Completed);
+    let next = harness.tick(105);
+    assert_eq!(next.admitted.len(), 1);
+    assert_eq!(next.admitted[0].conversation_id, harness.conversation);
+    assert_eq!(harness.tick(106).admitted.len(), 0);
+    harness.start_next();
+    assert_eq!(
+        harness
+            .ledger
+            .goal_conversation_activity(&child.message.conversation_id)
+            .unwrap(),
+        GoalConversationActivity::Quiet
+    );
+}
+
+#[test]
+fn goal_c1_a_goal_waits_for_a_chat_it_messaged_but_two_chats_never_block_each_other() {
+    let mut harness = Harness::new();
+    harness.set("Rebuild the film", None, 100);
+    harness.tick(101);
+    let lead = harness.start_next();
+    let peer = harness.other_chat();
+    harness.message_sent(&lead, &peer);
+    harness.settle(&lead, DurableTurnPhase::Completed);
+    assert!(harness.tick(102).admitted.is_empty());
+    let peer = harness.start_next();
+    harness.message_sent(&peer, &lead);
+    assert!(harness.tick(103).admitted.is_empty());
+    harness.settle(&peer, DurableTurnPhase::Completed);
+    assert_eq!(
+        harness
+            .ledger
+            .goal_conversation_activity(&peer.message.conversation_id)
+            .unwrap(),
+        GoalConversationActivity::Quiet
+    );
+    assert_eq!(harness.tick(104).admitted.len(), 1);
+    assert!(harness.tick(105).admitted.is_empty());
+}
+
+#[test]
+fn goal_c1_a_chat_that_wakes_its_parent_replaces_the_continuation_instead_of_adding_one() {
+    let mut harness = Harness::new();
+    harness.set("Rebuild the film", None, 100);
+    harness.tick(101);
+    let lead = harness.start_next();
+    let child = harness.linked_child(&lead);
+    harness
+        .ledger
+        .arm_conversation_wake(&child.message.conversation_id, harness.epoch, 0)
+        .unwrap();
+    let child = harness.start_next();
+    harness.settle(&lead, DurableTurnPhase::Completed);
+    harness.settle(&child, DurableTurnPhase::Completed);
+    assert!(harness.tick(102).admitted.is_empty());
+    let due = harness.ledger.due_conversation_wakes().unwrap();
+    assert_eq!(due.len(), 1);
+    let wake = harness
+        .ledger
+        .submit_conversation_wake(&due[0], harness.epoch)
+        .unwrap()
+        .unwrap();
+    assert!(harness.tick(103).admitted.is_empty());
+    harness
+        .ledger
+        .release_agent_chat_prompt_after_readiness(
+            &wake.message.message_id,
+            &wake.run_id,
+            harness.epoch,
+        )
+        .unwrap();
+    let woken = harness.complete(10);
+    assert_eq!(woken.message.message_id, wake.message.message_id);
+    assert_eq!(harness.tick(104).admitted.len(), 1);
+}
+
+fn waiting_for_commands(commands: &[&str]) -> (Harness, gent_types::AgentChatPromptSaved) {
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness.tick(101);
+    let launch = harness.start_next();
+    for command in commands {
+        harness.tool(&launch, command, ToolPhase::Started);
+        harness.tool(&launch, command, ToolPhase::Background);
+    }
+    harness.settle(&launch, DurableTurnPhase::Completed);
+    assert_eq!(harness.tick(102).admitted.len(), 1);
+    harness.complete(10);
+    assert!(harness.tick(103).admitted.is_empty());
+    assert!(harness.tick(104).admitted.is_empty());
+    (harness, launch)
+}
+
+#[test]
+fn goal_c1_a_waiting_goal_continues_once_for_each_command_that_ends() {
+    let (mut harness, launch) = waiting_for_commands(&["build", "server"]);
+    let counted = harness.current().turns_without_progress;
+    harness.tool(&launch, "build", ToolPhase::Interrupted);
+    assert_eq!(harness.tick(105).admitted.len(), 1);
+    harness.complete(10);
+    assert!(harness.tick(106).admitted.is_empty());
+    assert_eq!(harness.current().turns_without_progress, counted);
+    harness.tool(&launch, "server", ToolPhase::Completed);
+    assert_eq!(harness.tick(107).admitted.len(), 1);
+}
+
+#[test]
+fn goal_c1_a_running_server_never_holds_back_a_goal_that_works() {
+    let (mut harness, _) = waiting_for_commands(&["server"]);
+    let user = harness.user_prompt(AgentChatPromptDisposition::Send);
+    harness.start_next();
+    harness.settle(&user, DurableTurnPhase::Completed);
+    for now in 105..108 {
+        assert_eq!(harness.tick(now).admitted.len(), 1);
+        let working = harness.start_next();
+        harness.tool(&working, &format!("edit-{now}"), ToolPhase::Started);
+        harness.tool(&working, &format!("edit-{now}"), ToolPhase::Completed);
+        harness.settle(&working, DurableTurnPhase::Completed);
+    }
+}
+
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn waits(harness: &Harness, now: u64) -> bool {
+    let tick = harness.tick(now);
+    assert_eq!(tick.recheck_after.is_some(), tick.admitted.is_empty());
+    tick.recheck_after.is_some()
+}
+
+#[test]
+fn goal_c1_the_turn_a_provider_takes_for_an_ended_command_is_its_continuation() {
+    let (mut harness, launch) = waiting_for_commands(&["build", "server"]);
+    harness.tool(&launch, "build", ToolPhase::Completed);
+    let ended = unix_seconds();
+    assert!(waits(&harness, ended));
+    harness.provider_turn(&launch);
+    let tick = harness.tick(ended + 60);
+    assert!(tick.admitted.is_empty() && tick.recheck_after.is_none());
+    harness.tool(&launch, "server", ToolPhase::Completed);
+    let ended = unix_seconds();
+    assert!(waits(&harness, ended));
+    harness.provider_turn(&launch);
+    assert_eq!(harness.tick(ended).admitted.len(), 1);
+}
+
+#[test]
+fn goal_c1_an_end_the_provider_never_answers_continues_the_goal_once_when_the_hold_ends() {
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness.tick(101);
+    let launch = harness.start_next();
+    harness.child(&launch, "stopped", None);
+    harness.tool(&launch, "build", ToolPhase::Background);
+    harness.settle(&launch, DurableTurnPhase::Completed);
+    assert!(harness.tick(102).admitted.is_empty());
+    harness.child(&launch, "stopped", Some(WorkPhase::Interrupted));
+    assert!(waits(&harness, unix_seconds()));
+    harness.tool(&launch, "build", ToolPhase::Completed);
+    let ended = unix_seconds();
+    assert!(waits(&harness, ended));
+    assert!(waits(&harness, ended + PROVIDER_ANSWER_SECONDS - 2));
+    let late = ended + PROVIDER_ANSWER_SECONDS;
+    assert_eq!(harness.tick(late).admitted.len(), 1);
+    assert!(harness.tick(late + 1).admitted.is_empty());
+    let turn = harness
+        .ledger
+        .start_provider_turn(&harness.conversation.0, &launch.run_id.0, harness.epoch)
+        .unwrap();
+    assert!(harness.tick(late + 2).admitted.is_empty());
+    harness
+        .ledger
+        .settle_provider_turn(&turn, harness.epoch, DurableTurnPhase::Completed)
+        .unwrap();
+    assert!(harness.tick(late + 3).admitted.is_empty());
+    harness.complete(10);
+    assert_eq!(harness.tick(late + 4).admitted.len(), 1);
+}
+
+#[test]
+fn goal_c1_a_user_prompt_or_a_restart_during_the_hold_is_followed_by_one_continuation() {
+    for restart in [false, true] {
+        let (mut harness, launch) = waiting_for_commands(&["build"]);
+        harness.tool(&launch, "build", ToolPhase::Completed);
+        let ended = unix_seconds();
+        assert!(waits(&harness, ended));
+        if restart {
+            harness.restart();
+        } else {
+            harness.user_prompt(AgentChatPromptDisposition::Send);
+            assert!(harness.tick(ended).admitted.is_empty());
+            harness.complete(10);
+        }
+        assert_eq!(harness.tick(ended).admitted.len(), 1);
+        assert!(
+            harness
+                .tick(ended + PROVIDER_ANSWER_SECONDS)
+                .admitted
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn goal_c1_a_resume_or_a_restart_ends_the_wait_for_a_command() {
+    let (mut harness, _) = waiting_for_commands(&["build"]);
+    let mut goal = harness.current();
+    for control in [GoalControl::Pause, GoalControl::Resume] {
+        let gent_runtime::GoalResult::Goal(Some(next)) = harness
+            .goals
+            .control(
+                &harness.conversation,
+                &goal.binding.goal_id,
+                goal.revision,
+                control,
+                harness.epoch,
+                105,
+            )
+            .unwrap()
+        else {
+            panic!("the user controls the goal");
+        };
+        goal = next;
+    }
+    assert_eq!(harness.tick(106).admitted.len(), 1);
+    harness.complete(10);
+    assert!(harness.tick(107).admitted.is_empty());
+    harness.restart();
+    assert_eq!(harness.tick(108).admitted.len(), 1);
+    assert!(harness.tick(109).admitted.is_empty());
 }
 
 #[test]

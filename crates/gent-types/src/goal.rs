@@ -140,6 +140,14 @@ pub enum GoalReportOutcome {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GoalConversationActivity {
+    Quiet,
+    AwaitingAnswer { ended_at_unix_seconds: u64 },
+    AwaitingCommand,
+    Working,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GoalDispatchState {
     AwaitingReadiness,
     Pending,

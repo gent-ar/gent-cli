@@ -53,6 +53,7 @@ where
             start,
         );
     }
+    let subagents = start.turn_options.subagent_model().cloned();
     runner.prepare_claude_prompt(run_id.clone(), start)?;
     if let Err(error) = runtime.begin_prompt_launch(&message_id, coordinator_id, host_epoch) {
         runner.cancel_claude_prompt(&run_id);
@@ -91,6 +92,7 @@ where
                         idle_since: None,
                         awaits_first_input: false,
                         permission,
+                        subagents,
                         reconsidered_revision: None,
                         queued_permissions: std::collections::VecDeque::new(),
                         background_children: std::collections::BTreeSet::new(),

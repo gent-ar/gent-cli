@@ -237,7 +237,9 @@ fn orchestration_facts_carry_target_labels_and_reach_the_projection() {
             .agent_chat_projection_page(&AgentChatConversationId("parent".into()), 0, 16)
             .unwrap()
             .events
-            .len(),
+            .iter()
+            .filter(|event| event.kind == "activity")
+            .count(),
         2
     );
 }

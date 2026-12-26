@@ -78,6 +78,7 @@ fn codex(root: &Path, lifecycle: ProviderAuthLifecycle) -> CodexModelSource {
             None,
             Some(executable(root, "codex", FAKE_CODEX)),
         ),
+        accounts: None,
         auth: Arc::new(FixedAuth(lifecycle)),
         timeout: Duration::from_secs(10),
     }
@@ -152,6 +153,7 @@ fn a_missing_provider_lists_no_models_of_its_own_before_install() {
     let listing = CodexModelSource {
         lifecycle_control: None,
         executables: crate::provider_executables::ProviderExecutables::explicit(None, None),
+        accounts: None,
         auth: Arc::new(FixedAuth(ProviderAuthLifecycle::NotInstalled)),
         timeout: Duration::from_secs(1),
     }

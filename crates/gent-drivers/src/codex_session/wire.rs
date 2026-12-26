@@ -1,9 +1,10 @@
 //! Bounded Codex request and identity encoding helpers.
 
+use gent_types::SubagentModel;
 use serde_json::{Value, json};
 
 use super::{
-    CodexSessionConfig, CodexSessionError, CodexTurnOptions, MAX_NATIVE_ID_BYTES,
+    CodexSessionConfig, CodexSessionError, CodexTurnEffort, CodexTurnOptions, MAX_NATIVE_ID_BYTES,
     MAX_WORKING_DIRECTORY_BYTES,
 };
 
@@ -40,6 +41,13 @@ pub(super) fn thread_request(
                 Value::String(gent_types::internal_tools::CHAT_INSTRUCTION.into());
         }
         params["config"] = json!({"mcp_servers": mcp_servers});
+    }
+    if let Some(SubagentModel { model, effort }) = config.turn_options.subagent_model() {
+        params["config"]["agents.default_subagent_model"] = model.as_str().into();
+        if let Some(effort) = effort {
+            params["config"]["agents.default_subagent_reasoning_effort"] =
+                CodexTurnEffort::from(*effort).as_str().into();
+        }
     }
     let turn_options = config.turn_options;
     match config.resume_thread_id {
@@ -116,6 +124,46 @@ mod tests {
         for servers in [Some(json!({"other": {"command": "other"}})), None] {
             let (_, unscoped) = params(false, servers);
             assert!(unscoped.get("developerInstructions").is_none());
+        }
+    }
+
+    #[test]
+    fn a_default_sub_agent_model_is_thread_configuration_on_start_and_resume() {
+        let config = |resume: bool, mcp_servers, subagents| {
+            thread_request(CodexSessionConfig {
+                working_directory: Some("/owned".into()),
+                resume_thread_id: resume.then(|| "native-thread".into()),
+                turn_options: CodexTurnOptions::summary("model")
+                    .unwrap()
+                    .with_subagent_model(subagents),
+                mcp_servers,
+            })
+            .1
+        };
+        let choice = |effort| {
+            Some(gent_types::SubagentModel {
+                model: "gpt-6-luna".into(),
+                effort,
+            })
+        };
+        for resume in [false, true] {
+            assert!(config(resume, None, None).get("config").is_none());
+            assert_eq!(
+                config(resume, None, choice(None))["config"],
+                json!({"agents.default_subagent_model": "gpt-6-luna"})
+            );
+            assert_eq!(
+                config(
+                    resume,
+                    Some(json!({"other": {"command": "other"}})),
+                    choice(Some(gent_types::AgentChatEffort::XHigh))
+                )["config"],
+                json!({
+                    "mcp_servers": {"other": {"command": "other"}},
+                    "agents.default_subagent_model": "gpt-6-luna",
+                    "agents.default_subagent_reasoning_effort": "xhigh"
+                })
+            );
         }
     }
 }

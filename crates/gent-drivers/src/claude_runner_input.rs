@@ -97,6 +97,13 @@ pub(super) fn stop_task_frame(task_id: &str) -> Vec<u8> {
     )
 }
 
+pub(super) fn background_frame(tool_use_id: &str) -> Vec<u8> {
+    control_frame(
+        &format!("gent-background-{tool_use_id}"),
+        serde_json::json!({"subtype": "background_tasks", "tool_use_id": tool_use_id}),
+    )
+}
+
 pub(super) fn control_frame(request_id: &str, request: serde_json::Value) -> Vec<u8> {
     let mut frame = serde_json::json!({
         "type": "control_request",

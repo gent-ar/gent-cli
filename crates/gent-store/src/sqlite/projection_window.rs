@@ -14,10 +14,12 @@ use floor::window_floor;
 
 #[path = "projection_window_floor.rs"]
 mod floor;
+#[path = "projection_window_imported.rs"]
+mod imported;
 
 pub(super) fn carried_turns_queries() -> [String; 3] {
     [
-        "SELECT turn_id FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND last_projection_cursor >= ?2 AND first_projection_cursor < ?2".into(),
+        "SELECT turn_id FROM agent_chat_projection_turns WHERE conversation_id = ?1 AND last_projection_cursor >= ?2 AND first_projection_cursor < ?2 AND turn_id NOT GLOB 'historical-import:*'".into(),
         format!(
             "SELECT t.turn_id FROM turns t WHERE t.conversation_id = ?1 AND {} AND ?2 > 0",
             super::liveness::turn_open("t")
@@ -69,7 +71,7 @@ impl SqliteLedger {
             .map_err(storage_error)?;
         let before =
             before_cursor.map_or(i64::MAX, |cursor| i64::try_from(cursor).unwrap_or(i64::MAX));
-        let mut turns = statement
+        let rows = statement
             .query_map(params![conversation_id, before, UNLIMITED], |row| {
                 Ok(ConversationTurnCursor {
                     turn_id: row.get(0)?,
@@ -83,11 +85,20 @@ impl SqliteLedger {
             .filter(|row| {
                 row.as_ref()
                     .map_or(true, |turn| hidden.shows_turn(&turn.turn_id))
-            })
-            .take(usize::from(limit))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)?;
+            });
+        let mut turns = Vec::new();
+        for turn in rows.take(usize::from(limit)) {
+            let turn = turn.map_err(storage_error)?;
+            turns.extend(imported::questions(
+                &connection,
+                conversation_id,
+                &turn,
+                before,
+            )?);
+            turns.push(turn);
+        }
         drop(statement);
+        turns.truncate(usize::from(limit));
         let full = turns.len() == usize::from(limit);
         let floor = window_floor(&connection, conversation_id, before)?;
         let fits = turns

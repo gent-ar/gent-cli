@@ -40,6 +40,12 @@ impl WrittenMessages {
         });
     }
 
+    pub(super) fn waiting_to_join(&self) -> bool {
+        self.written
+            .iter()
+            .any(|written| written.joins && !written.started && !written.withdrawing)
+    }
+
     pub(super) fn withdraw(&mut self, message_id: &str) -> Option<String> {
         let written = self.written.iter_mut().find(|written| {
             written.message_id == message_id && !written.started && !written.withdrawing

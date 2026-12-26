@@ -2,9 +2,7 @@ use super::{ClaudeRunnerEffect, OwnedRun, ProviderProcess};
 use crate::PublicProvider;
 use crate::claude_tool_results;
 use crate::public_protocol::{PublicWireFact, claude_protocol, normalize_public_frame};
-use gent_types::{
-    NormalizedLifecycleSignal, NormalizedProviderEvent, ToolActivity, ToolPhase, WorkPhase,
-};
+use gent_types::NormalizedProviderEvent;
 use serde_json::Value;
 
 pub(super) fn normalize<P: ProviderProcess>(
@@ -55,7 +53,7 @@ pub(super) fn normalize<P: ProviderProcess>(
     }
     if let Some(idle) = session_state(&frame) {
         let mut effects = vec![ClaudeRunnerEffect::SessionState {
-            idle: idle && run.background_commands.is_empty(),
+            idle: idle && run.tasks.background_commands().next().is_none(),
         }];
         for uuid in run.messages.session(idle) {
             if run
@@ -73,12 +71,24 @@ pub(super) fn normalize<P: ProviderProcess>(
             .unwrap_or_else(|| normalize_public_frame(PublicProvider::Claude, &frame));
         return facts
             .into_iter()
-            .map(|fact| detached_launch(run, fact))
+            .map(|fact| run.tasks.detached_launch(fact))
             .map(ClaudeRunnerEffect::Fact)
             .collect();
     }
-    if let Some(facts) = task_facts(run, &frame) {
-        return facts.into_iter().map(ClaudeRunnerEffect::Fact).collect();
+    if let Some(facts) = run.tasks.observe(&run.started_tools, &frame) {
+        let mut effects = facts
+            .into_iter()
+            .map(ClaudeRunnerEffect::Fact)
+            .collect::<Vec<_>>();
+        if frame.get("subtype").and_then(Value::as_str) == Some("task_started")
+            && run.messages.waiting_to_join()
+        {
+            let requests = run.tasks.background_requests(&run.started_tools);
+            if !requests.is_empty() && run.process.write_frame(&requests).is_err() {
+                effects.extend(diagnostic("claudeBackgroundRequestUnwritten"));
+            }
+        }
+        return effects;
     }
     let mut effects = Vec::new();
     let mut facts = normalize_public_frame(PublicProvider::Claude, &frame);
@@ -163,75 +173,6 @@ fn diagnostic(classification: &str) -> Vec<ClaudeRunnerEffect> {
     ))]
 }
 
-fn task_facts<P>(run: &mut OwnedRun<P>, frame: &Value) -> Option<Vec<PublicWireFact>>
-where
-    P: ProviderProcess,
-{
-    if frame.get("type").and_then(Value::as_str) != Some("system") {
-        return None;
-    }
-    let task_id = frame
-        .get("task_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())?;
-    let tool_use_id = frame
-        .get("tool_use_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty());
-    match frame.get("subtype").and_then(Value::as_str)? {
-        "task_notification" | "task_updated" => {
-            let phase = claude_protocol::task_terminal(frame)?;
-            if let Some(started) = run.background_commands.remove(task_id) {
-                return Some(vec![tool_phase(
-                    started,
-                    claude_protocol::command_terminal(&phase),
-                )]);
-            }
-            Some(
-                run.children
-                    .remove(task_id)
-                    .then(|| {
-                        PublicWireFact::Event(NormalizedProviderEvent::ChildTerminal {
-                            child_id: task_id.into(),
-                            phase,
-                        })
-                    })
-                    .into_iter()
-                    .collect(),
-            )
-        }
-        "task_started" if claude_protocol::backgrounded_agent(frame) => {
-            run.children.insert(task_id.into());
-            Some(vec![PublicWireFact::Event(
-                NormalizedProviderEvent::ChildStarted {
-                    child_id: task_id.into(),
-                    parent_tool_use_id: tool_use_id?.into(),
-                },
-            )])
-        }
-        "task_started" if claude_protocol::backgrounded_command(frame) => {
-            let started = run.started_tools.get(tool_use_id?)?.clone();
-            run.background_commands
-                .insert(task_id.into(), started.clone());
-            Some(vec![tool_phase(started, ToolPhase::Background)])
-        }
-        "task_progress" if run.children.contains(task_id) => Some(vec![PublicWireFact::Lifecycle(
-            NormalizedLifecycleSignal::ChildPhase {
-                child_id: task_id.into(),
-                phase: WorkPhase::Running,
-            },
-        )]),
-        "task_started" | "task_progress" => run.started_tools.get(tool_use_id?).map(|started| {
-            vec![PublicWireFact::Lifecycle(
-                NormalizedLifecycleSignal::ToolActivity {
-                    activity: started.clone(),
-                },
-            )]
-        }),
-        _ => None,
-    }
-}
-
 fn with_started_tool<P>(
     run: &OwnedRun<P>,
     request: crate::claude_control::ClaudePermissionRequest,
@@ -239,27 +180,6 @@ fn with_started_tool<P>(
     crate::claude_control::ClaudePermissionRequest {
         started_tool: run.started_tools.get(&request.tool_use_id).cloned(),
         ..request
-    }
-}
-
-fn tool_phase(activity: ToolActivity, phase: ToolPhase) -> PublicWireFact {
-    PublicWireFact::Lifecycle(NormalizedLifecycleSignal::ToolActivity {
-        activity: ToolActivity { phase, ..activity },
-    })
-}
-
-fn detached_launch<P>(run: &OwnedRun<P>, fact: PublicWireFact) -> PublicWireFact {
-    match fact {
-        PublicWireFact::Lifecycle(NormalizedLifecycleSignal::ToolActivity { activity })
-            if activity.phase == ToolPhase::Completed
-                && run
-                    .background_commands
-                    .values()
-                    .any(|command| command.tool_use_id == activity.tool_use_id) =>
-        {
-            tool_phase(activity, ToolPhase::Background)
-        }
-        fact => fact,
     }
 }
 

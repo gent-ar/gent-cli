@@ -68,7 +68,10 @@ fn siblings_started_in_one_turn_wake_their_parent_once_when_the_last_one_settles
         ledger.submit_conversation_wake(&due[0], EPOCH).unwrap(),
         None
     );
-    assert!(ledger.awaits_delegations(&id("top")).unwrap());
+    assert_eq!(
+        ledger.halt_idle_conversation(&id("top")).unwrap(),
+        [id("other")]
+    );
 }
 
 #[test]
@@ -125,7 +128,7 @@ fn a_halted_parent_takes_every_chat_below_it_down_and_is_never_woken() {
         halted.sort();
         assert_eq!(halted, [id("leaf"), id("middle")]);
         assert_eq!(woken(&ledger), []);
-        assert!(!ledger.awaits_delegations(&id("top")).unwrap());
+        assert_eq!(ledger.halt_idle_conversation(&id("top")).unwrap(), [""; 0]);
     }
 }
 
@@ -144,7 +147,7 @@ fn send_now_leaves_the_delegated_chats_working() {
         Some(TurnTerminalCause::Steered),
     );
     assert_eq!(ledger.take_halted_delegations().unwrap(), [""; 0]);
-    assert!(ledger.awaits_delegations(&id("top")).unwrap());
+    assert!(!settled(&ledger, "top"));
 }
 
 #[test]
@@ -197,6 +200,12 @@ fn collecting_an_answer_or_archiving_the_parent_cancels_the_wake() {
     assert_eq!(woken(&ledger), []);
 }
 
+fn settled(ledger: &SqliteLedger, name: &str) -> bool {
+    ledger
+        .conversations_settled(&[AgentChatConversationId(id(name))])
+        .unwrap()
+}
+
 fn restart(ledger: &SqliteLedger) -> HostEpoch {
     ledger.close_ingress(EPOCH).unwrap();
     ledger.fence_and_open(EPOCH).unwrap().epoch
@@ -229,7 +238,7 @@ fn a_restart_settles_the_chats_it_cut_and_still_wakes_their_parent_once() {
     );
 
     assert_eq!(ledger.take_halted_delegations().unwrap(), [""; 0]);
-    assert!(ledger.awaits_delegations(&id("top")).unwrap());
+    assert!(!settled(&ledger, "top"));
     let due = ledger.due_conversation_wakes().unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].settled.len(), 2);
@@ -244,7 +253,7 @@ fn a_restart_settles_the_chats_it_cut_and_still_wakes_their_parent_once() {
             .contains("\"one\" (conversation-one): interrupted")
     );
     assert_eq!(woken(&ledger), []);
-    assert!(!ledger.awaits_delegations(&id("top")).unwrap());
+    assert_eq!(ledger.halt_idle_conversation(&id("top")).unwrap(), [""; 0]);
 }
 
 #[test]
@@ -261,7 +270,7 @@ fn halting_an_idle_parent_forgets_its_wakes_and_names_every_chat_below_it() {
     let mut halted = ledger.halt_idle_conversation(&id("top")).unwrap();
     halted.sort();
     assert_eq!(halted, [id("leaf"), id("middle")]);
-    assert!(!ledger.awaits_delegations(&id("top")).unwrap());
-    assert!(!ledger.awaits_delegations(&id("middle")).unwrap());
+    assert!(settled(&ledger, "top"));
+    assert!(settled(&ledger, "middle"));
     assert_eq!(ledger.halt_idle_conversation(&id("top")).unwrap(), [""; 0]);
 }

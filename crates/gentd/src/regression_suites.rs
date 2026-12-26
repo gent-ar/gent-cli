@@ -45,3 +45,5 @@ mod real_codex_factory_smoke;
 mod runtime_facade_chat_tests;
 #[path = "runtime_facade_state_tests.rs"]
 mod runtime_facade_state_tests;
+#[path = "subagent_model_relaunch_tests.rs"]
+mod subagent_model_relaunch_tests;

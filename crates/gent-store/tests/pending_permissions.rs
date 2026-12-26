@@ -112,6 +112,8 @@ fn v17_pending_requests_survive_the_composite_identity_migration() {
         .execute_batch(
             "CREATE TABLE gent_schema (singleton INTEGER PRIMARY KEY, identity TEXT NOT NULL); \
              INSERT INTO gent_schema (singleton, identity) VALUES (1, 'gent-fresh-schema-v17'); \
+             CREATE TABLE host_state (singleton INTEGER PRIMARY KEY, epoch INTEGER NOT NULL, ingress TEXT NOT NULL DEFAULT 'open'); \
+             INSERT INTO host_state (singleton, epoch) VALUES (1, 1); \
              CREATE TABLE conversations (conversation_id TEXT PRIMARY KEY NOT NULL); \
              CREATE TABLE runs (run_id TEXT PRIMARY KEY NOT NULL); \
              CREATE TABLE events (cursor INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, receipt_id TEXT NOT NULL, host_epoch INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL); \

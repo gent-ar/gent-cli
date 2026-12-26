@@ -26,7 +26,7 @@ const CONVERSATION_FACTS: [&str; 6] = [
     "sideQuestionSettled",
     "checkpointRestored",
 ];
-const HIDDEN: &str = "SELECT COALESCE(json_group_array(turn_id), '[]') FROM (SELECT turn_id FROM agent_chat_hidden_turns WHERE conversation_id = ?1 ORDER BY turn_id)";
+pub(super) const HIDDEN: &str = "SELECT COALESCE(json_group_array(turn_id), '[]') FROM (SELECT turn_id FROM agent_chat_hidden_turns WHERE conversation_id = ?1 ORDER BY turn_id)";
 const VISIBLE_BELOW: &str = "
     WITH RECURSIVE seen(turn) AS (
         SELECT MIN(json_extract(payload, '$.turnId')) FROM agent_chat_projection_events WHERE conversation_id = ?1
@@ -127,7 +127,8 @@ pub(super) fn current(
     conversation_id: &str,
 ) -> Result<String, LedgerError> {
     connection
-        .query_row(HIDDEN, [conversation_id], |row| row.get(0))
+        .prepare_cached(HIDDEN)
+        .and_then(|mut statement| statement.query_row([conversation_id], |row| row.get(0)))
         .map_err(storage_error)
 }
 

@@ -228,9 +228,9 @@ CREATE TABLE conversation_activity_facts (
     host_epoch INTEGER NOT NULL,
     cursor INTEGER NOT NULL CHECK (cursor > 0),
     payload TEXT NOT NULL,
+    recorded_at_unix_ms INTEGER,
     PRIMARY KEY (conversation_id, run_id, cursor)
 );
-CREATE INDEX conversation_activity_facts_by_run_cursor ON conversation_activity_facts (conversation_id, run_id, cursor);
 CREATE TABLE runtime_update_journal (
     attempt_id TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0),

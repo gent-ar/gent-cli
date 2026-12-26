@@ -20,20 +20,76 @@ impl NormalizedSessionLifecycle {
     pub const fn stream_fragment_recorded_elsewhere(&self, activity_recorded: bool) -> bool {
         match self {
             Self::Event {
-                event: NormalizedProviderEvent::ToolOutputDelta { is_partial, .. },
-            } => *is_partial && activity_recorded,
-            Self::Event {
-                event:
-                    NormalizedProviderEvent::ToolInputDelta { .. }
-                    | NormalizedProviderEvent::Output {
-                        is_partial: true, ..
-                    }
-                    | NormalizedProviderEvent::Thinking {
-                        is_partial: true, ..
-                    },
-            } => true,
-            _ => false,
+                event: event @ NormalizedProviderEvent::ToolOutputDelta { .. },
+            } => event.is_stream_fragment() && activity_recorded,
+            Self::Event { event } => event.is_stream_fragment(),
+            Self::Signal { .. } => false,
         }
+    }
+}
+
+impl NormalizedProviderEvent {
+    #[must_use]
+    pub const fn is_stream_fragment(&self) -> bool {
+        matches!(
+            self,
+            Self::ToolInputDelta { .. }
+                | Self::ToolOutputDelta {
+                    is_partial: true,
+                    ..
+                }
+                | Self::Output {
+                    is_partial: true,
+                    ..
+                }
+                | Self::Thinking {
+                    is_partial: true,
+                    ..
+                }
+        )
+    }
+
+    pub fn absorb_fragment(&mut self, next: &Self) -> bool {
+        let (text, more) = match (self, next) {
+            (
+                Self::Output {
+                    text,
+                    is_partial: true,
+                },
+                Self::Output {
+                    text: more,
+                    is_partial: true,
+                },
+            )
+            | (
+                Self::Thinking {
+                    text,
+                    is_partial: true,
+                },
+                Self::Thinking {
+                    text: more,
+                    is_partial: true,
+                },
+            ) => (text, more),
+            (
+                Self::ToolOutputDelta {
+                    tool_use_id,
+                    text,
+                    is_partial: true,
+                },
+                Self::ToolOutputDelta {
+                    tool_use_id: same,
+                    text: more,
+                    is_partial: true,
+                },
+            ) if tool_use_id == same => (text, more),
+            _ => return false,
+        };
+        let fits = text.len() + more.len() <= crate::MAX_TRANSCRIPT_TEXT_BYTES;
+        if fits {
+            text.push_str(more);
+        }
+        fits
     }
 }
 

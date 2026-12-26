@@ -123,7 +123,7 @@ fn v34_recovers_known_settlement_outcomes_without_guessing_unknown_ones() {
     apply(&mut connection).unwrap();
     apply(&mut connection).unwrap();
     let rows = connection.prepare(
-        "SELECT cursor, json_extract(payload, '$.activity.outcome') FROM agent_chat_projection_events ORDER BY cursor"
+        "SELECT cursor, json_extract(payload, '$.activity.outcome') FROM agent_chat_projection_events WHERE kind = 'activity' ORDER BY cursor"
     ).unwrap().query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)))
         .unwrap().collect::<Result<Vec<_>, _>>().unwrap();
     assert_eq!(rows, [(91, Some("cancelled".into())), (92, None)]);
@@ -179,6 +179,7 @@ fn a_v37_ledger_gets_empty_account_tables_and_every_run_stays_on_the_default_acc
     connection
         .execute_batch(
             "DROP TABLE agent_chat_run_accounts;
+             DROP TABLE provider_default_accounts;
              DROP TABLE provider_accounts;
              DROP TABLE provider_account_rate_limits;
              INSERT INTO conversations VALUES ('conversation');
@@ -195,7 +196,7 @@ fn a_v37_ledger_gets_empty_account_tables_and_every_run_stays_on_the_default_acc
         .query_row(
             "SELECT (SELECT identity FROM gent_schema), (SELECT COUNT(*) FROM turns),
                     (SELECT COUNT(*) FROM agent_chat_conversations),
-                    (SELECT COUNT(*) FROM agent_chat_run_accounts) + (SELECT COUNT(*) FROM provider_accounts) + (SELECT COUNT(*) FROM provider_account_rate_limits)",
+                    (SELECT COUNT(*) FROM agent_chat_run_accounts) + (SELECT COUNT(*) FROM provider_accounts) + (SELECT COUNT(*) FROM provider_account_rate_limits) + (SELECT COUNT(*) FROM provider_default_accounts)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )

@@ -28,6 +28,16 @@ where
         Self { ledger, blobs }
     }
 
+    #[must_use]
+    pub const fn ledger(&self) -> &L {
+        &self.ledger
+    }
+
+    #[must_use]
+    pub const fn blobs(&self) -> &B {
+        &self.blobs
+    }
+
     /// Validates ingress and claims a durable local staging transfer.
     ///
     /// # Errors
