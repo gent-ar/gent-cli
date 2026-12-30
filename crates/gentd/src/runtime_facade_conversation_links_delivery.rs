@@ -10,7 +10,7 @@ use gent_types::{
 };
 
 use super::{RuntimeFacade, ledger_error, scope_for};
-use crate::{agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi};
+use crate::agent_chat_intent_error::AgentChatIntentError;
 
 const STOPPED_CHILD_SETTLE: Duration = Duration::from_secs(30);
 
@@ -42,30 +42,15 @@ impl RuntimeFacade {
                 Some(self.reserve_linked_start(&target.conversation_id)?),
             )
         };
-        let accepted = self.agent_chat_intent(match delivery {
-            ConversationMessageDelivery::Queued => AgentChatIntentFrame::SendPrompt {
-                request_id: AgentChatRequestId(format!("linked-send-{}", request_id.0)),
-                receipt_id: receipt_id.clone(),
-                conversation_id: target_conversation_id.clone(),
-                text: message.to_owned(),
-                attachment_ids: Vec::new(),
-            },
-            ConversationMessageDelivery::Steered => AgentChatIntentFrame::QueuePrompt {
-                request_id: AgentChatRequestId(format!("linked-send-{}", request_id.0)),
-                receipt_id: receipt_id.clone(),
-                conversation_id: target_conversation_id.clone(),
-                text: message.to_owned(),
-                attachment_ids: Vec::new(),
-            },
-        })?;
-        let Some(AgentChatIntentFrame::Accepted {
-            receipt,
-            message_id,
-            ..
-        }) = accepted.into_iter().next()
-        else {
-            return Err("cross-conversation message was not accepted".into());
-        };
+        let (receipt, message_id) = self.deliver_linked_prompt(
+            (
+                AgentChatRequestId(format!("linked-send-{}", request_id.0)),
+                receipt_id.clone(),
+            ),
+            target_conversation_id,
+            message,
+            delivery == ConversationMessageDelivery::Steered,
+        )?;
         drop(start);
         let host_epoch = self.host_epoch()?;
         self.conversation_links()?

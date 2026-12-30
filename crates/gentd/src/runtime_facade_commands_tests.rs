@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gent_protocol::{
     AgentChatIntentFrame, AgentChatTranscriptFrame, HistoricalTranscriptEntry,
     agent_chat_commands::{AgentChatCommandFrame, CommandListing, CommandOutcome},
+    conversation_links::LinkedConversationCreate,
     model_catalog::{
         CatalogModel, ModelCatalog, ModelCatalogFrame, ModelCatalogSelection, ModelListing,
         ProviderAvailability, ProviderModelCatalog,
@@ -141,6 +142,7 @@ fn create(
     match runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId(format!("create-{id}")),
             receipt_id: ReceiptId(format!("create-receipt-{id}")),
             workspace_path: workspace.display().to_string(),
@@ -618,5 +620,85 @@ fn a_local_model_compact_is_a_receipt_backed_gent_turn_once_history_exists() {
         .unwrap_err()
         .code,
         "commandBlockedByActiveTurn"
+    );
+}
+
+#[test]
+fn a_slash_command_from_another_conversation_runs_through_the_targets_catalog() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = runtime(directory.path());
+    let parent = create(
+        &runtime,
+        directory.path(),
+        "parent",
+        AgentChatProvider::Claude,
+        "default",
+    );
+    let linked = |key: &str, prompt: Option<&str>| match runtime
+        .agent_chat_intent(AgentChatIntentFrame::CreateLinkedConversation(
+            LinkedConversationCreate {
+                prompt: prompt.map(str::to_owned),
+                ..LinkedConversationCreate::new(
+                    AgentChatRequestId(format!("linked-{key}")),
+                    ReceiptId(format!("linked-receipt-{key}")),
+                    parent.clone(),
+                    key.into(),
+                )
+            },
+        ))
+        .unwrap()
+        .as_slice()
+    {
+        [
+            AgentChatIntentFrame::LinkedConversationCreated {
+                conversation_id, ..
+            },
+        ] => conversation_id.clone(),
+        other => panic!("{other:?}"),
+    };
+    let created = linked("video", Some("/my-skill make a teaser"));
+    assert_eq!(
+        transcript(&runtime, &created),
+        [(
+            NormalizedTranscriptKind::UserMessage,
+            "/my-skill make a teaser".to_owned()
+        )]
+    );
+
+    let worker = linked("worker", None);
+    let send = |key: &str, message: &str| {
+        runtime.agent_chat_intent(AgentChatIntentFrame::SendToConversation {
+            request_id: AgentChatRequestId(format!("send-{key}")),
+            receipt_id: ReceiptId(format!("send-receipt-{key}")),
+            from_conversation_id: parent.clone(),
+            target_conversation_id: worker.clone(),
+            message: message.into(),
+        })
+    };
+    assert_eq!(
+        send("unknown", "/nope go").unwrap_err().code,
+        "unknownCommand"
+    );
+    let clear = send("clear", "/clear").unwrap_err();
+    assert_eq!(clear.code, "unsupportedCommand");
+    assert!(clear.message.contains("gent_chat_create"));
+    assert!(transcript(&runtime, &worker).is_empty());
+
+    assert!(matches!(
+        send("skill", "/my-skill go").unwrap().as_slice(),
+        [AgentChatIntentFrame::ConversationMessageDelivered { message_id, .. }]
+            if !message_id.is_empty()
+    ));
+    assert_eq!(
+        send("busy", "/my-skill again").unwrap_err().code,
+        "commandBlockedByActiveTurn"
+    );
+    assert!(send("text", "and the lexer").is_ok());
+    assert_eq!(
+        transcript(&runtime, &worker)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>(),
+        ["/my-skill go", "and the lexer"]
     );
 }

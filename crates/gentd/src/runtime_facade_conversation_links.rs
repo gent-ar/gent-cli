@@ -1,6 +1,7 @@
 use gent_ports::{ConversationLinkLedger, LedgerError};
 use gent_protocol::{
     AgentChatIntentFrame,
+    agent_chat_commands::{AgentChatCommandFrame, CommandOutcome},
     conversation_links::{
         ConversationLinkRequestError, is_conversation_link_frame,
         validate_conversation_link_request,
@@ -10,14 +11,14 @@ use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationId, AgentChatRequestId, ConversationActivityScope,
     ConversationThreadState, HostEpoch, LinkedConversationSummary, LinkedConversations,
-    MAX_CONVERSATION_LABEL_BYTES,
+    MAX_CONVERSATION_LABEL_BYTES, Receipt, ReceiptId,
     conversation_names::{
         MAX_WORKSPACE_PEERS, WorkspacePeer, conversation_name, distinguish_names,
     },
 };
 
 use super::RuntimeFacade;
-use crate::agent_chat_intent_error::AgentChatIntentError;
+use crate::{agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi};
 
 #[path = "runtime_facade_conversation_links_authority.rs"]
 mod authority;
@@ -83,6 +84,54 @@ impl RuntimeFacade {
                 .list_linked_conversations(request_id, conversation_id)
                 .map(Some),
             _ => Err("conversation link response frames are server-only".into()),
+        }
+    }
+
+    fn deliver_linked_prompt(
+        &self,
+        (request_id, receipt_id): (AgentChatRequestId, ReceiptId),
+        conversation_id: &AgentChatConversationId,
+        text: &str,
+        queued: bool,
+    ) -> Result<(Receipt, String), AgentChatIntentError> {
+        if let Some((name, arguments)) = gent_types::slash_command(text) {
+            let ids = (request_id, receipt_id);
+            let target = Some(conversation_id.clone());
+            return match self.invoke_command(ids, target, None, name, arguments, true)? {
+                AgentChatCommandFrame::CommandInvoked {
+                    receipt,
+                    outcome: CommandOutcome::Delivered { message_id, .. },
+                    ..
+                } => Ok((receipt, message_id)),
+                _ => Err("the command did not start a turn".into()),
+            };
+        }
+        let (conversation_id, text, attachment_ids) =
+            (conversation_id.clone(), text.to_owned(), Vec::new());
+        let prompt = if queued {
+            AgentChatIntentFrame::QueuePrompt {
+                request_id,
+                receipt_id,
+                conversation_id,
+                text,
+                attachment_ids,
+            }
+        } else {
+            AgentChatIntentFrame::SendPrompt {
+                request_id,
+                receipt_id,
+                conversation_id,
+                text,
+                attachment_ids,
+            }
+        };
+        match self.agent_chat_intent(prompt)?.into_iter().next() {
+            Some(AgentChatIntentFrame::Accepted {
+                receipt,
+                message_id,
+                ..
+            }) => Ok((receipt, message_id)),
+            _ => Err("the linked prompt was not accepted".into()),
         }
     }
 

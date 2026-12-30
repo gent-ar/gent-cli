@@ -69,12 +69,12 @@ impl RuntimeFacade {
                 name,
                 arguments,
             } => self.invoke_command(
-                request_id,
-                receipt_id,
+                (request_id, receipt_id),
                 conversation_id,
                 workspace_path,
                 &name,
                 &arguments,
+                false,
             ),
             _ => Err("agent-chat command responses are server-only".into()),
         }
@@ -154,14 +154,14 @@ impl RuntimeFacade {
         })
     }
 
-    fn invoke_command(
+    pub(super) fn invoke_command(
         &self,
-        request_id: AgentChatRequestId,
-        receipt_id: ReceiptId,
+        (request_id, receipt_id): (AgentChatRequestId, ReceiptId),
         conversation_id: Option<AgentChatConversationId>,
         workspace_path: Option<String>,
         name: &str,
         arguments: &str,
+        turn_only: bool,
     ) -> Result<AgentChatCommandFrame, AgentChatIntentError> {
         let host_epoch = self.host_epoch()?;
         let invocation = json!({
@@ -175,6 +175,15 @@ impl RuntimeFacade {
             let scope = self.command_scope(conversation_id.clone(), workspace_path, false)?;
             let resolved =
                 self.resolve_command(&scope, &request_id, &receipt_id, name, arguments)?;
+            if turn_only && !matches!(resolved, Resolved::Native { .. }) {
+                return Err(Rejection::UnsupportedCommand {
+                    name: name.into(),
+                    reason: "another conversation can only send it commands that run a turn."
+                        .into(),
+                    use_instead: Some("gent_chat_create".into()),
+                }
+                .into());
+            }
             self.record_command(event_id, &receipt_id, host_epoch, invocation, resolved)?
         };
         let (receipt, outcome) = self.apply_command(host_epoch, &receipt_id, resolved)?;

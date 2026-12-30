@@ -119,14 +119,16 @@ impl RuntimeFacade {
                 .create_conversation_artifact(&title)
                 .map_err(ledger_error)?;
         }
-        if let Some(prompt) = input.prompt.clone() {
-            self.agent_chat_intent(AgentChatIntentFrame::SendPrompt {
-                request_id: AgentChatRequestId(format!("linked-prompt-{}", input.request_id.0)),
-                receipt_id: ReceiptId(format!("linked-prompt-receipt-{}", input.request_id.0)),
-                conversation_id: conversation_id.clone(),
-                text: prompt,
-                attachment_ids: Vec::new(),
-            })?;
+        if let Some(prompt) = &input.prompt {
+            self.deliver_linked_prompt(
+                (
+                    AgentChatRequestId(format!("linked-prompt-{}", input.request_id.0)),
+                    ReceiptId(format!("linked-prompt-receipt-{}", input.request_id.0)),
+                ),
+                &conversation_id,
+                prompt,
+                false,
+            )?;
         }
         drop(start);
         if input.wake_parent && input.wait_seconds.is_none() {
@@ -214,6 +216,7 @@ fn creation(
             workspace_path,
             selection: Some(selection),
             account_id,
+            temporary: false,
         },
     }
 }
