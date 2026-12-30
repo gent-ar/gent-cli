@@ -25,6 +25,10 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::Decision { .. } => shapes::accepted(request, replies),
         Frame::CancelQueuedPrompt { .. } => shapes::queued_prompt_canceled(request, replies),
         Frame::ArchiveConversation { .. } => shapes::conversation_archived(request, replies),
+        Frame::DiscardConversation(discard) => match replies {
+            [Frame::ConversationDiscarded(discarded)] if discarded == discard => Ok(()),
+            _ => Err("a conversation discard requires one matching result"),
+        },
         Frame::RenameConversation(rename) => match replies {
             [Frame::ConversationRenamed(renamed)]
                 if renamed.request_id == rename.request_id
@@ -100,6 +104,7 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::ProviderWarm(_)
         | Frame::QueuedPromptCanceled { .. }
         | Frame::ConversationArchived { .. }
+        | Frame::ConversationDiscarded(_)
         | Frame::ConversationRenamed(_)
         | Frame::UserCommandStarted(_)
         | Frame::UserCommandStopRequested(_)

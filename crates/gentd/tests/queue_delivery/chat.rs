@@ -35,19 +35,19 @@ fn python() -> PathBuf {
         .expect("the fake Claude provider needs Python 3.8 or newer")
 }
 
-fn fake_claude(directory: &Path) -> PathBuf {
+pub fn fake_provider(directory: &Path, stem: &str, source: &str) -> PathBuf {
     std::fs::create_dir_all(directory).unwrap();
-    let script = directory.join("claude.py");
-    std::fs::write(&script, FAKE_CLAUDE).unwrap();
+    let script = directory.join(format!("{stem}.py"));
+    std::fs::write(&script, source).unwrap();
     let (python, script) = (python().display().to_string(), script.display().to_string());
     #[cfg(windows)]
-    let (name, launcher) = ("claude.cmd", format!("@\"{python}\" \"{script}\" %*\r\n"));
+    let (name, launcher) = (".cmd", format!("@\"{python}\" \"{script}\" %*\r\n"));
     #[cfg(unix)]
     let (name, launcher) = (
-        "claude",
+        "",
         format!("#!/bin/sh\nexec \"{python}\" \"{script}\" \"$@\"\n"),
     );
-    let path = directory.join(name);
+    let path = directory.join(format!("{stem}{name}"));
     std::fs::write(&path, launcher).unwrap();
     #[cfg(unix)]
     {
@@ -91,6 +91,7 @@ impl Client {
                 capabilities: CapabilitySet(vec![
                     AGENT_CHAT_ARCHIVE_CAPABILITY.into(),
                     AGENT_CHAT_INTENTS_CAPABILITY.into(),
+                    gent_protocol::AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY.into(),
                     CONVERSATION_LINKS_CAPABILITY.into(),
                 ]),
             }),
@@ -121,15 +122,15 @@ pub struct Daemon {
 
 impl Daemon {
     pub async fn start(data_dir: &Path, claude: &Path) -> Self {
-        Self::launch(data_dir, claude, None).await
+        Self::launch(data_dir, claude, &[]).await
     }
 
-    pub async fn launch(data_dir: &Path, claude: &Path, git_trace: Option<&Path>) -> Self {
+    pub async fn launch(data_dir: &Path, claude: &Path, envs: &[(&str, &Path)]) -> Self {
         let mut process = Gentd(
             gentd(data_dir)
                 .arg("--standalone-authority")
                 .env("GENT_CLAUDE_EXECUTABLE", claude)
-                .envs(git_trace.map(|file| ("GIT_TRACE2_EVENT", file)))
+                .envs(envs.iter().copied())
                 .spawn()
                 .unwrap(),
         );
@@ -230,7 +231,7 @@ pub async fn chat() -> (Chat, Daemon) {
     let workspace = directory.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let cli = directory.path().join("cli");
-    let claude = fake_claude(&cli);
+    let claude = fake_provider(&cli, "claude", FAKE_CLAUDE);
     let mut first = Daemon::start(&data_dir, &claude).await;
     let created = first.create(&workspace, "create").await;
     let name = |field: &str| created[field].as_str().expect("an identity").to_owned();

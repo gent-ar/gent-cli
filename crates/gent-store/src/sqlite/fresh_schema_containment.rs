@@ -176,7 +176,9 @@ fn add_current_tables(transaction: &rusqlite::Transaction<'_>) -> Result<(), Led
             include_str!("fresh_schema_task_facts.sql"),
             include_str!("fresh_schema_restored_turns.sql"),
             include_str!("fresh_schema_file_edits.sql"),
-            include_str!("fresh_schema_provider_accounts.sql")
+            include_str!("fresh_schema_edited_files.sql"),
+            include_str!("fresh_schema_provider_accounts.sql"),
+            include_str!("fresh_schema_temporary_conversations.sql")
         ))
         .map_err(storage_error)?;
     add_conversation_states(transaction)

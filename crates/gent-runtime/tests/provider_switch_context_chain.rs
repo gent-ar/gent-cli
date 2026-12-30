@@ -87,6 +87,7 @@ fn create(ledger: SqliteLedger) -> (gent_types::AgentChatConversationId, AgentCh
         AgentChatConversationService::new(ledger, AgentChatConversationAuthority::Approved)
             .create(&AgentChatConversationRequest {
                 account_id: None,
+                temporary: false,
                 request_id: AgentChatRequestId("create".into()),
                 receipt_id: ReceiptId("create-receipt".into()),
                 host_epoch: HostEpoch(1),

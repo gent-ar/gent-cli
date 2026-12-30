@@ -43,6 +43,12 @@ where
     }
 
     pub fn schedule(&self, conversation_id: &str) -> Result<Vec<SummaryFailure>, RuntimeError> {
+        if self
+            .ledger
+            .agent_chat_conversation_temporary(conversation_id)?
+        {
+            return Ok(Vec::new());
+        }
         let reads = AgentChatReadService::new(self.ledger.clone());
         let detail = reads.detail(conversation_id)?;
         let events = transcript(&reads, conversation_id)?;
@@ -50,7 +56,7 @@ where
         let requests = scheduled_requests(
             conversation_id,
             provider_name(detail.summary.selection.provider),
-            &detail.summary.selection.model,
+            summary_model(&detail.summary.selection),
             &events,
             &artifacts,
         )?;
@@ -118,6 +124,15 @@ fn provider_name(provider: gent_types::AgentChatProvider) -> &'static str {
         gent_types::AgentChatProvider::Claude => "claude",
         gent_types::AgentChatProvider::Codex => "codex",
         gent_types::AgentChatProvider::Claurst => "claurst",
+    }
+}
+
+#[must_use]
+pub fn summary_model(selection: &gent_types::AgentChatSelection) -> &str {
+    match selection.provider {
+        gent_types::AgentChatProvider::Claude => "haiku",
+        gent_types::AgentChatProvider::Codex => "gpt-6-luna",
+        gent_types::AgentChatProvider::Claurst => &selection.model,
     }
 }
 

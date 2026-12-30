@@ -67,6 +67,9 @@ pub(crate) trait AsyncOrdinaryLifecycleHost: Send + std::fmt::Debug {
     async fn reap_idle(&mut self, _now: std::time::Instant) -> Result<(), String> {
         Ok(())
     }
+    async fn release_conversation(&mut self, _conversation_id: &str) -> Result<(), String> {
+        Err("Claurst release owner is unavailable".into())
+    }
     fn shutdown_complete(&self) -> bool;
     fn is_idle(&self) -> bool {
         false

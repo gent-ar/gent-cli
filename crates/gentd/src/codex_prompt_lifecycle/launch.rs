@@ -104,6 +104,14 @@ impl LaunchSetup {
                     .is_some_and(|config| config.append_system_prompt),
             )
             .with_subagent_model(runtime.subagent_model(gent_types::AgentChatProvider::Codex));
+        let turn_options = if runtime
+            .ledger()
+            .agent_chat_conversation_temporary(conversation_id)?
+        {
+            turn_options.ephemeral()
+        } else {
+            turn_options
+        };
         Ok(Self {
             working_directory,
             workspace_root,

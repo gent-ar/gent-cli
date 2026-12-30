@@ -115,7 +115,11 @@ where
             .ledger()
             .find_run_session_binding(run_id)?
             .is_some()
-            && !self.runtime.runs().launched_executable_is_current(run_id)?;
+            && (self
+                .runtime
+                .ledger()
+                .agent_chat_conversation_temporary(conversation_id)?
+                || !self.runtime.runs().launched_executable_is_current(run_id)?);
         if let Err(error) =
             self.runner
                 .prewarm_codex(run_id.clone(), conversation_id.clone(), key.0.clone())

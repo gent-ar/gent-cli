@@ -11,6 +11,9 @@ pub use crate::agent_chat_conversation_config::{
     AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY, AGENT_CHAT_SANDBOX_CAPABILITY,
     AgentChatConversationConfigFrame,
 };
+pub use crate::agent_chat_discard::{
+    AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY, AgentChatDiscard,
+};
 pub use crate::agent_chat_intent::{
     AGENT_CHAT_ARCHIVE_CAPABILITY, AGENT_CHAT_INTENTS_CAPABILITY, AGENT_CHAT_STEER_TURN_CAPABILITY,
     AGENT_CHAT_TRANSCRIPT_IMPORT_CAPABILITY, AgentChatIntentFrame, AgentChatSubscriptionEnd,

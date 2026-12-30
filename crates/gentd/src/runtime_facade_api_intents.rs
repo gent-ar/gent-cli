@@ -8,6 +8,8 @@ use crate::{
     agent_chat_intent_error::AgentChatIntentError,
 };
 
+#[path = "runtime_facade_discard.rs"]
+mod discard;
 #[path = "runtime_facade_interrupt.rs"]
 mod interrupt;
 #[path = "runtime_facade_provider_warm.rs"]
@@ -28,6 +30,9 @@ impl RuntimeFacade {
         }
         if let Some(replies) = self.conversation_link_intent(&frame)? {
             return Ok(replies);
+        }
+        if let Some(reply) = self.discard_intent(&frame)? {
+            return Ok(vec![reply]);
         }
         let host_epoch = self.host_epoch()?;
         if let Some(reply) = self.user_command_intent(host_epoch, &frame)? {

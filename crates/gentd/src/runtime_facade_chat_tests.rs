@@ -57,6 +57,7 @@ fn durable_chat_authority_advertises_and_serves_only_normalized_read_models() {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("request-1".into()),
             receipt_id: ReceiptId("receipt-1".into()),
             workspace_path: directory.path().display().to_string(),
@@ -113,6 +114,7 @@ fn selection_switch_mid_turn_is_accepted_and_applies_from_the_next_turn() {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("create-mid-turn".into()),
             receipt_id: ReceiptId("receipt-create-mid-turn".into()),
             workspace_path: directory.path().display().to_string(),
@@ -246,6 +248,7 @@ fn historical_import_is_durable_idempotent_and_precedes_live_prompts() {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("create-history".into()),
             receipt_id: ReceiptId("receipt-history".into()),
             workspace_path: directory.path().display().to_string(),
@@ -352,6 +355,7 @@ fn create_conversation(
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId(format!("create-{key}")),
             receipt_id: ReceiptId(format!("receipt-create-{key}")),
             workspace_path: workspace.display().to_string(),
@@ -563,6 +567,7 @@ fn conversation_reads_never_inspect_the_workspace_git_repository() {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("create-broken-git".into()),
             receipt_id: ReceiptId("receipt-create-broken-git".into()),
             workspace_path: workspace.path().display().to_string(),

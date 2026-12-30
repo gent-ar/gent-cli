@@ -26,7 +26,7 @@ async fn a_turn_starts_and_ends_without_git_reading_the_project_or_writing_its_r
     untraced.kill();
     let data_dir = &chat.data_dir;
     let trace = data_dir.join("git-trace");
-    let mut daemon = Daemon::launch(data_dir, &chat.claude, Some(&trace)).await;
+    let mut daemon = Daemon::launch(data_dir, &chat.claude, &[("GIT_TRACE2_EVENT", &trace)]).await;
     let root = data_dir.parent().unwrap().join("repository");
     repository_whose_files_hang_git(&root);
     fs::write(root.join(".git/wait"), "").unwrap();

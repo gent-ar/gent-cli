@@ -38,15 +38,21 @@ list can add models the build does not embed. Observed on Windows, 2026-11-26 un
 - `codex-cli 0.170.0`, the pin before 0.172.0, `model/list` on the same account returns
   `gpt-6.2-sol` (default), `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`,
   `gpt-6-sol`, `gpt-6-luna` and `gpt-5.6-{sol,terra,luna}`.
-- `codex-cli 0.172.0`, pinned since 2026-11-29, embeds those eleven ids plus `gpt-5.5`,
+- `codex-cli 0.172.0`, the pin before 0.180.0, embeds those eleven ids plus `gpt-5.5`,
   `gpt-daybreak-blue-latest` and `gpt-daybreak-red-latest` (read from the binary; its
   `model/list` was not observed on a signed-in account).
+- `codex-cli 0.180.0`, pinned since 2026-12-29, embeds `gpt-6.3-astra`, `gpt-6.2-{sol,astra}`,
+  `gpt-6.1-{sol,terra}`, `gpt-6-{astra,sol,luna}`, `gpt-5.6-{sol,terra,luna}`, `gpt-5.5` and
+  `gpt-daybreak-{blue,red}-latest` (read from the binary; its `model/list` was not observed on a
+  signed-in account).
 - 2026-12-22: the same `codex-cli 0.170.0` now lists `gpt-6.3-astra` (default), which it does not
   embed, and no longer lists `gpt-5.6-sol` or `gpt-5.6-terra`
   (`crates/gentd/fixtures/model_catalog/public-codex-0.170.0.json`).
 - 2026-12-22: Claude Code 2.1.354 lists `opus` as Opus 5.6 and `sonnet` as Sonnet 5.6, plus older
-  versions by full id (`public-claude-2.1.354.json`). The pinned 2.1.332 binary contains neither
-  `claude-opus-5-6` nor `claude-sonnet-5-6`; what it lists on a signed-in account was not observed.
+  versions by full id (`public-claude-2.1.354.json`). Claude Code 2.1.332, the pin before 2.1.358,
+  contains neither `claude-opus-5-6` nor `claude-sonnet-5-6`.
+- 2026-12-29: Claude Code 2.1.358, pinned since then, contains both ids, and on a signed-in account
+  lists `opus` as Opus 5.6 and `sonnet` as Sonnet 5.6.
 
 A refresh therefore picks up what the provider serves to the pinned client, and anything the
 provider withholds from that client needs a newer pin. A remote Gent model list would offer ids

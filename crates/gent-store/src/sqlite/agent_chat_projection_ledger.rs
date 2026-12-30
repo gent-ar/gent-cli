@@ -54,6 +54,9 @@ const SUMMARY_CHANGES: &str = "
       AND NOT EXISTS (
         SELECT 1 FROM archived_conversations a WHERE a.conversation_id = p.conversation_id
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_chat_temporary_conversations t WHERE t.conversation_id = p.conversation_id
+      )
     ORDER BY p.cursor LIMIT ?2";
 
 impl SqliteLedger {

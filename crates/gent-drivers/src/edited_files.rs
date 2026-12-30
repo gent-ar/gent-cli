@@ -27,28 +27,7 @@ pub enum CodexFileEdit {
     },
 }
 
-#[must_use]
-pub fn tool_edited_files(tool_name: &str, input: &Value) -> Vec<String> {
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
-    match tool_name {
-        "Edit" | "Write" => text(input, "file_path").into_iter().collect(),
-        "NotebookEdit" => text(input, "notebook_path").into_iter().collect(),
-        "BatchEdit" => input
-            .get("edits")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|edit| text(edit, "file_path"))
-            .collect(),
-        "ApplyPatch" => text(input, "patch")
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| line.strip_prefix("+++ "))
-            .map(|path| path.trim_start_matches("b/").trim().to_owned())
-            .collect(),
-        _ => Vec::new(),
-    }
-}
+pub use gent_types::tool_edited_files;
 
 pub(crate) fn codex_file_edits(frame: &Value) -> Option<CodexFileEdits> {
     let parameters = frame.get("params")?;

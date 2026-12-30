@@ -448,3 +448,48 @@ fn every_prompt_carries_its_typed_origin_on_live_and_restored_transcript_rows() 
         ]
     );
 }
+
+#[test]
+fn the_summary_shows_the_current_goal_until_it_is_cleared() {
+    let ledger = ledger();
+    let summaries = || -> i64 {
+        ledger
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM agent_chat_projection_events WHERE kind = 'summary'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let shown = || {
+        ledger
+            .read_agent_chat_summary("conversation-1")
+            .unwrap()
+            .goal
+    };
+    assert_eq!(shown(), None);
+    let first = goal("goal-1", 10);
+    ledger
+        .create_goal(None, None, &first, HostEpoch(1))
+        .unwrap();
+    let mut blocked = apply_user_command(&first, 1, GoalUserCommand::Pause, 20).unwrap();
+    blocked.status = GoalStatus::Blocked;
+    blocked.note = Some("Needs a key".into());
+    let before = summaries();
+    ledger.replace_goal(&first, &blocked, HostEpoch(1)).unwrap();
+    assert!(summaries() > before);
+    assert_eq!(
+        shown(),
+        Some(gent_types::AgentChatConversationGoal {
+            status: GoalStatus::Blocked,
+            note: Some("Needs a key".into()),
+        })
+    );
+    let cleared = apply_user_command(&blocked, 2, GoalUserCommand::Clear, 30).unwrap();
+    ledger
+        .replace_goal(&blocked, &cleared, HostEpoch(1))
+        .unwrap();
+    assert_eq!(shown(), None);
+}

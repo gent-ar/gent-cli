@@ -4,7 +4,7 @@ use gent_types::{
     AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
     WorkspaceRecord,
 };
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 
 use super::SqliteLedger;
 use super::agent_chat_ledger::create_conversation;
@@ -17,7 +17,7 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         create: &AgentChatConversationCreate,
         workspace: &WorkspaceRecord,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, Some(workspace), None, None)
+        create_conversation(self, create, Some(workspace), None, None, false)
     }
 
     fn create_agent_chat_conversation_placed(
@@ -26,6 +26,7 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
         workspace: &WorkspaceRecord,
         worktree: Option<&AgentChatConversationWorktree>,
         account_id: Option<&str>,
+        temporary: bool,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
         if worktree.is_some_and(|worktree| {
             worktree.path.trim().is_empty()
@@ -36,7 +37,14 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
                 "agent chat worktree binding is invalid".into(),
             ));
         }
-        create_conversation(self, create, Some(workspace), worktree, account_id)
+        create_conversation(
+            self,
+            create,
+            Some(workspace),
+            worktree,
+            account_id,
+            temporary,
+        )
     }
 
     fn agent_chat_workspace_for_run(
@@ -76,4 +84,19 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
     ) -> Result<(), LedgerError> {
         file_edits::correct_before(self, conversation_id, path, before)
     }
+}
+
+pub(super) fn place(
+    transaction: &Transaction<'_>,
+    create: &AgentChatConversationCreate,
+    worktree: Option<&AgentChatConversationWorktree>,
+    temporary: bool,
+) -> Result<(), LedgerError> {
+    if let Some(worktree) = worktree {
+        transaction.execute("INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) VALUES (?1, ?2, ?3)", params![create.conversation_id.0, worktree.path, worktree.branch]).map_err(storage_error)?;
+    }
+    if temporary {
+        super::agent_chat_archive::temporary::record(transaction, &create.conversation_id.0)?;
+    }
+    Ok(())
 }

@@ -10,6 +10,9 @@ use super::agent_chat_projection_ledger::{COLUMNS, event};
 use super::hidden_turns::visible_turn;
 use super::queries::storage_error;
 
+#[path = "edited_files.rs"]
+pub(super) mod edited_files;
+
 const MAX_SCANNED: usize = 2048;
 const MAX_CARRIED: usize = 512;
 const RECORD_CALL: &str = "INSERT OR IGNORE INTO agent_chat_task_facts (conversation_id, projection_cursor, turn_id, tool_use_id, kind, task_id) SELECT conversation_id, cursor, ?2, ?3, ?4, ?5 FROM agent_chat_projection_events WHERE source_event_id = 'activity:' || ?1";
@@ -69,7 +72,14 @@ pub(super) fn record(
         }
         _ => return Ok(()),
     };
-    recorded.map(|_| ()).map_err(storage_error)
+    if recorded.map_err(storage_error)? == 0 {
+        return Ok(());
+    }
+    super::agent_chat_projection_ledger::append_summary(
+        transaction,
+        &fact.scope().conversation_id,
+        &format!("task:{event_id}"),
+    )
 }
 
 fn list_change(activity: &ToolActivity) -> Option<(&'static str, Option<&str>)> {

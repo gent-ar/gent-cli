@@ -62,6 +62,7 @@ pub(super) fn append(
     )?
     .cursor;
     super::task_facts::record(transaction, event_id, activity)?;
+    super::task_facts::edited_files::record(transaction, activity, cursor)?;
     conversation_activity_ledger::append(
         transaction,
         &gent_core::with_activity_cursor(activity.clone(), cursor),

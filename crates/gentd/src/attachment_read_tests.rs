@@ -54,6 +54,7 @@ impl Desk {
             .runtime
             .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
                 account_id: None,
+                temporary: false,
                 request_id: AgentChatRequestId(format!("create-{key}")),
                 receipt_id: ReceiptId(format!("create-receipt-{key}")),
                 workspace_path: self.workspace.path().display().to_string(),

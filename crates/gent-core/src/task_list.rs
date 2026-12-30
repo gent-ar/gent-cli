@@ -1,4 +1,7 @@
-use gent_types::{ConversationActivityFact, TaskChange, TaskState, created_task_id};
+use gent_types::{
+    AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks, ConversationActivityFact,
+    TaskChange, TaskState, created_task_id,
+};
 
 const MAX_TASKS: usize = 64;
 const MAX_SUBJECT_BYTES: usize = 160;
@@ -14,6 +17,47 @@ struct Task {
 pub fn open_task_list<'a>(
     facts: impl IntoIterator<Item = &'a ConversationActivityFact>,
 ) -> Option<String> {
+    let mut tasks = current(facts)?;
+    if tasks.iter().all(|task| task.state == TaskState::Completed) {
+        return None;
+    }
+    if tasks.len() > MAX_TASKS {
+        tasks.retain(|task| task.state != TaskState::Completed);
+        tasks.truncate(MAX_TASKS);
+    }
+    Some(tasks.iter().map(line).collect::<Vec<_>>().join("\n"))
+}
+
+#[must_use]
+pub fn open_tasks<'a>(
+    facts: impl IntoIterator<Item = &'a ConversationActivityFact>,
+) -> Option<AgentChatOpenTasks> {
+    let tasks = current(facts)?;
+    let count = |predicate: fn(&Task) -> bool| {
+        u32::try_from(tasks.iter().filter(|task| predicate(task)).count()).unwrap_or(u32::MAX)
+    };
+    Some(AgentChatOpenTasks {
+        done: count(|task| task.state == TaskState::Completed),
+        total: count(|_| true),
+        items: tasks
+            .iter()
+            .filter_map(|task| {
+                let state = match task.state {
+                    TaskState::Pending => AgentChatOpenTaskState::Pending,
+                    TaskState::InProgress => AgentChatOpenTaskState::InProgress,
+                    TaskState::Completed | TaskState::Deleted => return None,
+                };
+                Some(AgentChatOpenTask {
+                    subject: subject(task),
+                    state,
+                })
+            })
+            .take(MAX_TASKS)
+            .collect(),
+    })
+}
+
+fn current<'a>(facts: impl IntoIterator<Item = &'a ConversationActivityFact>) -> Option<Vec<Task>> {
     let mut tasks = Vec::new();
     for fact in facts {
         match fact {
@@ -29,14 +73,7 @@ pub fn open_task_list<'a>(
         }
     }
     tasks.retain(|task| task.state != TaskState::Deleted);
-    if tasks.iter().all(|task| task.state == TaskState::Completed) {
-        return None;
-    }
-    if tasks.len() > MAX_TASKS {
-        tasks.retain(|task| task.state != TaskState::Completed);
-        tasks.truncate(MAX_TASKS);
-    }
-    Some(tasks.iter().map(line).collect::<Vec<_>>().join("\n"))
+    (!tasks.is_empty()).then_some(tasks)
 }
 
 fn apply(tasks: &mut Vec<Task>, tool_use_id: &str, change: TaskChange<'_>) {
@@ -94,9 +131,12 @@ fn line(task: &Task) -> String {
         TaskState::Completed => "completed",
         TaskState::Pending | TaskState::Deleted => "pending",
     };
-    let subject = gent_types::bounded_text(&task.subject, MAX_SUBJECT_BYTES)
+    format!("- [{state}] {}", subject(task))
+}
+
+fn subject(task: &Task) -> String {
+    gent_types::bounded_text(&task.subject, MAX_SUBJECT_BYTES)
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ");
-    format!("- [{state}] {subject}")
+        .join(" ")
 }

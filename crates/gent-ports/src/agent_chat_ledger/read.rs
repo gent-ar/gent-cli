@@ -39,4 +39,20 @@ pub trait AgentChatReadLedger: Send + Sync {
         after_cursor: Option<u64>,
         limit: u16,
     ) -> Result<NormalizedTranscriptPage, LedgerError>;
+
+    fn agent_chat_conversation_discarded(
+        &self,
+        conversation_id: &str,
+    ) -> Result<bool, LedgerError> {
+        let _ = conversation_id;
+        Ok(false)
+    }
+
+    fn agent_chat_conversation_temporary(
+        &self,
+        conversation_id: &str,
+    ) -> Result<bool, LedgerError> {
+        let _ = conversation_id;
+        Ok(false)
+    }
 }

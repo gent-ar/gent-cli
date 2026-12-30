@@ -2,6 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "tool_activity_edited_files.rs"]
+mod edited_files;
+pub use edited_files::tool_edited_files;
+
 /// Stable presentation category selected by Gent policy, never a provider claim.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

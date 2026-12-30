@@ -3,10 +3,14 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 import uuid
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 THREADS = os.path.join(ROOT, "threads")
+EPHEMERAL = os.path.join(ROOT, "ephemeral")
+EPHEMERAL_THREADS = set()
 LAUNCH = str(uuid.uuid4())
 LOADED = set()
 PENDING = {}
@@ -24,7 +28,7 @@ def log(method, params):
 
 
 def rollout(thread_id):
-    return os.path.join(THREADS, thread_id + ".jsonl")
+    return os.path.join(EPHEMERAL if thread_id in EPHEMERAL_THREADS else THREADS, thread_id + ".jsonl")
 
 
 def turns(thread_id):
@@ -51,6 +55,8 @@ def complete(thread_id, turn_id, status):
 
 def thread_start(request_id, params):
     thread_id = str(uuid.uuid4())
+    if params.get("ephemeral"):
+        EPHEMERAL_THREADS.add(thread_id)
     open(rollout(thread_id), "a").close()
     LOADED.add(thread_id)
     emit({"id": request_id, "result": {"thread": {"id": thread_id, "turns": []}}})
@@ -166,8 +172,16 @@ HANDLERS = {
 }
 
 
+def beat():
+    while True:
+        open(os.path.join(ROOT, "alive-" + LAUNCH), "w").close()
+        time.sleep(0.05)
+
+
 def main():
     os.makedirs(THREADS, exist_ok=True)
+    os.makedirs(EPHEMERAL, exist_ok=True)
+    threading.Thread(target=beat, daemon=True).start()
     log("launch", {"argv": sys.argv[1:], "managed": sorted(name for name in os.environ if name.startswith("CODEX_MANAGED"))})
     for line in sys.stdin:
         frame = json.loads(line)

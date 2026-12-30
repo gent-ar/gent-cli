@@ -8,9 +8,14 @@ use serde_json::Value;
 
 #[path = "agent_chat_selection_update.rs"]
 mod selection_update;
+#[path = "agent_chat_summary_facts.rs"]
+mod summary_facts;
 pub use selection_update::{
     AgentChatSelectionApplication, AgentChatSelectionPending, AgentChatSelectionPendingReason,
     AgentChatSelectionSettlement,
+};
+pub use summary_facts::{
+    AgentChatConversationGoal, AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks,
 };
 
 /// A public provider choice supported by the agent-chat surface.
@@ -160,16 +165,12 @@ pub struct AgentChatConversationSummary {
     pub account_id: Option<String>,
     #[serde(default)]
     pub state: crate::AgentChatConversationState,
-}
-
-impl AgentChatConversationSummary {
-    #[must_use]
-    pub fn execution_path(&self) -> Option<&str> {
-        self.worktree
-            .as_ref()
-            .map(|worktree| worktree.path.as_str())
-            .or(self.workspace_path.as_deref())
-    }
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_tasks: Option<AgentChatOpenTasks>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<AgentChatConversationGoal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited_files: Vec<String>,
 }
 
 /// A run visible to a chat client without exposing a provider-native session.

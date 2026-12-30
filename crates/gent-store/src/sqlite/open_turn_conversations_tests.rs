@@ -40,6 +40,7 @@ fn create(ledger: &SqliteLedger, key: &str, workspace: &Path, worktree: Option<&
                 branch: format!("branch-{key}"),
             }),
             None,
+            false,
         ),
         None => ledger.create_agent_chat_conversation_in_workspace(&create, &record),
     }

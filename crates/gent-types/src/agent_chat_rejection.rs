@@ -28,6 +28,8 @@ pub enum AgentChatRejection {
     ConversationNotFound,
     #[error("the conversation is archived and accepts no new prompts")]
     ConversationArchived,
+    #[error("only a temporary conversation can be discarded")]
+    ConversationNotTemporary,
     #[error("the selected model is not offered by this provider")]
     SelectionModelUnavailable,
     #[error("the selected model does not offer this effort")]
@@ -86,6 +88,7 @@ impl AgentChatRejection {
             Self::LifecycleShuttingDown => "lifecycleShuttingDown",
             Self::ConversationNotFound => "conversationNotFound",
             Self::ConversationArchived => "conversationArchived",
+            Self::ConversationNotTemporary => "conversationNotTemporary",
             Self::SelectionModelUnavailable => "selectionModelUnavailable",
             Self::SelectionEffortUnavailable => "selectionEffortUnavailable",
             Self::SelectionProviderUnknown => "selectionProviderUnknown",

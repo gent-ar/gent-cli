@@ -40,6 +40,18 @@ where
         });
     }
 
+    pub(super) async fn release(&mut self, conversation_id: &str) -> Result<(), String> {
+        self.active
+            .retain(|_, active| active.saved.message.conversation_id != conversation_id);
+        self.background
+            .retain(|_, saved| saved.message.conversation_id != conversation_id);
+        self.storage_blocked
+            .take_if(|saved| saved.message.conversation_id == conversation_id);
+        self.runtime
+            .after_prompt_failed(conversation_id, gent_types::ToolPhase::Interrupted)
+            .await
+    }
+
     pub(super) fn busy_conversations(&self) -> Vec<String> {
         self.active
             .values()
@@ -228,3 +240,7 @@ where
 pub(super) fn display(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
+
+#[cfg(test)]
+#[path = "drain_release_tests.rs"]
+mod release_tests;

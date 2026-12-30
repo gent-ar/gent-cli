@@ -1,5 +1,3 @@
-//! Bounded Claude launch fields derived from a durable Gent run selection.
-
 use gent_types::{
     AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection, PermissionMode,
     SubagentModel,
@@ -7,6 +5,8 @@ use gent_types::{
 
 #[path = "claude_permission_mode.rs"]
 mod permission_mode;
+#[path = "claude_turn_persistence.rs"]
+mod persistence;
 
 /// Claude launch fields derived only from an immutable Gent run selection.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -21,6 +21,7 @@ pub struct ClaudeTurnOptions {
     thinking_enabled: Option<bool>,
     disallowed_tools: Vec<String>,
     subagents: Option<SubagentModel>,
+    persist_session: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,6 +71,7 @@ impl ClaudeTurnOptions {
             thinking_enabled: None,
             disallowed_tools: Vec::new(),
             subagents: None,
+            persist_session: true,
         })
     }
 
@@ -95,6 +97,7 @@ impl ClaudeTurnOptions {
                 thinking_enabled: None,
                 disallowed_tools: Vec::new(),
                 subagents: None,
+                persist_session: false,
             })
             .ok_or(ClaudeTurnOptionsError::InvalidModel)
     }
@@ -229,9 +232,9 @@ impl ClaudeTurnOptions {
                 String::new(),
                 "--max-turns".into(),
                 "1".into(),
-                "--no-session-persistence".into(),
             ]),
         }
+        persistence::append(self, arguments);
         let configured_append = self
             .system_prompt
             .as_deref()

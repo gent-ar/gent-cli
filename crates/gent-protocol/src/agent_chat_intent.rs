@@ -39,6 +39,8 @@ pub enum AgentChatIntentFrame {
         selection: Option<AgentChatSelection>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        temporary: bool,
     },
     CreateWorktreeConversation {
         request_id: AgentChatRequestId,
@@ -107,6 +109,8 @@ pub enum AgentChatIntentFrame {
         receipt: Receipt,
         conversation_id: AgentChatConversationId,
     },
+    DiscardConversation(crate::AgentChatDiscard),
+    ConversationDiscarded(crate::AgentChatDiscard),
     RenameConversation(crate::AgentChatRename),
     ConversationRenamed(crate::AgentChatRenamed),
     RunUserCommand(crate::AgentChatRunUserCommand),

@@ -11,6 +11,7 @@ mod agent_chat;
 mod agent_chat_checkpoint;
 pub mod agent_chat_commands;
 mod agent_chat_conversation_config;
+mod agent_chat_discard;
 mod agent_chat_intent;
 pub mod agent_chat_interrupt;
 mod agent_chat_permission;

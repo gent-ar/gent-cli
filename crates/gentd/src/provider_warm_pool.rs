@@ -209,6 +209,19 @@ pub(crate) fn expired<'a>(
         .collect()
 }
 
+pub(crate) fn discarded<'a, E>(
+    runs: impl IntoIterator<Item = WarmRun<'a>>,
+    is_discarded: impl Fn(&str) -> Result<bool, E>,
+) -> Result<Vec<String>, E> {
+    let mut discarded = Vec::new();
+    for run in runs {
+        if is_discarded(run.conversation_id)? {
+            discarded.push(run.run_id.to_owned());
+        }
+    }
+    Ok(discarded)
+}
+
 pub(crate) fn release_each<E>(
     run_ids: Vec<String>,
     mut release: impl FnMut(&str) -> Result<(), E>,

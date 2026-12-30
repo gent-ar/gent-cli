@@ -125,6 +125,7 @@ async fn harness() -> Harness {
     let created = runtime
         .agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create-receipt".into()),
             workspace_path: directory.path().display().to_string(),

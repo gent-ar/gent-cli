@@ -58,6 +58,7 @@ impl RuntimeFacade {
         let create_request = format!("automation-create-{request_id}");
         let created = self.agent_chat_intent(AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId(create_request),
             receipt_id: ReceiptId(format!("automation-receipt-create-{request_id}")),
             workspace_path: definition.working_directory.clone(),

@@ -49,8 +49,11 @@ where
         return submit(runtime, runner, coordinator_id, active, prompt, host_epoch);
     }
     let fresh_context = runtime.launch_context(&prompt.message)?;
-    let upgraded =
-        fresh_context.is_none() && !runtime.runs().launched_executable_is_current(&run_id)?;
+    let upgraded = fresh_context.is_none()
+        && (runtime
+            .ledger()
+            .agent_chat_conversation_temporary(&prompt.message.conversation_id)?
+            || !runtime.runs().launched_executable_is_current(&run_id)?);
     let permission = start.permission().clone();
     let subagents = start.subagent_model().cloned();
     runner.prepare_codex_prompt(

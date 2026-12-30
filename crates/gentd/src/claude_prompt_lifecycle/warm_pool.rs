@@ -7,7 +7,9 @@ use gent_runtime::RuntimeError;
 use gent_types::AgentChatPromptSaved;
 
 use super::{ClaudePromptExecution, ClaudePromptLifecycle};
-use crate::provider_warm_pool::{IdleCandidate, WarmRun, evictions, reaped, release_each};
+use crate::provider_warm_pool::{
+    IdleCandidate, WarmRun, discarded, evictions, reaped, release_each,
+};
 
 impl<L, D, R> ClaudePromptLifecycle<L, D, R>
 where
@@ -78,6 +80,14 @@ where
     }
 
     pub(super) fn reap(&mut self, now: std::time::Instant) -> Result<(), RuntimeError> {
+        let ledger = self.runtime.ledger();
+        let discarded = discarded(self.pool_runs(), |conversation_id| {
+            gent_ports::AgentChatReadLedger::agent_chat_conversation_discarded(
+                &ledger,
+                conversation_id,
+            )
+        })?;
+        release_each(discarded, |run_id| self.release_owned(run_id))?;
         let mut idle = Vec::new();
         for (run_id, binding) in &mut self.active {
             let liveness = binding.liveness();

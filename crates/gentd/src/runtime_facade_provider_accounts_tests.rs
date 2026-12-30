@@ -89,6 +89,7 @@ fn create(
         workspace_path: workspace.display().to_string(),
         selection: Some(claude()),
         account_id: account.map(str::to_owned),
+        temporary: false,
     })?;
     match created.into_iter().next() {
         Some(AgentChatIntentFrame::Created {

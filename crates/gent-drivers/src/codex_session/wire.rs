@@ -49,6 +49,9 @@ pub(super) fn thread_request(
                 CodexTurnEffort::from(*effort).as_str().into();
         }
     }
+    if config.turn_options.is_ephemeral() {
+        params["ephemeral"] = Value::Bool(true);
+    }
     let turn_options = config.turn_options;
     match config.resume_thread_id {
         Some(thread_id) => {

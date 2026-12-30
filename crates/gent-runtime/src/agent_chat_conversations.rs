@@ -33,6 +33,7 @@ pub struct AgentChatConversationRequest {
     /// Daemon-canonicalized workspace; raw client paths never reach this pure service.
     pub workspace: WorkspaceRecord,
     pub account_id: Option<String>,
+    pub temporary: bool,
 }
 
 /// A denied observer request or the durable receipt and identities it created.
@@ -110,12 +111,13 @@ impl<L: AgentChatLedger + AgentChatWorkspaceLedger, G: AgentChatSelectionGate>
         let create = ledger_create(request);
         let account_id = request.account_id.as_deref();
         Ok(AgentChatConversationResult::Created(
-            if worktree.is_some() || account_id.is_some() {
+            if worktree.is_some() || account_id.is_some() || request.temporary {
                 self.ledger.create_agent_chat_conversation_placed(
                     &create,
                     &request.workspace,
                     worktree,
                     account_id,
+                    request.temporary,
                 )?
             } else {
                 self.ledger
@@ -221,6 +223,7 @@ mod tests {
     fn request(request_id: &str) -> AgentChatConversationRequest {
         AgentChatConversationRequest {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId(request_id.into()),
             receipt_id: ReceiptId("receipt-1".into()),
             host_epoch: HostEpoch(1),

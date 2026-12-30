@@ -20,6 +20,9 @@ use replies::validate_replies;
 #[cfg(test)]
 #[path = "targeted_steer_transport_tests.rs"]
 mod targeted_steer_tests;
+#[cfg(test)]
+#[path = "temporary_conversation_transport_tests.rs"]
+mod temporary_conversation_tests;
 
 pub(crate) trait IntentPort {
     fn exchange(
@@ -73,6 +76,17 @@ pub(super) fn waiting_frame(
             supports(capabilities) && links_enabled(capabilities)
         }
         AgentChatIntentFrame::WarmProvider(_) => warm_enabled(capabilities),
+        AgentChatIntentFrame::DiscardConversation(_) => [
+            AGENT_CHAT_INTENTS_CAPABILITY,
+            gent_protocol::AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY,
+        ]
+        .iter()
+        .all(|required| {
+            capabilities
+                .0
+                .iter()
+                .any(|capability| capability == required)
+        }),
         _ => false,
     };
     off_thread.then_some(frame)
@@ -207,6 +221,13 @@ fn negotiated_requirements(
             gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY,
             "conversation archive was not negotiated",
         )],
+        AgentChatIntentFrame::DiscardConversation(_)
+        | AgentChatIntentFrame::CreateConversation {
+            temporary: true, ..
+        } => &[(
+            gent_protocol::AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY,
+            "temporary conversations were not negotiated",
+        )],
         AgentChatIntentFrame::RenameConversation(_) => &[(
             gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,
             "conversation rename was not negotiated",
@@ -239,6 +260,7 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::QueuePromptWithTools { .. }
             | AgentChatIntentFrame::CancelQueuedPrompt { .. }
             | AgentChatIntentFrame::ArchiveConversation { .. }
+            | AgentChatIntentFrame::DiscardConversation(_)
             | AgentChatIntentFrame::RenameConversation(_)
             | AgentChatIntentFrame::RunUserCommand(_)
             | AgentChatIntentFrame::StopUserCommand(_)

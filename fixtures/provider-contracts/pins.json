@@ -2,104 +2,104 @@
   "schema_version": 2,
   "providers": {
     "claude": {
-      "version": "2.1.332",
-      "version_output": "2.1.332 (Claude Code)",
+      "version": "2.1.358",
+      "version_output": "2.1.358 (Claude Code)",
       "targets": {
         "darwin-arm64": {
           "package": {
             "name": "@anthropic-ai/claude-code-darwin-arm64",
-            "version": "2.1.332",
-            "integrity": "sha512-L/F5mypyB7SK59cesiAqGv1bVNd+8xTn0LF5kV6EGL6UMhofVJMFlokhDRoxNzANNC5i/5JdzfJyDOKUbZObiA=="
+            "version": "2.1.358",
+            "integrity": "sha512-ygAGn2BPSlrr3kACiuPG5P3keIb4MEJaUFVWIdquH2Y+3cTrIwWKCowp1HqBfQi3UUS+q0YCMK0v3LqucM0Q2A=="
           },
           "executable": "@anthropic-ai/claude-code-darwin-arm64/claude",
-          "executable_sha256": "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f"
+          "executable_sha256": "82c0947e258f28cc8531d6d37fb367f06f2731c9bc06368a54038250c34b8d89"
         },
         "darwin-x64": {
           "package": {
             "name": "@anthropic-ai/claude-code-darwin-x64",
-            "version": "2.1.332",
-            "integrity": "sha512-i0GV2ejBOeHMXs+XPCd1IaJj1GV3VdZl8hiQD6hLMR/N7f4Nt8q4Edj1GYJCKXPLJa/zsE9Uv6r9rZ/ldVFQPQ=="
+            "version": "2.1.358",
+            "integrity": "sha512-4+KFh39Rxp5rUTftGUZS4abMb0rtfyhvRVd/6NWoktIBsE+lmfMMVMmGipq1NKS+oUIRRyvpqfkBM54PYA9quw=="
           },
           "executable": "@anthropic-ai/claude-code-darwin-x64/claude",
-          "executable_sha256": "3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa"
+          "executable_sha256": "eecc86ad5372e942031159798bd6a37d2652a57fc750fabde95469ee72310870"
         },
         "linux-arm64": {
           "package": {
             "name": "@anthropic-ai/claude-code-linux-arm64",
-            "version": "2.1.332",
-            "integrity": "sha512-BlHNEtK38KBPWU31F4lUSS9sHclCyfWbThT1CErvxxH8+XcljYLZlQwdyXBkTD62rw1TgfE1u1a+quMWS0NSJg=="
+            "version": "2.1.358",
+            "integrity": "sha512-Ygp6cwBQruDgABJMGuNqU9vzBke06TY2XnS6TWr+7LgQfiKSBwqrrTFmKCICdVQRZIw1+Z8OToxAMqvUq+caEg=="
           },
           "executable": "@anthropic-ai/claude-code-linux-arm64/claude",
-          "executable_sha256": "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0"
+          "executable_sha256": "8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401"
         },
         "linux-x64": {
           "package": {
             "name": "@anthropic-ai/claude-code-linux-x64",
-            "version": "2.1.332",
-            "integrity": "sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw=="
+            "version": "2.1.358",
+            "integrity": "sha512-hJzq7K+oWwLZAe6VlpCAvk2WE3ZQKybzSveBE3a+9VD5ICQHkoc+J5wu1aiabJuTafMImHES9i9CQYI6LfF1KA=="
           },
           "executable": "@anthropic-ai/claude-code-linux-x64/claude",
-          "executable_sha256": "a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026"
+          "executable_sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
         },
         "win32-x64": {
           "package": {
             "name": "@anthropic-ai/claude-code-win32-x64",
-            "version": "2.1.332",
-            "integrity": "sha512-BqPm3Fqw8LqRooC8QZUVAfaepl+jNb7JV1yp1atCyoU6kpm1CZ7z/6+IUHsrD8ljq/K2yb13obMw0mo3BA5dzw=="
+            "version": "2.1.358",
+            "integrity": "sha512-b9yS5gEnQTGbNsu3FIhbqlgQ9g7Yplc9VCZWuOHR2Y4Wc996iZ/u8+3BE8W2IkPGn0+iqnaX/7gQ+NZbL3OHGA=="
           },
           "executable": "@anthropic-ai/claude-code-win32-x64/claude.exe",
-          "executable_sha256": "e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320"
+          "executable_sha256": "3aa9da6362ba934b2fd096415918aab8281aa8c9d0fd03341477de9fbfaf5454"
         }
       }
     },
     "codex": {
-      "version": "0.172.0",
-      "version_output": "codex-cli 0.172.0",
+      "version": "0.180.0",
+      "version_output": "codex-cli 0.180.0",
       "targets": {
         "darwin-arm64": {
           "package": {
             "name": "@openai/codex",
-            "version": "0.172.0-darwin-arm64",
-            "integrity": "sha512-B239wE7pGeOmjylfqLymDIwuL4QgQR7pQZc5phHpZ3t8UVkno9AS3dNPEprm7AzZHw3kf2I6Uf+uOFfjGegELQ=="
+            "version": "0.180.0-darwin-arm64",
+            "integrity": "sha512-19IG8fNGmwNPqdkP9EusfDJKCP1iexr+WqpgUMSBD5fSstK25p4G+g4w43G1Mlu286PI+nFEDWyA1bjVSTxAJA=="
           },
           "executable": "@openai/codex/vendor/aarch64-apple-darwin/bin/codex",
-          "executable_sha256": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6"
+          "executable_sha256": "80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c"
         },
         "darwin-x64": {
           "package": {
             "name": "@openai/codex",
-            "version": "0.172.0-darwin-x64",
-            "integrity": "sha512-hrL9NQwH9E0WqK8Yofqe6fipE1XDSXx/C2fwSOagXdTRcjYXOrfQ9fSCKaKZXr/xm43ATdsRSjGGAn8IJhGmhA=="
+            "version": "0.180.0-darwin-x64",
+            "integrity": "sha512-ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA=="
           },
           "executable": "@openai/codex/vendor/x86_64-apple-darwin/bin/codex",
-          "executable_sha256": "1464635556e3092fc8a4a341013106491a6d38c024443a8c407129544f45686d"
+          "executable_sha256": "7ce6b3eb5897d4606b5640a6ebafd35ff8dc991108843feff05ce29abb081eaa"
         },
         "linux-arm64": {
           "package": {
             "name": "@openai/codex",
-            "version": "0.172.0-linux-arm64",
-            "integrity": "sha512-qLH5VdeTkPlknWgKkU11IlGMyyxKXp9vcj65libT3Zp4P3Kt7gEbK4YDXlDBqWtA09+fGnIUpWERs6BaNo86DA=="
+            "version": "0.180.0-linux-arm64",
+            "integrity": "sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA=="
           },
           "executable": "@openai/codex/vendor/aarch64-unknown-linux-musl/bin/codex",
-          "executable_sha256": "28c24ad7fb3bf29c95cd66a12e72d2219f06170efefae8b02002ceb50e2866b9"
+          "executable_sha256": "d18547f82cd1c96d6610efd397cf313a64da3803bc2ee037fe20002ff65d624e"
         },
         "linux-x64": {
           "package": {
             "name": "@openai/codex",
-            "version": "0.172.0-linux-x64",
-            "integrity": "sha512-YJq6Wz3PFXV5LZ0OQc3/o+gpM3pLmQ/8n8uM2zF/m0O/8zED+uSPT8Ln1KGRrqR8Q6eon9YdWlhueAunVTZ+eg=="
+            "version": "0.180.0-linux-x64",
+            "integrity": "sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg=="
           },
           "executable": "@openai/codex/vendor/x86_64-unknown-linux-musl/bin/codex",
-          "executable_sha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d"
+          "executable_sha256": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b"
         },
         "win32-x64": {
           "package": {
             "name": "@openai/codex",
-            "version": "0.172.0-win32-x64",
-            "integrity": "sha512-48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA=="
+            "version": "0.180.0-win32-x64",
+            "integrity": "sha512-d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q=="
           },
           "executable": "@openai/codex/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-          "executable_sha256": "3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6"
+          "executable_sha256": "1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2"
         }
       }
     },

@@ -1,0 +1,11 @@
+{
+ "captured_at": "2026-12-29T18:28:03+00:00",
+ "evidence": "installedExecutable",
+ "executable_file": "claude",
+ "executable_sha256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5",
+ "platform": "linux-x86_64",
+ "provider": "claude",
+ "tool": "provider-contract-snapshot/1",
+ "version": "2.1.358",
+ "version_output": "2.1.358 (Claude Code)"
+}

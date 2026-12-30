@@ -216,6 +216,7 @@ pub(crate) async fn create(
         no_autostart,
         AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: request_id(None),
             receipt_id: receipt_id(None),
             workspace_path: workspace_path(workspace)?,

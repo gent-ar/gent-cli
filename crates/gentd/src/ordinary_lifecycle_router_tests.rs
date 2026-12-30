@@ -312,6 +312,9 @@ fn summary(provider: AgentChatProvider) -> AgentChatConversationSummary {
         live_turn: None,
         worktree: None,
         state: gent_types::AgentChatConversationState::default(),
+        open_tasks: None,
+        goal: None,
+        edited_files: Vec::new(),
     }
 }
 

@@ -13,6 +13,7 @@ pub struct CodexTurnOptions {
     text_only: bool,
     configured_append_system_prompt: Option<String>,
     subagents: Option<SubagentModel>,
+    ephemeral: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,6 +121,7 @@ impl CodexTurnOptions {
             text_only: false,
             configured_append_system_prompt: None,
             subagents: None,
+            ephemeral: false,
         })
     }
 
@@ -135,6 +137,7 @@ impl CodexTurnOptions {
                 text_only: false,
                 configured_append_system_prompt: None,
                 subagents: None,
+                ephemeral: false,
             })
             .ok_or(CodexSessionError::InvalidModel)
     }
@@ -221,6 +224,8 @@ impl CodexTurnOptions {
     }
 }
 
+#[path = "ephemeral.rs"]
+mod ephemeral;
 #[path = "turn_parameters.rs"]
 mod parameters;
 pub(crate) use parameters::turn_parameters;

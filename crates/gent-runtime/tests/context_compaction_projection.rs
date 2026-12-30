@@ -40,6 +40,7 @@ impl Chat {
         )
         .create(&AgentChatConversationRequest {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId("create".into()),
             receipt_id: ReceiptId("create".into()),
             host_epoch: HostEpoch(1),

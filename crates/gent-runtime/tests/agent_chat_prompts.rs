@@ -25,6 +25,7 @@ fn conversation(ledger: SqliteLedger) -> AgentChatConversationId {
         AgentChatConversationService::new(ledger, AgentChatConversationAuthority::Approved)
             .create(&AgentChatConversationRequest {
                 account_id: None,
+                temporary: false,
                 request_id: AgentChatRequestId("conversation-request".into()),
                 receipt_id: ReceiptId("conversation-receipt".into()),
                 host_epoch: HostEpoch(1),

@@ -20,38 +20,42 @@ where
     L: gent_ports::AgentChatLedger + gent_ports::AgentChatWorkspaceLedger,
     G: AgentChatSelectionGate,
 {
-    let (request_id, receipt_id, workspace_path, branch, selection, account_id) = match frame {
-        AgentChatIntentFrame::CreateConversation {
-            request_id,
-            receipt_id,
-            workspace_path,
-            selection,
-            account_id,
-        } => (
-            request_id,
-            receipt_id,
-            workspace_path,
-            None,
-            selection.ok_or("agent-chat conversation creation requires a model selection")?,
-            account_id,
-        ),
-        AgentChatIntentFrame::CreateWorktreeConversation {
-            request_id,
-            receipt_id,
-            workspace_path,
-            branch,
-            selection,
-            account_id,
-        } => (
-            request_id,
-            receipt_id,
-            workspace_path,
-            Some(branch),
-            selection,
-            account_id,
-        ),
-        _ => return Err("only conversation creation frames create conversations".into()),
-    };
+    let (request_id, receipt_id, workspace_path, branch, selection, account_id, temporary) =
+        match frame {
+            AgentChatIntentFrame::CreateConversation {
+                request_id,
+                receipt_id,
+                workspace_path,
+                selection,
+                account_id,
+                temporary,
+            } => (
+                request_id,
+                receipt_id,
+                workspace_path,
+                None,
+                selection.ok_or("agent-chat conversation creation requires a model selection")?,
+                account_id,
+                temporary,
+            ),
+            AgentChatIntentFrame::CreateWorktreeConversation {
+                request_id,
+                receipt_id,
+                workspace_path,
+                branch,
+                selection,
+                account_id,
+            } => (
+                request_id,
+                receipt_id,
+                workspace_path,
+                Some(branch),
+                selection,
+                account_id,
+                false,
+            ),
+            _ => return Err("only conversation creation frames create conversations".into()),
+        };
     crate::workspace_identity::require_directory(&workspace_path)?;
     let workspace = CanonicalWorkspace::from_path(Path::new(&workspace_path))
         .map_err(|_| "agent-chat workspace must be an accessible local directory".to_owned())?;
@@ -62,6 +66,7 @@ where
         selection,
         workspace: workspace.record().clone(),
         account_id,
+        temporary,
     };
     let result = match branch {
         Some(branch) => {

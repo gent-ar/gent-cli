@@ -131,6 +131,7 @@ impl super::RuntimeFacade {
                 workspace_path,
                 selection: None,
                 account_id,
+                temporary,
             } => {
                 let catalog = self.model_catalog.as_ref().ok_or(
                     "agent-chat conversation creation requires a model selection on this runtime",
@@ -141,6 +142,7 @@ impl super::RuntimeFacade {
                     workspace_path,
                     selection: Some(catalog.default_selection()),
                     account_id,
+                    temporary,
                 })
             }
             frame => Ok(frame),

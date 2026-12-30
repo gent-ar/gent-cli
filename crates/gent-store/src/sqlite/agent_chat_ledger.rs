@@ -36,7 +36,7 @@ impl AgentChatLedger for SqliteLedger {
         &self,
         create: &AgentChatConversationCreate,
     ) -> Result<AgentChatConversationCreated, LedgerError> {
-        create_conversation(self, create, None, None, None)
+        create_conversation(self, create, None, None, None, false)
     }
 }
 
@@ -46,10 +46,14 @@ pub(super) fn create_conversation(
     workspace: Option<&WorkspaceRecord>,
     worktree: Option<&AgentChatConversationWorktree>,
     account_id: Option<&str>,
+    temporary: bool,
 ) -> Result<AgentChatConversationCreated, LedgerError> {
     validate(create)?;
     validate_workspace(workspace)?;
-    let command = command_for(create, workspace, worktree, account_id);
+    let mut command = command_for(create, workspace, worktree, account_id);
+    if temporary {
+        command.payload["temporary"] = json!(true);
+    }
     let mut connection = ledger.lock()?;
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -70,9 +74,7 @@ pub(super) fn create_conversation(
     }
     reject_receipt_id_collision(&transaction, create)?;
     insert_rows(&transaction, create, workspace, account_id)?;
-    if let Some(worktree) = worktree {
-        transaction.execute("INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) VALUES (?1, ?2, ?3)", params![create.conversation_id.0, worktree.path, worktree.branch]).map_err(storage_error)?;
-    }
+    super::agent_chat_workspace_ledger::place(&transaction, create, worktree, temporary)?;
     let receipt = Receipt {
         receipt_id: create.receipt_id.clone(),
         idempotency_key: create.idempotency_key.clone(),

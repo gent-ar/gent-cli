@@ -74,8 +74,6 @@ mod runtime_maintenance;
 mod runtime_update;
 mod sandbox_gateway;
 mod sandbox_launch;
-#[cfg(test)]
-mod sandbox_launch_tests;
 mod sandbox_policy;
 mod sandbox_provider_contract;
 mod sandbox_resources;
@@ -88,7 +86,8 @@ mod workspace_git;
 mod workspace_git_operation;
 mod workspaces;
 pub use agent_chat::{
-    AgentChatConversationDetail, AgentChatConversationSummary, AgentChatEffort, AgentChatMode,
+    AgentChatConversationDetail, AgentChatConversationGoal, AgentChatConversationSummary,
+    AgentChatEffort, AgentChatMode, AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks,
     AgentChatProjectionEvent, AgentChatProjectionPage, AgentChatProjectionTail, AgentChatProvider,
     AgentChatQueueDelivery, AgentChatRun, AgentChatRunState, AgentChatSelection,
     AgentChatSelectionApplication, AgentChatSelectionError, AgentChatSelectionPending,
@@ -284,6 +283,7 @@ pub use task_change::{TaskChange, TaskState, created_task_id};
 pub use token_usage::TokenUsage;
 pub use tool_activity::{
     ToolActivity, ToolCategory, ToolPhase, operation_preview, operation_preview_with_limit,
+    tool_edited_files,
 };
 pub use tool_sources::{ToolSourceKind, ToolSourceRecord};
 pub use turn_follow::TurnTerminal;

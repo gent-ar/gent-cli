@@ -89,7 +89,7 @@ pub use runtime_update_schedule::{
     RuntimeUpdateCheckOutcome, RuntimeUpdateSchedule, RuntimeUpdateScheduleDecision,
     RuntimeUpdateScheduleState, record_runtime_update_check, schedule_runtime_update_check,
 };
-pub use task_list::open_task_list;
+pub use task_list::{open_task_list, open_tasks};
 pub use tool_classification::ToolCatalog;
 pub use turn_lifecycle::permits_turn_transition;
 pub use usage_limit_resume::{

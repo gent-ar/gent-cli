@@ -97,6 +97,37 @@ impl<L> OrdinaryPromptIngress<L> {
         Ok(outcome)
     }
 
+    pub(crate) fn release_discarded<T>(
+        &self,
+        conversation_id: &str,
+        purge: impl FnOnce() -> T,
+    ) -> Result<Option<T>, String> {
+        let Ok(_permit) = self.control.acquire_prompt() else {
+            return Ok(None);
+        };
+        let request = crate::provider_warm_pool::WarmPoolRequest {
+            now: std::time::Instant::now(),
+            target: None,
+        };
+        let mut router = self
+            .wake
+            .router
+            .lock()
+            .map_err(|_| "standalone lifecycle router is unavailable".to_owned())?;
+        router
+            .tend_warm_pool(None, &request)
+            .map_err(|_| "provider warm pool owner is unavailable".to_owned())?;
+        if !self.async_claurst_attached.load(Ordering::Acquire) {
+            return Ok(Some(purge()));
+        }
+        tokio::runtime::Handle::current().block_on(async {
+            if let Some(host) = self.async_claurst.lock().await.as_mut() {
+                host.release_conversation(conversation_id).await?;
+            }
+            Ok(Some(purge()))
+        })
+    }
+
     fn warm_claurst(
         &self,
         request: &crate::provider_warm_pool::WarmPoolRequest,

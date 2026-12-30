@@ -79,6 +79,7 @@ pub(super) fn fence_and_open(
         &transaction,
         epoch,
     )?;
+    super::agent_chat_archive::temporary::purge_all(&transaction)?;
     transaction
         .execute(&report_fenced_turns(), [])
         .map_err(storage_error)?;

@@ -272,6 +272,9 @@ where
         self.reap(now);
         Ok(())
     }
+    async fn release_conversation(&mut self, conversation_id: &str) -> Result<(), String> {
+        self.release(conversation_id).await
+    }
     async fn activate_recovery(&mut self) -> Result<(), String> {
         self.recovery_complete = true;
         Ok(())

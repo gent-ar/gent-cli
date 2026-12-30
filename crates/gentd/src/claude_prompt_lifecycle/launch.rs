@@ -166,6 +166,14 @@ where
                 .unwrap_or_default(),
         )
         .with_subagent_model(runtime.subagent_model(gent_types::AgentChatProvider::Claude));
+    let turn_options = if runtime
+        .ledger()
+        .agent_chat_conversation_temporary(conversation_id)?
+    {
+        turn_options.without_session_persistence()
+    } else {
+        turn_options
+    };
     Ok((
         ClaudePromptStart {
             conversation_id: conversation_id.to_owned(),

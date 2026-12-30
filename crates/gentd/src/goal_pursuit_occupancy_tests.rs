@@ -59,6 +59,7 @@ impl Goals {
         )
         .create(&AgentChatConversationRequest {
             account_id: None,
+            temporary: false,
             request_id: AgentChatRequestId(format!("create-{name}")),
             receipt_id: ReceiptId(format!("create-{name}")),
             host_epoch: EPOCH,

@@ -371,3 +371,65 @@ fn a_restore_brings_back_the_list_of_the_turns_it_kept() {
         ]
     );
 }
+
+#[test]
+fn the_summary_carries_open_tasks_and_its_completion_until_the_list_is_deleted() {
+    use gent_ports::AgentChatReadLedger;
+    use gent_types::{AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks};
+    let mut chat = Chat::new();
+    let summaries = |chat: &Chat| -> i64 {
+        chat.ledger
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM agent_chat_projection_events WHERE kind = 'summary'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let open_tasks = |chat: &Chat| {
+        chat.ledger
+            .read_agent_chat_summary(CONVERSATION)
+            .unwrap()
+            .open_tasks
+    };
+    chat.create(1, "Ship");
+    chat.create(2, "Test");
+    chat.create(3, "Plan");
+    chat.update("start-1", 1, "in_progress");
+    chat.update("finish-3", 3, "completed");
+    let announced = summaries(&chat);
+    assert_eq!(
+        open_tasks(&chat),
+        Some(AgentChatOpenTasks {
+            done: 1,
+            total: 3,
+            items: vec![
+                AgentChatOpenTask {
+                    subject: "Ship".into(),
+                    state: AgentChatOpenTaskState::InProgress,
+                },
+                AgentChatOpenTask {
+                    subject: "Test".into(),
+                    state: AgentChatOpenTaskState::Pending,
+                },
+            ],
+        })
+    );
+    chat.update("finish-1", 1, "completed");
+    chat.update("finish-2", 2, "completed");
+    assert!(summaries(&chat) > announced);
+    assert_eq!(
+        open_tasks(&chat),
+        Some(AgentChatOpenTasks {
+            done: 3,
+            total: 3,
+            items: Vec::new(),
+        })
+    );
+    for number in 1..=3 {
+        chat.update(&format!("delete-{number}"), number, "deleted");
+    }
+    assert_eq!(open_tasks(&chat), None);
+}

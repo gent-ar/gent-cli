@@ -26,6 +26,9 @@ use gent_protocol::{
     REVIEWED_PLAN_CAPABILITY, RUNTIME_MAINTENANCE_CAPABILITY, RUNTIME_UPDATE_CHECK_CAPABILITY,
     WORKSPACE_GIT_BRANCH_DIFF_CAPABILITY, WORKSPACE_GIT_PULL_REQUEST_CAPABILITY,
 };
+use gent_protocol::{
+    AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY, AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY,
+};
 use gent_types::CapabilitySet;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,6 +119,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, AGENT_CHAT_STEER_ENQUEUE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_ARCHIVE_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_RENAME_CAPABILITY),
+        (agent_chat, AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY),
         (agent_chat, AGENT_CHAT_CONVERSATION_STATE_CAPABILITY),
         (agent_chat, gent_protocol::PROVIDER_USAGE_CAPABILITY),
         (accounts, gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY),
@@ -141,10 +145,7 @@ pub fn declared_capabilities_with_profiles(profile: &RuntimeCapabilityProfile) -
         (agent_chat, AGENT_CHAT_CONVERSATION_CONFIG_CAPABILITY),
         (agent_chat, AGENT_CHAT_CHECKPOINT_CAPABILITY),
         (agent_chat, gent_protocol::AGENT_CHAT_TURN_DIFF_CAPABILITY),
-        (
-            agent_chat,
-            gent_protocol::AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY,
-        ),
+        (agent_chat, AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY),
         (agent_chat, AGENT_CHAT_SIDE_QUESTION_CAPABILITY),
         (
             agent_chat,

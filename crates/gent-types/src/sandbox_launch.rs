@@ -284,3 +284,7 @@ pub use shell_runtime::{SandboxCommandEgress, SandboxShellRuntime};
 #[path = "sandbox_launch_values.rs"]
 mod values;
 pub use values::{SandboxBackendId, SandboxCpuSemantics};
+
+#[cfg(test)]
+#[path = "sandbox_launch_tests.rs"]
+pub(crate) mod tests;

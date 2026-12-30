@@ -62,7 +62,13 @@ fn every_run_of_a_worktree_conversation_executes_in_the_worktree() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let create = command("tree");
     ledger
-        .create_agent_chat_conversation_placed(&create, &workspace(), Some(&worktree()), None)
+        .create_agent_chat_conversation_placed(
+            &create,
+            &workspace(),
+            Some(&worktree()),
+            None,
+            false,
+        )
         .unwrap();
     switch(
         &ledger,
@@ -122,17 +128,29 @@ fn a_retry_returns_the_same_conversation_and_cannot_rebind_its_worktree() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let create = command("retry");
     let first = ledger
-        .create_agent_chat_conversation_placed(&create, &workspace(), Some(&worktree()), None)
+        .create_agent_chat_conversation_placed(
+            &create,
+            &workspace(),
+            Some(&worktree()),
+            None,
+            false,
+        )
         .unwrap();
     let again = ledger
-        .create_agent_chat_conversation_placed(&create, &workspace(), Some(&worktree()), None)
+        .create_agent_chat_conversation_placed(
+            &create,
+            &workspace(),
+            Some(&worktree()),
+            None,
+            false,
+        )
         .unwrap();
     assert_eq!(first.run_id, again.run_id);
     let mut other = worktree();
     other.path = "/elsewhere".into();
     assert!(
         ledger
-            .create_agent_chat_conversation_placed(&create, &workspace(), Some(&other), None)
+            .create_agent_chat_conversation_placed(&create, &workspace(), Some(&other), None, false)
             .is_err()
     );
     assert!(
@@ -150,6 +168,7 @@ fn a_retry_returns_the_same_conversation_and_cannot_rebind_its_worktree() {
                     branch: "b".into(),
                 }),
                 None,
+                false,
             )
             .is_err()
     );
@@ -172,6 +191,7 @@ fn an_existing_database_without_the_worktree_table_gains_it_on_open() {
             &workspace(),
             Some(&worktree()),
             None,
+            false,
         )
         .unwrap();
     assert_eq!(

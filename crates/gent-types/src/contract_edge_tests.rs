@@ -139,8 +139,8 @@ fn sandbox_profile_rejects_missing_limits_and_invalid_backend_names() {
         Err(SandboxLaunchContractError::InvalidBackend)
     );
     let result = SandboxLaunchProfile::new(
-        &crate::sandbox_launch_tests::host_absolute_path("/workspace"),
-        &[crate::sandbox_launch_tests::host_absolute_path(
+        &crate::sandbox_launch::tests::host_absolute_path("/workspace"),
+        &[crate::sandbox_launch::tests::host_absolute_path(
             "/workspace",
         )],
         &[],

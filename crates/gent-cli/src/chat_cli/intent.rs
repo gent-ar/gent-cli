@@ -11,6 +11,7 @@ pub(crate) fn frame(
     Ok(match action {
         ChatCommand::Create(args) => AgentChatIntentFrame::CreateConversation {
             account_id: None,
+            temporary: false,
             request_id: request_id(args.request_id),
             receipt_id: receipt_id(args.receipt_id),
             workspace_path: workspace_path(args.workspace)?,

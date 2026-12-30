@@ -52,6 +52,20 @@ impl AgentChatReadLedger for SqliteLedger {
             limit,
         )
     }
+
+    fn agent_chat_conversation_discarded(
+        &self,
+        conversation_id: &str,
+    ) -> Result<bool, LedgerError> {
+        super::agent_chat_archive::temporary::is_discarded(&*self.read()?, conversation_id)
+    }
+
+    fn agent_chat_conversation_temporary(
+        &self,
+        conversation_id: &str,
+    ) -> Result<bool, LedgerError> {
+        super::agent_chat_archive::temporary::is_temporary(&*self.read()?, conversation_id)
+    }
 }
 
 fn summary(
@@ -97,6 +111,22 @@ fn summary(
             ))
         })?
         .unwrap_or((None, None, 0, None));
+    let worktree = worktree(&connection, conversation_id)?;
+    let edited_files = super::task_facts::edited_files::current(
+        &connection,
+        conversation_id,
+        &current_run_id,
+        worktree
+            .as_ref()
+            .map(|worktree| worktree.path.as_str())
+            .or(workspace_path.as_deref()),
+    )?;
+    let goal = super::goal_ledger::current(&connection, conversation_id)?
+        .filter(|goal| goal.status != gent_types::GoalStatus::Cleared)
+        .map(|goal| gent_types::AgentChatConversationGoal {
+            status: goal.status,
+            note: goal.note,
+        });
     Ok(AgentChatConversationSummary {
         conversation_id: conversation_id.into(),
         title,
@@ -116,9 +146,15 @@ fn summary(
             gent_types::Containment::Unsandboxed
         },
         live_turn: super::projection_liveness::live_turn(&connection, conversation_id)?,
-        worktree: worktree(&connection, conversation_id)?,
+        worktree,
         account_id: super::agent_chat_runs::account(&connection, &current_run_id)?,
         state: super::conversation_state::read(&connection, conversation_id)?,
+        open_tasks: gent_core::open_tasks(&super::task_facts::current(
+            &connection,
+            conversation_id,
+        )?),
+        goal,
+        edited_files,
     })
 }
 

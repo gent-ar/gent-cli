@@ -5,7 +5,7 @@ use gent_ports::{
     ConversationArtifactLedger, ConversationSummaryRunner, PortError, SummaryText,
     TranscriptLedger,
 };
-use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
+use gent_runtime::conversation_summary_scheduler::{ConversationSummaryScheduler, summary_model};
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
@@ -20,6 +20,7 @@ struct Writer {
     asked: Arc<Mutex<Vec<&'static str>>>,
     written: Arc<Mutex<usize>>,
     renames: Arc<Mutex<Option<SqliteLedger>>>,
+    models: Arc<Mutex<Vec<String>>>,
 }
 
 impl ConversationSummaryRunner for Writer {
@@ -27,9 +28,10 @@ impl ConversationSummaryRunner for Writer {
         &self,
         _: &str,
         _: Option<&str>,
-        _: &str,
+        model: &str,
         prompt: &str,
     ) -> Result<SummaryText, PortError> {
+        self.models.lock().unwrap().push(model.into());
         let mut asked = self.asked.lock().unwrap();
         asked.push(if prompt.contains("empty `title`") {
             "recap"
@@ -75,7 +77,7 @@ impl Chat {
                     run_id: AgentChatRunId("run".into()),
                     selection: AgentChatSelection {
                         provider: AgentChatProvider::Claude,
-                        model: "haiku".into(),
+                        model: "opus[1m]".into(),
                         effort: AgentChatEffort::Medium,
                         mode: AgentChatMode::Agent,
                     },
@@ -209,5 +211,27 @@ fn a_title_that_comes_late_does_not_replace_the_one_the_user_chose_meanwhile() {
     assert_eq!(
         chat.shown(ConversationArtifactKind::Title).as_deref(),
         Some("Chosen by the user")
+    );
+}
+
+#[test]
+fn titles_and_recaps_use_the_smallest_model_of_the_provider() {
+    let mut chat = Chat::new();
+    for _ in 0..6 {
+        chat.settle();
+    }
+    assert_eq!(*chat.writer.models.lock().unwrap(), ["haiku", "haiku"]);
+    let selection = |provider, model: &str| AgentChatSelection {
+        provider,
+        model: model.into(),
+        effort: AgentChatEffort::High,
+        mode: AgentChatMode::Agent,
+    };
+    assert_eq!(
+        [
+            summary_model(&selection(AgentChatProvider::Codex, "gpt-6.3-astra")),
+            summary_model(&selection(AgentChatProvider::Claurst, "local-model")),
+        ],
+        ["gpt-6-luna", "local-model"]
     );
 }

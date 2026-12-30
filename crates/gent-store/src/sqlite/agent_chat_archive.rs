@@ -78,14 +78,18 @@ pub(super) fn is_removed(
     connection: &rusqlite::Connection,
     conversation_id: &str,
 ) -> Result<bool, LedgerError> {
-    connection
+    let archived: bool = connection
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM archived_conversations WHERE conversation_id = ?1)",
             [conversation_id],
             |row| row.get(0),
         )
-        .map_err(storage_error)
+        .map_err(storage_error)?;
+    Ok(archived || temporary::is_discarded(connection, conversation_id)?)
 }
+
+#[path = "temporary_conversations.rs"]
+pub(super) mod temporary;
 
 #[cfg(test)]
 #[path = "agent_chat_archive_tests.rs"]

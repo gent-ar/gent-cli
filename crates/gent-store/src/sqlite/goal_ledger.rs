@@ -211,7 +211,11 @@ fn publish(
         ],
     )
     .map_err(storage_error)?;
-    Ok(())
+    super::agent_chat_projection_ledger::append_summary(
+        tx,
+        conversation_id,
+        &format!("goal:{}:{}", goal.binding.goal_id, goal.revision),
+    )
 }
 
 fn latest_run(tx: &Transaction<'_>, conversation_id: &str) -> Result<String, LedgerError> {
@@ -227,7 +231,7 @@ fn latest_run(tx: &Transaction<'_>, conversation_id: &str) -> Result<String, Led
     ))
 }
 
-fn current(
+pub(super) fn current(
     connection: &Connection,
     conversation_id: &str,
 ) -> Result<Option<GoalRecord>, LedgerError> {

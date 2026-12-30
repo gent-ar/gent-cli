@@ -11,6 +11,8 @@ const PEERS: &str = "
       AND NOT EXISTS (
         SELECT 1 FROM archived_conversations a WHERE a.conversation_id = c.conversation_id)
       AND NOT EXISTS (
+        SELECT 1 FROM agent_chat_temporary_conversations t WHERE t.conversation_id = c.conversation_id)
+      AND NOT EXISTS (
         SELECT 1 FROM agent_chat_conversation_states s
         WHERE s.conversation_id = c.conversation_id AND s.archived_at_unix_ms IS NOT NULL)
       AND NOT EXISTS (

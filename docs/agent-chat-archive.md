@@ -46,3 +46,35 @@ rename is refused and never replaces the chosen name. A rename that changes the 
 `summary` delta and summary reads return it. Generated titles append no event. No schema change.
 
 `gent chat rename --conversation-id <id> [--title <name>]` sends the intent.
+
+# Temporary conversations
+
+Clients negotiate `agent-chat-temporary-conversations-v1` to send `createConversation` with
+`"temporary": true` and to send `discardConversation` with `requestId` and `conversationId`.
+Gentd replies `conversationDiscarded` with the same `requestId` and `conversationId`. Without the
+capability both are refused with `unsupportedCapability`; an omitted or `false` flag creates a
+normal conversation.
+
+A temporary conversation is one row in `agent_chat_temporary_conversations`, written in the
+create transaction with the event cursor at creation. Turns, streaming, configuration, selection
+switches and interrupt work as for any conversation, but the conversation index, summary changes
+and workspace peers leave it out, so no client or paired device lists it.
+
+Providers keep nothing on disk for it: Claude is launched with `--no-session-persistence` and
+Codex threads start with `ephemeral: true` (both verified on the installed CLIs, Claude 2.1.358 and
+Codex 0.170.0, and in the pinned Codex 0.180.0 schema). A respawn that cannot resume recovers the
+way an unavailable session does, with a fresh session and the history Gentd holds. No title or
+recap is generated.
+
+A discard of a normal conversation is refused with `conversationNotTemporary`; a discard of a
+conversation that no longer exists succeeds and changes nothing. Otherwise one transaction marks
+it discarded, which refuses new prompts, and settles its queued dispatches. Under the lifecycle
+router lock, the Claude and Codex warm pools then stop every process of the conversation, running
+or idle, and the Claurst lifecycle drops its prompts and stops its runtime under its own lock; the
+purge runs while both are held. One transaction deletes its runs, turns, messages, dispatches,
+transcript, activity, projection, lifecycle facts, events recorded after its creation,
+configuration, state, titles, goals, plans, checkpoints, file edits, side questions and links.
+Receipts, which hold only a digest, stay.
+
+Every startup fence purges each temporary conversation left from an earlier run, discarded or not,
+in the fence transaction.
