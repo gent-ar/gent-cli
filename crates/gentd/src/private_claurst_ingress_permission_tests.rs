@@ -120,6 +120,15 @@ async fn drain_permissions(
     (ledger, bridge)
 }
 
+fn kept_files(ledger: &SqliteLedger) -> Vec<String> {
+    ledger
+        .open_file_edits("conversation-a")
+        .unwrap()
+        .into_iter()
+        .map(|edit| edit.path)
+        .collect()
+}
+
 fn pending(ledger: &SqliteLedger) -> bool {
     ledger
         .pending_permission(
@@ -165,6 +174,7 @@ async fn a_plan_mode_change_is_denied_by_gent_with_a_typed_notice() {
         [("edit-1".to_owned(), ClaurstPermissionReply::Deny)]
     );
     assert!(!pending(&ledger));
+    assert_eq!(kept_files(&ledger).len(), 0);
     let notices = ledger
         .normalized_transcript_page(&AgentChatConversationId("conversation-a".into()), 0, 8)
         .unwrap()
@@ -205,6 +215,7 @@ async fn agent_mode_workspace_reads_and_edits_do_not_wait_for_the_user() {
         ]
     );
     assert!(!pending(&ledger));
+    assert_eq!(kept_files(&ledger), ["src/app.py"]);
 }
 
 #[tokio::test]

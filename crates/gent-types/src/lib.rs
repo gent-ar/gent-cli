@@ -39,6 +39,7 @@ mod conversations;
 mod decision;
 mod doctor;
 mod event_page;
+pub mod file_content;
 mod goal;
 mod host_protocol;
 pub mod internal_tools;
@@ -97,7 +98,7 @@ pub use agent_chat::{
 pub use agent_chat_checkpoint::{
     AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointFiles,
     AgentChatCheckpointPreparation, AgentChatCheckpointRestore, AgentChatCheckpointRestored,
-    AgentChatCheckpointSaved, AgentChatFileCheckpoint, AgentChatTurnCheckpointCapture,
+    AgentChatFileCheckpoint, AgentChatTurnCheckpointCapture,
 };
 pub use agent_chat_command::{
     AgentChatClientAction, AgentChatCommandAvailability, AgentChatCommandDescriptor,

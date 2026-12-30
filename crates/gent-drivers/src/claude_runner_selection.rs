@@ -10,6 +10,13 @@ where
     L: ProcessLauncher<Process = P>,
     P: ProviderProcess,
 {
+    #[must_use]
+    pub fn edited_files(&self, run_id: &str, request_id: &str) -> Vec<String> {
+        self.runs.get(run_id).map_or_else(Vec::new, |run| {
+            run.permissions.edited_files(request_id).to_vec()
+        })
+    }
+
     pub fn apply_selection(
         &mut self,
         run_id: &str,

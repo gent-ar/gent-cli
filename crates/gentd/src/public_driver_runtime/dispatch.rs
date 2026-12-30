@@ -53,9 +53,7 @@ where
         let Some(next) = ledger.next_steered_agent_chat_prompt_for_turn(run_id, turn_id)? else {
             return Ok(None);
         };
-        if self.dispatches.holds(&next) {
-            return Ok(None);
-        }
+        self.dispatches.launching(&next);
         let claimed = ledger.claim_steered_agent_chat_prompt_for_turn(
             coordinator_id,
             host_epoch,

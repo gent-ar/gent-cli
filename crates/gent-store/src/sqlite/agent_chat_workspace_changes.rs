@@ -1,13 +1,12 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    ConversationActivityFact, ConversationActivityScope, Event, HostEpoch, ReceiptId,
-    WorkspaceFileChange,
+    ConversationActivityFact, ConversationActivityScope, HostEpoch, ReceiptId, WorkspaceFileChange,
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use super::{
     SqliteLedger,
-    queries::{append_event, find_event, storage_error},
+    queries::{find_event, storage_error},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,10 +17,6 @@ pub struct WorkspaceChangeTurn {
     pub turn_id: String,
     pub host_epoch: HostEpoch,
     pub workspace_path: String,
-}
-
-fn baseline_event_id(conversation_id: &str) -> String {
-    format!("agent-chat-workspace-baseline:{conversation_id}")
 }
 
 impl SqliteLedger {
@@ -47,40 +42,6 @@ impl SqliteLedger {
             )
             .optional()
             .map_err(storage_error)
-    }
-
-    pub fn workspace_baseline(&self, conversation_id: &str) -> Result<Option<String>, LedgerError> {
-        Ok(
-            find_event(&*self.read()?, &baseline_event_id(conversation_id))?
-                .and_then(|event| event.payload["tree"].as_str().map(str::to_owned)),
-        )
-    }
-
-    pub fn record_workspace_baseline(
-        &self,
-        conversation_id: &str,
-        tree: &str,
-        host_epoch: HostEpoch,
-    ) -> Result<(), LedgerError> {
-        let mut connection = self.lock()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let event_id = baseline_event_id(conversation_id);
-        if find_event(&transaction, &event_id)?.is_none() {
-            append_event(
-                &transaction,
-                &Event {
-                    cursor: 0,
-                    receipt_id: ReceiptId(event_id.clone()),
-                    event_id,
-                    host_epoch,
-                    kind: "agentChatWorkspaceBaseline".into(),
-                    payload: serde_json::json!({ "conversationId": conversation_id, "tree": tree }),
-                },
-            )?;
-        }
-        transaction.commit().map_err(storage_error)
     }
 
     pub fn workspace_change_turns(

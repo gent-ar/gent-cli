@@ -78,6 +78,9 @@ impl PublicProviderRunner for Runner {
 }
 
 impl ClaudePromptExecution for Runner {
+    fn claude_edited_files(&self, _: &str, request_id: &str) -> Vec<String> {
+        vec![format!("/workspace-q/{request_id}.rs")]
+    }
     fn prepare_claude_prompt(
         &self,
         run_id: String,

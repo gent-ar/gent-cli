@@ -59,6 +59,7 @@ pub(super) struct Binding {
     queued_permissions:
         std::collections::VecDeque<gent_drivers::codex_control::CodexControlRequest>,
     selection: crate::provider_run_state::live_selection::LiveSelection,
+    edits: crate::agent_chat_checkpoint_api::file_edit_capture::CodexEdits,
 }
 impl Binding {
     fn liveness(&self) -> crate::provider_run_state::RunLiveness {

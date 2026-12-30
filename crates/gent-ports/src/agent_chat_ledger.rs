@@ -1,5 +1,6 @@
 //! Atomic ownership boundary for creating a provider-neutral agent-chat conversation.
 
+use gent_types::file_content::FileContent;
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
     WorkspaceRecord,
@@ -76,4 +77,18 @@ pub trait AgentChatWorkspaceLedger: Send + Sync {
         conversation_id: &str,
         run_id: &str,
     ) -> Result<WorkspaceRecord, LedgerError>;
+
+    fn keep_file_before_edit(
+        &self,
+        conversation_id: &str,
+        path: &str,
+        before: &FileContent,
+    ) -> Result<bool, LedgerError>;
+
+    fn correct_file_before_edit(
+        &self,
+        conversation_id: &str,
+        path: &str,
+        before: &FileContent,
+    ) -> Result<(), LedgerError>;
 }

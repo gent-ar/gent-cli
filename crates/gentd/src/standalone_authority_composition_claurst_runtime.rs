@@ -29,7 +29,7 @@ impl StandaloneAuthorityRuntime {
                     self.host_epoch,
                 )
                 .with_launch_observer(
-                    crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+                    crate::agent_chat_checkpoint_api::capture::LaunchCheckpoints::observer(
                         self.ledger.clone(),
                     ),
                 ),
@@ -80,7 +80,7 @@ impl StandaloneAuthorityRuntime {
                     self.host_epoch,
                 )
                 .with_launch_observer(
-                    crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+                    crate::agent_chat_checkpoint_api::capture::LaunchCheckpoints::observer(
                         self.ledger.clone(),
                     ),
                 ),

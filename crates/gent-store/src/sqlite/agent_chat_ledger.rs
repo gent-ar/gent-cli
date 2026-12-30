@@ -1,5 +1,7 @@
 mod checkpoint;
 pub use checkpoint::CheckpointTurn;
+pub(super) mod file_edits;
+pub use file_edits::{FileEdit, FileEditOutcome};
 mod fork;
 mod prompt;
 mod prompt_admission_download;

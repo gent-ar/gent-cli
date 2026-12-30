@@ -43,6 +43,11 @@ pub struct ToolActivity {
     pub parent_tool_use_id: Option<String>,
 }
 
+impl ToolActivity {
+    pub const COMMAND_TOOLS: [&str; 5] =
+        ["bash", "commandexecution", "monitor", "powershell", "repl"];
+}
+
 #[path = "tool_activity_preview.rs"]
 mod preview;
 pub use preview::{operation_preview, operation_preview_with_limit};

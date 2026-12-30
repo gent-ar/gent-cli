@@ -84,7 +84,7 @@ pub fn change_text(
 fn before_last_commit(repository: &Repository) -> Result<Option<String>, WorkspaceGitFailure> {
     let parent = git(["rev-parse", "--verify", "--quiet", "HEAD~1"]).run(repository.root())?;
     if parent.success {
-        return crate::workspace_changes::text(parent.stdout).map(Some);
+        return crate::runner::single_value(parent.stdout).map(Some);
     }
     let last = git(["cat-file", "commit", "HEAD"]).succeed(repository.root())?;
     let has_parent = String::from_utf8_lossy(&last.stdout)
@@ -97,7 +97,7 @@ fn before_last_commit(repository: &Repository) -> Result<Option<String>, Workspa
     let empty = git(["hash-object", "-t", "tree", "--stdin"])
         .stdin(Vec::new())
         .succeed(repository.root())?;
-    crate::workspace_changes::text(empty.stdout).map(Some)
+    crate::runner::single_value(empty.stdout).map(Some)
 }
 
 fn whole_lines(bytes: &[u8], cut: bool) -> String {

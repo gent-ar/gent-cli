@@ -262,7 +262,6 @@ mod tests {
                     boundary: AgentChatCheckpointBoundary::TurnEnd,
                     during_turn_id: None,
                     restoring_checkpoint_id: None,
-                    commit: Some("a".repeat(40)),
                     changed_files: vec![],
                     changed_files_truncated: false,
                     created_at_unix_ms: 1000,
@@ -275,7 +274,7 @@ mod tests {
             receipt_id: ReceiptId("restore-receipt".into()),
             host_epoch: HostEpoch(1),
             conversation_id: conversation.clone(),
-            checkpoint_id: saved.checkpoint.checkpoint_id,
+            checkpoint_id: saved.checkpoint_id,
             restore_files: false,
             restore_files_confirmation: None,
         };
@@ -296,7 +295,7 @@ mod tests {
                 .prepare_checkpoint_restore(&restore, "restore-idempotency")
                 .unwrap(),
             AgentChatCheckpointPreparation::Ready {
-                commit: Some("a".repeat(40))
+                edits_after: Some(0)
             }
         );
         let restored = ledger

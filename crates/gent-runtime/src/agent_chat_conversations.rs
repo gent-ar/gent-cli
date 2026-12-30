@@ -198,6 +198,24 @@ mod tests {
         ) -> Result<WorkspaceRecord, LedgerError> {
             Err(LedgerError::Invariant("unexpected workspace read".into()))
         }
+
+        fn keep_file_before_edit(
+            &self,
+            _: &str,
+            _: &str,
+            _: &gent_types::file_content::FileContent,
+        ) -> Result<bool, LedgerError> {
+            Err(LedgerError::Invariant("unexpected file edit".into()))
+        }
+
+        fn correct_file_before_edit(
+            &self,
+            _: &str,
+            _: &str,
+            _: &gent_types::file_content::FileContent,
+        ) -> Result<(), LedgerError> {
+            Err(LedgerError::Invariant("unexpected file edit".into()))
+        }
     }
 
     fn request(request_id: &str) -> AgentChatConversationRequest {

@@ -12,10 +12,16 @@ use crate::agent_chat_intent_error::AgentChatIntentError;
 
 #[path = "agent_chat_checkpoints.rs"]
 pub(crate) mod capture;
+#[path = "file_edit_capture.rs"]
+pub(crate) mod file_edit_capture;
+#[path = "agent_chat_file_edits.rs"]
+pub(crate) mod file_edits;
 #[path = "agent_chat_checkpoint_restore.rs"]
 mod restore;
 #[path = "agent_chat_turn_diff.rs"]
 pub(crate) mod turn_diff;
+#[path = "workspace_files.rs"]
+mod workspace_files;
 
 #[derive(Clone, Debug)]
 pub(crate) struct AgentChatCheckpoints {
@@ -118,6 +124,7 @@ impl AgentChatCheckpoints {
                 file_restore: files.file_restore,
                 restored_files: files.restored_files,
                 recovery_checkpoint_id: files.recovery_checkpoint_id,
+                commands_ran_since: files.commands_ran_since,
             },
             None => AgentChatCheckpointFrame::RestoreIncomplete {
                 request_id,
@@ -126,6 +133,7 @@ impl AgentChatCheckpoints {
                 restored_files: files.restored_files,
                 unrestored_files: files.unrestored_files,
                 recovery_checkpoint_id: files.recovery_checkpoint_id,
+                commands_ran_since: files.commands_ran_since,
             },
         })
     }

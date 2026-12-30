@@ -23,6 +23,8 @@ pub struct WorkspaceFileChange {
     pub path: String,
     pub added: u64,
     pub removed: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub original_unknown: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -95,56 +95,55 @@ composes them; callers, including a later Flutter integration, invoke `gent`
 or the local protocol rather than launching Claude, Codex, Claurst, or MCP
 processes directly.
 
-Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). Before a prompt is
-handed to its provider, sent or queued, and again when each turn settles,
-gentd snapshots the whole working tree through a scratch Git index into a commit kept under
-`refs/gent/checkpoints/<checkpoint id>`, never touching the user's index, branch or worktree.
-The ledger row in `agent_chat_file_checkpoints` holds the boundary, message ordinal, commit and the
-files changed since the previous checkpoint; each conversation keeps its newest 50, beside every
-`beforeRestore` checkpoint, and evicted references are deleted, as are all references of a
-permanently removed conversation. Files flagged skip-worktree or assume-unchanged and files outside
-a sparse checkout are captured as they are on disk; files behind a directory link are not captured
-on Windows, where Git would follow it. The
-reply to a prompt waits for no Git command: the prompt is committed with its turn open, answered, and
-stays `pending` until every file is in the scratch index and the object store, so
-the snapshot never holds an edit the message caused. Its commit, reference, ledger row and change list
-follow while the provider works, always before the row that ends the turn; a Gentd killed in that
-moment leaves the turn without a `turnStart` checkpoint. No provider starts beside the staging: a
-starting session runs its hooks and MCP servers, which may write files. The first snapshot of a conversation is also its
-workspace baseline. Messages waiting to join the running turn when a
-snapshot begins share it: each keeps its own `turnStart` checkpoint on the same commit, so one
-snapshot lets all of them join and each stays a restore point. A message that will start its own turn
-takes its own snapshot at its launch, after the turn before it. A snapshot taken while waiting
-to join a turn counts for that turn only (the capture's idempotency key names it): a message that
-turn never took, because it ended first or the provider returned the message, is snapshotted again
-at its own launch. The snapshot runs on its own thread: only those messages wait, never
-the lifecycle loop or another conversation; Stop or a restart meanwhile finds ordinary waiting
-prompts. Titles and recaps are written the same way beside the loop, one at a time per provider;
-removing the conversation ends the run, and a title the user chose meanwhile wins
-because an artifact must supersede the latest one. The snapshot
-taken at a launch also ends the turn before it when that turn has no end checkpoint yet. A snapshot
-that fails leaves `filesAvailable: false` and one `notice` in its turn. On Windows every Git command Gentd
-runs sets `core.createObject=link`, so writing an object another process has just written succeeds;
-Git's default there, a rename, is refused with `Permission denied`. Opening an older ledger adds
-those columns and drops the former client-supplied snapshot table.
+Per-turn file checkpoints are daemon-owned (`agent-chat-checkpoint-v2`). Gentd never copies or scans a
+workspace and writes nothing into the user's `.git`: it keeps only the files the model edits with its
+file-editing tools, one row per file and checkpoint interval in `agent_chat_file_edits`. The row first
+holds the file as it was before the edit. When the turn ends it becomes the edit's unified diff with a
+SHA-256 of both sides, and the copy is dropped unless a side is not UTF-8 text. A second diff joins the
+file's earlier rows, so the change since the conversation began is one row per file.
+
+How the original is read before each edit (`gentd` `file_edit_capture.rs`):
+
+| Provider | Source |
+|---|---|
+| Claude | `can_use_tool` precedes every `Edit`, `Write` and `NotebookEdit`; the file is read from disk before the allow is sent |
+| Claurst | the permission request that precedes `Edit`, `Write`, `BatchEdit`, `ApplyPatch` and `NotebookEdit`, read the same way |
+| Codex | the full diff or deleted content in the completed `fileChange` item, undone on the file as it is on disk; for an `add` over an existing file, the `turn/diff/updated` that follows it |
+
+A file over 4 MiB, one that is not a regular file, and a file Codex wrote over whose turn diff does not
+hold it (it was not UTF-8 text, or an earlier patch of the turn was not tracked) have no known original.
+They are listed with `originalUnknown: true`, their diff shows only what was written, under the line
+`original content unknown`, and a restore reports them as unrestored. Git is never used as a source: a
+committed version does not prove what the file held when it was written over. Changes made by shell
+commands are not recorded; `commandsRanSince` on a checkpoint and on a restore's reply says that a shell
+tool was called after it, read from the tool activity facts. Paths outside the workspace are not recorded.
+
+A checkpoint is a row in `agent_chat_file_checkpoints` with the boundary, message ordinal, the newest
+edit and event at that moment (`edit_position`, `event_position`) and the files changed since the previous checkpoint. It is written
+in the launch itself, before the prompt is handed to its provider, and again when the turn settles; the
+work is bounded by the files the turn edited, so no launch waits for it. A message that joins a
+running turn has its own `turnStart`; when that turn ends without taking it, the row is written again at
+its own launch. A launch also ends the turn before it when that turn has no end checkpoint yet. Each
+conversation keeps its newest 50, beside every `beforeRestore` checkpoint; an edit older than all of them
+is deleted once a later edit of the same file is too, and removing the conversation deletes all of
+its edits. A checkpoint written before `edit_position` existed answers `filesAvailable: false`. On
+Windows every Git command Gentd runs sets `core.createObject=link`, so writing an object another process
+has just written succeeds; Git's default there, a rename, is refused with `Permission denied`.
 
 A restore is refused while a turn is open in its conversation
 (`checkpointRestoreBlockedByActiveTurn`), and a file restore also while any other conversation whose
 folder contains, equals or lies inside the workspace has an open turn
 (`checkpointRestoreBlockedByWorkspaceTurn`, whose `checkpoint.blockingConversationId` names it). Prompts for those folders, sent or created by Gentd,
 wait until the restore ends; the provider lifecycles skip their runs meanwhile, so other
-conversations keep working. Gentd then keeps the current files as a listed
-`beforeRestore` checkpoint, or changes nothing when it cannot; resets the workspace to the
-checkpoint tree (rewriting, recreating and deleting files; nested repositories and files the
-checkpoint's own `.gitignore` files ignored are left alone); and only then rewinds the conversation.
-A path is changed only when its bytes on disk, read immediately before, equal the bytes Git writes
-back from the `beforeRestore` checkpoint, and no directory above it is a link; any other path is left
-alone and reported. Files whose line endings Git would not reproduce are also kept byte for byte in a
-second tree, named by the last line of that commit's message. Files are staged inside the Git
-directory and renamed into place.
+conversations keep working. Gentd then lists a `beforeRestore` checkpoint and, for each file edited after
+the chosen checkpoint, walks its rows back from the bytes on disk. Every step must match the recorded
+SHA-256; a file changed since by a person or a command, one with no known original, and one now behind
+a link are left alone and reported. A restored file is written beside its target and renamed into
+place, and is itself recorded as an edit, so restoring the `beforeRestore` checkpoint undoes it. Only
+then is the conversation rewound.
 When a file could not be restored the conversation is not rewound and the reply is
 `restoreIncomplete{restoredFiles, unrestoredFiles, recoveryCheckpointId}`. A retried request gets
-its first reply and touches no file. A workspace outside Git reports `fileRestore: unavailable`.
+its first reply and touches no file. The workspace need not be a Git repository.
 
 The turns a restore hid are the rows of `agent_chat_hidden_turns`. The projection, its window and
 tail, reviewed plans, the transcript, the history tool, summaries, forks and run context all read that table, and

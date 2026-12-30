@@ -104,12 +104,11 @@ where
         else {
             return Ok(());
         };
-        self.runner.respond_claude_permission_with_input(
+        self.respond_permission(
             run_id,
             &pending.binding.decision_id.0,
             super::permission::behavior_for(automatic),
             false,
-            None,
         )?;
         ledger.settle_delivered_permission(&pending.binding, None, automatic.outcome(), &[])?;
         Ok(())

@@ -142,6 +142,24 @@ fn answer(
 }
 
 #[test]
+fn an_allowed_edit_keeps_what_the_file_held_before_claude_writes_it() {
+    let (ledger, _, mut host) = host_with_two_requests();
+    let kept = || ledger.open_file_edits("conversation-q").unwrap();
+    assert_eq!(kept().len(), 0);
+    answer(&ledger, &mut host, "first");
+    assert_eq!(
+        kept()
+            .into_iter()
+            .map(|edit| (edit.path, edit.before))
+            .collect::<Vec<_>>(),
+        [(
+            "first.rs".to_owned(),
+            gent_types::file_content::FileVersion::Missing
+        )]
+    );
+}
+
+#[test]
 fn parallel_permission_requests_surface_one_at_a_time_and_the_turn_completes() {
     let (ledger, runner, mut host) = host_with_two_requests();
     assert_eq!(pending_id(&ledger).as_deref(), Some("first"));

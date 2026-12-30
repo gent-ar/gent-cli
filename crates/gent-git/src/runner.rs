@@ -32,10 +32,23 @@ impl Output {
     }
 }
 
+pub(crate) fn single_value(output: Vec<u8>) -> Result<String, WorkspaceGitFailure> {
+    let malformed = || {
+        WorkspaceGitFailure::new(
+            WorkspaceGitErrorCode::GitFailed,
+            "git returned malformed output",
+        )
+    };
+    let value = String::from_utf8(output).map_err(|_| malformed())?;
+    let value = value.trim();
+    (!value.is_empty() && !value.contains('\0'))
+        .then(|| value.to_owned())
+        .ok_or_else(malformed)
+}
+
 #[derive(Debug)]
 pub(crate) struct Git {
     args: Vec<OsString>,
-    env: Vec<(&'static str, OsString)>,
     stdin: Option<Vec<u8>>,
     limit: Option<usize>,
 }
@@ -47,7 +60,6 @@ where
 {
     Git {
         args: args.into_iter().map(Into::into).collect(),
-        env: Vec::new(),
         stdin: None,
         limit: None,
     }
@@ -60,11 +72,6 @@ impl Git {
         S: Into<OsString>,
     {
         self.args.extend(args.into_iter().map(Into::into));
-        self
-    }
-
-    pub(crate) fn env(mut self, key: &'static str, value: impl Into<OsString>) -> Self {
-        self.env.push((key, value.into()));
         self
     }
 
@@ -124,9 +131,6 @@ impl Git {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (key, value) in &self.env {
-            command.env(key, value);
-        }
         crate::process_tree::own(&mut command);
         let mut child = command.spawn().map_err(|error| {
             WorkspaceGitFailure::new(
@@ -205,7 +209,6 @@ pub(crate) fn read_bounded(mut pipe: impl Read, limit: usize) -> (Vec<u8>, bool)
 const LONG_RUNNING: &[&str] = &[
     "add",
     "checkout",
-    "checkout-index",
     "cherry-pick",
     "clean",
     "commit",
@@ -281,7 +284,6 @@ mod tests {
             &["worktree", "add", "x"],
             &["merge", "x"],
             &["fetch"],
-            &["checkout-index", "--stdin"],
         ] {
             assert_eq!(of(long), LONG_DEADLINE, "{long:?}");
         }

@@ -168,10 +168,6 @@ impl RuntimeFacade {
                     .agent_chat_prompts
                     .archive(&receipt_id, host_epoch, &conversation_id)?
                     .ok_or("agent-chat authority is disabled")?;
-                crate::agent_chat_checkpoint_api::capture::discard_all(
-                    &self.transcript_import_ledger,
-                    &conversation_id.0,
-                );
                 Ok(Some(AgentChatIntentFrame::ConversationArchived {
                     request_id,
                     receipt,

@@ -9,7 +9,6 @@ use crate::{
     repository::Repository,
     runner::{Output, git},
     together::{AT_ONCE, each, together},
-    workspace_changes::{is_object_id, malformed},
 };
 
 pub const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
@@ -75,27 +74,6 @@ pub(crate) fn diff(
         }
     };
     Ok(WorkspaceGitResult::Diff { text, truncated })
-}
-
-pub fn diff_between(
-    workspace: &Path,
-    from: &str,
-    to: &str,
-    path: Option<&str>,
-) -> Result<(String, bool), WorkspaceGitFailure> {
-    if !is_object_id(from) || !is_object_id(to) {
-        return Err(malformed());
-    }
-    let pathspec = path
-        .iter()
-        .map(|path| format!(":(literal){path}"))
-        .collect::<Vec<_>>();
-    clip(
-        workspace,
-        &["diff", "--no-renames", "--relative", from, to],
-        &pathspec,
-        false,
-    )
 }
 
 fn clip(

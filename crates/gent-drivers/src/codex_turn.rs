@@ -11,6 +11,7 @@ use crate::codex_session::{
     CodexAppServerSession, CodexSessionConfig, CodexSessionError, CodexSessionIngress,
     CodexSettingsOutcome, CodexSteerOutcome, CodexTurnOptions,
 };
+use crate::edited_files::{CodexFileEdits, codex_file_edits};
 use crate::public_protocol::PublicWireFact;
 
 mod commands;
@@ -26,6 +27,7 @@ pub enum CodexTurnEffect {
     ControlRequest(CodexControlRequest),
     Steer(CodexSteerOutcome),
     Settings(CodexSettingsOutcome),
+    FilesEdited(CodexFileEdits),
     ProviderTurnStarted,
     SessionState { idle: bool },
 }
@@ -152,6 +154,7 @@ impl CodexTurnDriver {
             Vec::new()
         };
         self.operation_inputs.observe(&frame, &mut effects);
+        effects.extend(codex_file_edits(&frame).map(CodexTurnEffect::FilesEdited));
         effects.extend(
             facts::root_session_idle(&frame, self.session.thread_id()).map(|idle| {
                 CodexTurnEffect::SessionState {

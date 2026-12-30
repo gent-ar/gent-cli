@@ -10,14 +10,14 @@ use gent_types::{
 use serde_json::Value;
 
 use super::support::{
-    admit, checkpoint_references, conversation, end, finish, listed, repository, restore, start,
-    turn,
+    admit, conversation, edit, end, finish, listed, record_end, repository, restore, run_command,
+    start, turn,
 };
 
 use crate::agent_chat_intent_error::RejectionDetails;
 
 struct Fixture {
-    _directories: [tempfile::TempDir; 2],
+    directories: [tempfile::TempDir; 2],
     ledger: SqliteLedger,
     root: std::path::PathBuf,
     conversation: AgentChatConversationId,
@@ -29,7 +29,7 @@ fn fixture() -> Fixture {
     let (repository, root) = repository();
     let conversation = conversation(&ledger, "main", &root);
     Fixture {
-        _directories: [directory, repository],
+        directories: [directory, repository],
         ledger,
         root,
         conversation,
@@ -88,12 +88,10 @@ fn boundary(checkpoint: &AgentChatFileCheckpoint) -> Value {
 fn a_restore_first_keeps_a_listed_checkpoint_that_undoes_it() {
     let fixture = fixture();
     let first = fixture.turn("first", "agent\n");
-    fs::write(fixture.root.join("main.rs"), "edited by hand\n").unwrap();
-    fs::write(fixture.root.join("draft.txt"), "only copy\n").unwrap();
     let begin = fixture.checkpoints().pop().unwrap();
 
     let reply = fixture.restore(&begin, "rewind");
-    assert!(!fixture.root.join("draft.txt").exists());
+    assert_eq!(fixture.main(), "fn main() {}\n");
     assert_eq!(fixture.turns(), Vec::<String>::new());
     let recovery = fixture.checkpoints().remove(0);
     assert_eq!(boundary(&recovery), "beforeRestore");
@@ -105,26 +103,41 @@ fn a_restore_first_keeps_a_listed_checkpoint_that_undoes_it() {
 
     let undone = fixture.restore(&recovery, "undo");
     assert_eq!(undone["type"], "restored");
-    assert_eq!(fixture.main(), "edited by hand\n");
-    assert_eq!(
-        fs::read_to_string(fixture.root.join("draft.txt")).unwrap(),
-        "only copy\n"
-    );
+    assert_eq!(fixture.main(), "agent\n");
     assert_eq!(fixture.turns(), vec![first.message.turn_id]);
 }
 
 #[test]
-fn a_restore_that_cannot_keep_the_current_files_touches_nothing() {
+fn a_restore_says_that_the_undone_turns_ran_shell_commands() {
     let fixture = fixture();
-    fixture.turn("first", "agent\n");
+    let saved = admit(&fixture.ledger, &fixture.conversation);
+    start(&fixture.ledger, &saved);
+    edit(
+        &fixture.ledger,
+        &saved,
+        &fixture.root,
+        "main.rs",
+        Some(b"agent\n"),
+    );
+    run_command(&fixture.ledger, &saved);
+    fs::remove_file(fixture.root.join("notes.txt")).unwrap();
+    end(&fixture.ledger, &saved);
+    record_end(&fixture.ledger, &saved, &fixture.root);
     let begin = fixture.checkpoints().pop().unwrap();
-    let references = fixture.root.join(".git/refs/gent/checkpoints");
-    fs::remove_dir_all(&references).unwrap();
-    fs::write(&references, "not a directory\n").unwrap();
+    assert!(begin.commands_ran_since);
 
-    assert!(restore(&fixture.ledger, &fixture.conversation, &begin, "refused").is_err());
-    assert_eq!(fixture.main(), "agent\n");
-    assert_eq!(fixture.turns().len(), 1);
+    let reply = fixture.restore(&begin, "rewind");
+    assert_eq!(
+        reply["body"]["restoredFiles"],
+        serde_json::json!(["main.rs"])
+    );
+    assert_eq!(reply["body"]["commandsRanSince"], true);
+    assert_eq!(fixture.restore(&begin, "rewind"), reply);
+    assert!(!fixture.root.join("notes.txt").exists());
+
+    let recovery = fixture.checkpoints().remove(0);
+    let undone = fixture.restore(&recovery, "undo");
+    assert_eq!(undone["body"].get("commandsRanSince"), None);
 }
 
 #[test]
@@ -164,31 +177,41 @@ fn a_duplicate_waiting_behind_the_same_restore_never_applies_it_again() {
 }
 
 #[test]
-fn a_partial_restore_names_what_is_left_and_does_not_rewind_the_conversation() {
+fn a_file_changed_after_the_agent_is_named_and_left_alone_and_nothing_is_rewound() {
     let fixture = fixture();
-    fixture.turn("first", "agent\n");
+    let saved = admit(&fixture.ledger, &fixture.conversation);
+    for file in ["main.rs", "notes.txt"] {
+        edit(
+            &fixture.ledger,
+            &saved,
+            &fixture.root,
+            file,
+            Some(b"agent\n"),
+        );
+    }
+    finish(&fixture.ledger, &saved, &fixture.root);
     let begin = fixture.checkpoints().pop().unwrap();
-    fs::write(fixture.root.join(".gitignore"), "local/\nnotes.txt/\n").unwrap();
-    fs::remove_file(fixture.root.join("notes.txt")).unwrap();
-    fs::create_dir(fixture.root.join("notes.txt")).unwrap();
-    fs::write(fixture.root.join("notes.txt/secret"), "only copy\n").unwrap();
+    fs::write(fixture.root.join("notes.txt"), "edited by hand\n").unwrap();
+    fs::write(fixture.root.join("draft.txt"), "only copy\n").unwrap();
 
     let reply = fixture.restore(&begin, "partial");
     assert_eq!(reply["type"], "restoreIncomplete");
     let body = &reply["body"];
     assert_eq!(body["unrestoredFiles"], serde_json::json!(["notes.txt"]));
-    assert_eq!(
-        body["restoredFiles"],
-        serde_json::json!([".gitignore", "main.rs"])
-    );
+    assert_eq!(body["restoredFiles"], serde_json::json!(["main.rs"]));
     let recovery = fixture.checkpoints().remove(0);
     assert_eq!(body["recoveryCheckpointId"], recovery.checkpoint_id);
-    assert_eq!(
-        fs::read_to_string(fixture.root.join("notes.txt/secret")).unwrap(),
-        "only copy\n"
-    );
+    for (file, kept) in [
+        ("notes.txt", "edited by hand\n"),
+        ("draft.txt", "only copy\n"),
+        ("main.rs", "fn main() {}\n"),
+    ] {
+        assert_eq!(fs::read_to_string(fixture.root.join(file)).unwrap(), kept);
+    }
     assert_eq!(fixture.turns().len(), 1);
     assert_eq!(fixture.restore(&begin, "partial"), reply);
+    assert_eq!(fixture.restore(&recovery, "undo")["type"], "restored");
+    assert_eq!(fixture.main(), "agent\n");
 }
 
 #[test]
@@ -231,61 +254,9 @@ fn a_restore_waits_for_every_other_turn_that_can_write_the_same_files() {
 }
 
 #[test]
-fn a_checkpoint_that_could_not_be_saved_says_so_in_its_turn() {
-    let fixture = fixture();
-    let saved = admit(&fixture.ledger, &fixture.conversation);
-    let references = fixture.root.join(".git/refs/gent/checkpoints");
-    fs::remove_dir_all(&references).unwrap();
-    fs::write(&references, "not a directory\n").unwrap();
-    finish(&fixture.ledger, &saved, &fixture.root);
-
-    assert!(!fixture.checkpoints()[0].files_available);
-    let notice = notices(&fixture.ledger, &fixture.conversation);
-    assert_eq!(notice.len(), 1, "{notice:?}");
-    assert_eq!(notice[0]["turnId"], saved.message.turn_id);
-    assert!(
-        notice[0]["text"].as_str().unwrap().contains("checkpoint"),
-        "{notice:?}"
-    );
-}
-
-#[test]
-fn discarding_a_removed_conversation_leaves_no_references() {
-    let fixture = fixture();
-    fixture.turn("first", "agent\n");
-    assert_eq!(checkpoint_references(&fixture.root), 2);
-    let other = conversation(&fixture.ledger, "other", &fixture.root);
-    turn(
-        &fixture.ledger,
-        &other,
-        "kept",
-        &fixture.root,
-        "a.txt",
-        "a\n",
-    );
-    crate::agent_chat_checkpoint_api::capture::discard_all(
-        &fixture.ledger,
-        &fixture.conversation.0,
-    );
-    assert_eq!(checkpoint_references(&fixture.root), 2);
-}
-
-fn notices(ledger: &SqliteLedger, conversation: &AgentChatConversationId) -> Vec<Value> {
-    ledger
-        .agent_chat_projection_page(conversation, 0, 100)
-        .unwrap()
-        .events
-        .into_iter()
-        .filter(|event| event.kind == "transcript" && event.payload["kind"] == "notice")
-        .map(|event| event.payload)
-        .collect()
-}
-
-#[test]
 fn the_files_kept_before_a_restore_outlive_more_than_fifty_newer_checkpoints() {
     let fixture = fixture();
     fixture.turn("first", "agent\n");
-    fs::write(fixture.root.join("draft.txt"), "only copy\n").unwrap();
     let begin = fixture.checkpoints().pop().unwrap();
     fixture.restore(&begin, "rewind");
     let recovery = fixture.checkpoints().remove(0);
@@ -294,33 +265,23 @@ fn the_files_kept_before_a_restore_outlive_more_than_fifty_newer_checkpoints() {
     }
     assert!(fixture.checkpoints().len() > 50);
     assert_eq!(fixture.restore(&recovery, "undo")["type"], "restored");
-    assert_eq!(
-        fs::read_to_string(fixture.root.join("draft.txt")).unwrap(),
-        "only copy\n"
-    );
+    assert_eq!(fixture.main(), "agent\n");
 }
 
 #[test]
-fn a_file_the_recovery_cannot_reproduce_is_named_and_the_conversation_is_not_rewound() {
+fn a_checkpoint_from_before_file_edits_were_kept_says_files_are_unavailable() {
     let fixture = fixture();
-    super::support::git(
-        &fixture.root,
-        &["config", "filter.strip.clean", "sed -e /^output/d"],
-    );
-    fs::write(fixture.root.join(".gitattributes"), "*.nb filter=strip\n").unwrap();
     fixture.turn("first", "agent\n");
+    rusqlite::Connection::open(fixture.directories[0].path().join("gent.db"))
+        .unwrap()
+        .execute(
+            "UPDATE agent_chat_file_checkpoints SET edit_position = NULL",
+            [],
+        )
+        .unwrap();
     let begin = fixture.checkpoints().pop().unwrap();
-    fs::write(fixture.root.join("book.nb"), "cell\noutput 1\n").unwrap();
-
-    let reply = fixture.restore(&begin, "lossy");
-
-    assert_eq!(reply["type"], "restoreIncomplete");
-    assert_eq!(
-        reply["body"]["unrestoredFiles"],
-        serde_json::json!(["book.nb"])
-    );
-    assert_eq!(
-        fs::read_to_string(fixture.root.join("book.nb")).unwrap(),
-        "cell\noutput 1\n"
-    );
+    assert!(!begin.files_available);
+    let reply = fixture.restore(&begin, "older");
+    assert_eq!(reply["body"]["fileRestore"], "unavailable");
+    assert_eq!(fixture.main(), "agent\n");
 }

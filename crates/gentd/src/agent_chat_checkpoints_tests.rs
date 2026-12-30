@@ -1,17 +1,76 @@
-use std::fs;
+use std::{collections::BTreeMap, fs, path::Path};
 
-use gent_ports::AgentChatCheckpointLedger;
+use gent_ports::AgentChatArchiveLedger;
 use gent_protocol::AgentChatCheckpointFrame;
 use gent_store::SqliteLedger;
 use gent_types::{
-    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, HostEpoch, WorkspaceFileChange,
+    AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, HostEpoch, ReceiptId,
+    WorkspaceFileChange,
 };
 
-use super::support::{admit, conversation, finish, git, repository, restore};
-use super::{MAX_RETAINED_CHECKPOINTS, TurnBoundary, record, record_boundary};
+use super::support::{admit, conversation, edit, finish, git, listed, repository, restore, start};
+use super::{MAX_RETAINED_CHECKPOINTS, TurnBoundary, record};
+
+fn directory_contents(directory: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut contents = BTreeMap::new();
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            contents.extend(directory_contents(&path));
+            contents.insert(path, Vec::new());
+        } else {
+            contents.insert(path.clone(), fs::read(path).unwrap());
+        }
+    }
+    contents
+}
+
+fn unreadable(path: &Path) -> fs::File {
+    let mut options = fs::File::options();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0);
+    let file = options.open(path).unwrap();
+    file.set_len(32 * 1024 * 1024).unwrap();
+    file
+}
 
 #[test]
-fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_files() {
+fn a_turn_beside_large_untracked_files_starts_at_once_without_reading_them_or_touching_git() {
+    let ledger_directory = tempfile::tempdir().unwrap();
+    let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
+    let (_repository, root) = repository();
+    fs::create_dir(root.join("renders")).unwrap();
+    let _untracked = ["a.mov", "b.mov"].map(|name| unreadable(&root.join("renders").join(name)));
+    assert!(fs::read(root.join("renders/a.mov")).is_err() || cfg!(unix));
+    let git_directory = directory_contents(&root.join(".git"));
+
+    let conversation_id = conversation(&ledger, "large", &root);
+    let saved = admit(&ledger, &conversation_id);
+    start(&ledger, &saved);
+    edit(&ledger, &saved, &root, "main.rs", Some(b"agent\n"));
+    super::support::end(&ledger, &saved);
+    super::support::record_end(&ledger, &saved, &root);
+
+    let begin = listed(&ledger, &conversation_id).pop().unwrap();
+    assert!(begin.files_available);
+    let AgentChatCheckpointFrame::Restored { restored_files, .. } =
+        restore(&ledger, &conversation_id, &begin, "large").unwrap()
+    else {
+        panic!("restore did not answer restored");
+    };
+    assert_eq!(restored_files, ["main.rs"]);
+    assert_eq!(
+        fs::read_to_string(root.join("main.rs")).unwrap(),
+        "fn main() {}\n"
+    );
+    assert_eq!(directory_contents(&root.join(".git")), git_directory);
+}
+
+#[test]
+fn a_finished_turn_can_be_rewound_to_its_start_including_created_and_deleted_files() {
     let ledger_directory = tempfile::tempdir().unwrap();
     let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
     let (_repository, root) = repository();
@@ -21,20 +80,24 @@ fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_fil
     let blocked = restore(
         &ledger,
         &conversation_id,
-        &ledger.list_file_checkpoints(&conversation_id.0).unwrap()[0],
+        &listed(&ledger, &conversation_id)[0],
         "while-running",
     )
     .unwrap_err();
     assert_eq!(blocked.code, "checkpointRestoreBlockedByActiveTurn");
 
-    fs::write(root.join("main.rs"), "fn main() { println!(\"agent\"); }\n").unwrap();
-    fs::remove_file(root.join("notes.txt")).unwrap();
-    fs::write(root.join("generated.rs"), "pub fn made() {}\n").unwrap();
+    for (file, content) in [
+        ("main.rs", Some("fn main() { println!(\"agent\"); }\n")),
+        ("notes.txt", None),
+        ("generated.rs", Some("pub fn made() {}\n")),
+    ] {
+        edit(&ledger, &saved, &root, file, content.map(str::as_bytes));
+    }
     finish(&ledger, &saved, &root);
 
-    let listed = ledger.list_file_checkpoints(&conversation_id.0).unwrap();
-    let [end, start] = &listed[..] else {
-        panic!("expected a start and an end checkpoint, got {listed:?}");
+    let checkpoints = listed(&ledger, &conversation_id);
+    let [end, start] = &checkpoints[..] else {
+        panic!("expected a start and an end checkpoint, got {checkpoints:?}");
     };
     assert_eq!(
         (
@@ -51,38 +114,19 @@ fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_fil
         )
     );
     assert!(start.files_available && end.files_available);
+    let changed = |path: &str, added, removed| WorkspaceFileChange {
+        path: path.into(),
+        added,
+        removed,
+        original_unknown: false,
+    };
     assert_eq!(
         end.changed_files,
-        vec![
-            WorkspaceFileChange {
-                path: "generated.rs".into(),
-                added: 1,
-                removed: 0
-            },
-            WorkspaceFileChange {
-                path: "main.rs".into(),
-                added: 1,
-                removed: 1
-            },
-            WorkspaceFileChange {
-                path: "notes.txt".into(),
-                added: 0,
-                removed: 1
-            },
+        [
+            changed("generated.rs", 1, 0),
+            changed("main.rs", 1, 1),
+            changed("notes.txt", 0, 1),
         ]
-    );
-    assert_eq!(
-        git(
-            &root,
-            &[
-                "for-each-ref",
-                "--format=%(refname)",
-                "refs/gent/checkpoints/"
-            ]
-        )
-        .lines()
-        .count(),
-        2
     );
 
     let AgentChatCheckpointFrame::Restored {
@@ -96,7 +140,7 @@ fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_fil
     };
     assert_eq!(file_restore, AgentChatCheckpointFileRestore::Restored);
     assert_eq!(visible_through_ordinal, 0);
-    assert_eq!(restored_files, vec!["generated.rs", "main.rs", "notes.txt"]);
+    assert_eq!(restored_files, ["generated.rs", "main.rs", "notes.txt"]);
     assert_eq!(
         fs::read_to_string(root.join("main.rs")).unwrap(),
         "fn main() {}\n"
@@ -109,7 +153,7 @@ fn a_finished_turn_can_be_rewound_to_its_start_including_shell_edits_and_new_fil
 }
 
 #[test]
-fn a_folder_outside_git_keeps_conversation_only_checkpoints_and_says_files_are_unavailable() {
+fn a_folder_outside_git_is_restored_too() {
     let ledger_directory = tempfile::tempdir().unwrap();
     let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
     let plain = tempfile::tempdir().unwrap();
@@ -117,98 +161,73 @@ fn a_folder_outside_git_keeps_conversation_only_checkpoints_and_says_files_are_u
     fs::write(workspace.join("draft.txt"), "draft\n").unwrap();
     let conversation_id = conversation(&ledger, "plain", &workspace);
     let saved = admit(&ledger, &conversation_id);
-    fs::write(workspace.join("draft.txt"), "edited\n").unwrap();
+    edit(&ledger, &saved, &workspace, "draft.txt", Some(b"edited\n"));
     finish(&ledger, &saved, &workspace);
 
-    let listed = ledger.list_file_checkpoints(&conversation_id.0).unwrap();
-    assert_eq!(listed.len(), 2);
-    assert!(listed.iter().all(|checkpoint| !checkpoint.files_available));
-    let AgentChatCheckpointFrame::Restored {
-        file_restore,
-        restored_files,
-        ..
-    } = restore(&ledger, &conversation_id, &listed[1], "plain").unwrap()
+    let begin = listed(&ledger, &conversation_id).pop().unwrap();
+    let AgentChatCheckpointFrame::Restored { restored_files, .. } =
+        restore(&ledger, &conversation_id, &begin, "plain").unwrap()
     else {
         panic!("restore did not answer restored");
     };
-    assert_eq!(file_restore, AgentChatCheckpointFileRestore::Unavailable);
-    assert_eq!(restored_files, Vec::<String>::new());
+    assert_eq!(restored_files, ["draft.txt"]);
     assert_eq!(
         fs::read_to_string(workspace.join("draft.txt")).unwrap(),
-        "edited\n"
+        "draft\n"
     );
 }
 
 #[test]
-fn a_reference_git_refuses_is_the_reported_cause_even_without_a_turn_to_tell() {
-    let ledger_directory = tempfile::tempdir().unwrap();
-    let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
-    let (_repository, root) = repository();
-    let conversation_id = conversation(&ledger, "refused", &root);
-    let error = record_boundary(
-        &ledger,
-        &TurnBoundary {
-            host_epoch: HostEpoch(1),
-            conversation_id: &conversation_id.0,
-            run_id: "run-refused",
-            turn_id: "turn-unknown",
-            workspace: &root.display().to_string(),
-            boundary: AgentChatCheckpointBoundary::TurnEnd,
-            during_turn_id: None,
-        },
-        &Ok(Some("0123456789".repeat(4))),
-    )
-    .unwrap_err();
-    assert!(error.contains("nonexistent object"), "{error}");
-}
-
-#[test]
-fn retention_drops_the_oldest_checkpoints_and_their_references() {
+fn retention_drops_the_oldest_checkpoints_and_the_edits_only_they_could_undo() {
     let ledger_directory = tempfile::tempdir().unwrap();
     let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
     let (_repository, root) = repository();
     let conversation_id = conversation(&ledger, "retention", &root);
-    let workspace = root.display().to_string();
-    let commit = gent_git::checkpoints::capture(&root)
-        .unwrap()
-        .unwrap()
-        .commit;
-    let turns: Vec<String> = (0..MAX_RETAINED_CHECKPOINTS + 2)
-        .map(|index| format!("turn-{index:03}"))
-        .collect();
-    for turn_id in &turns {
+    let saved = admit(&ledger, &conversation_id);
+    for index in 0..MAX_RETAINED_CHECKPOINTS + 2 {
+        let text = format!("{index}\n");
+        edit(&ledger, &saved, &root, "main.rs", Some(text.as_bytes()));
         record(
             &ledger,
             &TurnBoundary {
                 host_epoch: HostEpoch(1),
                 conversation_id: &conversation_id.0,
-                run_id: "run-retention",
-                turn_id,
-                workspace: &workspace,
+                run_id: &saved.run_id.0,
+                turn_id: &format!("turn-{index:03}"),
+                workspace: &root.display().to_string(),
                 boundary: AgentChatCheckpointBoundary::TurnEnd,
                 during_turn_id: None,
             },
-            &Ok(Some(commit.clone())),
         )
         .unwrap();
     }
-    let retained = ledger.list_file_checkpoints(&conversation_id.0).unwrap();
+    let retained = listed(&ledger, &conversation_id);
     assert_eq!(retained.len(), MAX_RETAINED_CHECKPOINTS);
     assert_eq!(
         retained.last().unwrap().turn_id.as_deref(),
         Some("turn-002")
     );
-    let references = git(
-        &root,
-        &[
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/gent/checkpoints/",
-        ],
-    );
-    assert_eq!(references.lines().count(), MAX_RETAINED_CHECKPOINTS);
-    for evicted in &turns[..2] {
-        let id = super::checkpoint_id(evicted, AgentChatCheckpointBoundary::TurnEnd);
-        assert!(!references.contains(&id));
-    }
+    let kept = ledger.file_edits(&conversation_id.0, 0, i64::MAX).unwrap();
+    assert_eq!(kept.len(), MAX_RETAINED_CHECKPOINTS);
+    assert!(kept.iter().all(|edit| edit.original.is_none()));
+    let whole = kept.last().unwrap().conversation_patch.clone().unwrap();
+    assert!(whole.contains("-fn main() {}\n+51\n"), "{whole}");
+}
+
+#[test]
+fn an_archived_conversation_keeps_no_edits() {
+    let ledger_directory = tempfile::tempdir().unwrap();
+    let ledger = SqliteLedger::open(ledger_directory.path().join("gent.db")).unwrap();
+    let (_repository, root) = repository();
+    let kept = ["archived", "other"].map(|key| {
+        let conversation_id = conversation(&ledger, key, &root);
+        super::support::turn(&ledger, &conversation_id, key, &root, key, "text\n");
+        conversation_id
+    });
+    ledger
+        .archive_agent_chat_conversation(&ReceiptId("archive".into()), HostEpoch(1), &kept[0])
+        .unwrap();
+    let edits = kept.map(|id| ledger.file_edits(&id.0, 0, i64::MAX).unwrap().len());
+    assert_eq!(edits, [0, 1]);
+    assert!(git(&root, &["for-each-ref", "refs/gent"]).is_empty());
 }

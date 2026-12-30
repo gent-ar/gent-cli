@@ -220,6 +220,7 @@ where
                     }
                     CodexRunnerEffect::Fact(_)
                     | CodexRunnerEffect::ControlRequest(_)
+                    | CodexRunnerEffect::FilesEdited(_)
                     | CodexRunnerEffect::RequestResolved { .. }
                     | CodexRunnerEffect::ProviderTurnStarted
                     | CodexRunnerEffect::SessionState { .. }

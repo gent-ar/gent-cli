@@ -1,7 +1,6 @@
 mod base_branch;
 mod branch_ops;
 mod change_text;
-pub mod checkpoints;
 mod classify;
 mod commit_graph;
 mod diff;
@@ -25,13 +24,12 @@ mod status;
 mod stream;
 mod together;
 mod watch;
-pub mod workspace_changes;
 mod workspace_repositories;
 mod worktrees;
 
 pub use change_text::{ChangeText, DescribedChange, MAX_CHANGE_BYTES, change_text};
 pub use commit_graph::prepare_graph;
-pub use diff::{MAX_DIFF_BYTES, diff_between};
+pub use diff::MAX_DIFF_BYTES;
 pub use execute::{execute, execute_local, status_of, transfer};
 pub use graph::{GraphRead, MAX_GRAPH_PAGE, graph};
 pub use graph_refs::refs_version;

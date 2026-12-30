@@ -5,8 +5,9 @@ use gent_types::{
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::super::super::queries::storage_error;
+use super::commands::last_command_after;
 
-const COLUMNS: &str = "checkpoint_id, conversation_id, run_id, turn_id, boundary, message_ordinal, created_at_unix_ms, commit_oid IS NOT NULL, changed_files_json, changed_files_truncated, before_restore";
+const COLUMNS: &str = "checkpoint_id, conversation_id, run_id, turn_id, boundary, message_ordinal, created_at_unix_ms, edit_position IS NOT NULL, changed_files_json, changed_files_truncated, before_restore, event_position";
 
 pub(super) fn list(
     connection: &Connection,
@@ -17,11 +18,24 @@ pub(super) fn list(
             "SELECT {COLUMNS} FROM agent_chat_file_checkpoints WHERE conversation_id = ?1 ORDER BY created_at_unix_ms DESC, rowid DESC"
         ))
         .map_err(storage_error)?;
-    statement
-        .query_map([conversation_id], decode)
+    let listed = statement
+        .query_map([conversation_id], |row| {
+            Ok((decode(row)?, row.get::<_, Option<i64>>(11)?))
+        })
         .map_err(storage_error)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(storage_error)
+        .map_err(storage_error)?;
+    let last_command = match listed.iter().filter_map(|(_, position)| *position).min() {
+        Some(oldest) => last_command_after(connection, conversation_id, oldest)?,
+        None => None,
+    };
+    Ok(listed
+        .into_iter()
+        .map(|(checkpoint, position)| AgentChatFileCheckpoint {
+            commands_ran_since: position.is_some() && last_command > position,
+            ..checkpoint
+        })
+        .collect())
 }
 
 pub(super) fn find(
@@ -58,5 +72,6 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<AgentChatFileCheckpoint> {
         files_available: row.get(7)?,
         changed_files,
         changed_files_truncated: row.get(9)?,
+        commands_ran_since: false,
     })
 }

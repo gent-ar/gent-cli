@@ -163,36 +163,6 @@ fn a_prompt_the_provider_returns_unconsumed_rejoins_the_turn_ahead_of_younger_pr
 }
 
 #[test]
-fn prompts_joining_the_turn_share_a_launch_snapshot_up_to_one_that_is_not_ready() {
-    let ledger = SqliteLedger::in_memory().unwrap();
-    root_turn(&ledger);
-    let joining = ["one", "two"].map(|key| queued(&ledger, key).message.message_id);
-    let held = unready(&ledger, "held", AgentChatPromptDisposition::Queue);
-    let behind = queued(&ledger, "behind").message.message_id;
-    let sharing = |message_id: &str| {
-        let turn = ledger
-            .launching_turn_without_checkpoint(message_id)
-            .unwrap()
-            .unwrap();
-        ledger
-            .prompts_sharing_launch_snapshot(message_id, &turn)
-            .unwrap()
-    };
-    assert_eq!(sharing(&joining[0]), joining);
-
-    ledger
-        .steer_queued_agent_chat_prompt(
-            &ReceiptId("send-now".into()),
-            EPOCH,
-            &AgentChatConversationId("conversation-1".into()),
-            &held.message.message_id,
-        )
-        .unwrap();
-    assert_eq!(sharing(&joining[0]), std::slice::from_ref(&joining[0]));
-    assert_eq!(sharing(&behind), std::slice::from_ref(&behind));
-}
-
-#[test]
 fn send_now_stops_further_prompts_from_joining_the_turn_it_interrupts() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let root = root_turn(&ledger);

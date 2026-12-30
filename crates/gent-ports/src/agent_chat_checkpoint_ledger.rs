@@ -1,6 +1,6 @@
 use gent_types::{
     AgentChatCheckpointFiles, AgentChatCheckpointPreparation, AgentChatCheckpointRestore,
-    AgentChatCheckpointRestored, AgentChatCheckpointSaved, AgentChatFileCheckpoint, AgentChatRunId,
+    AgentChatCheckpointRestored, AgentChatFileCheckpoint, AgentChatRunId,
     AgentChatTurnCheckpointCapture,
 };
 
@@ -11,17 +11,12 @@ pub trait AgentChatCheckpointLedger: Send + Sync {
         &self,
         capture: &AgentChatTurnCheckpointCapture,
         max_retained: usize,
-    ) -> Result<AgentChatCheckpointSaved, LedgerError>;
+    ) -> Result<AgentChatFileCheckpoint, LedgerError>;
 
     fn list_file_checkpoints(
         &self,
         conversation_id: &str,
     ) -> Result<Vec<AgentChatFileCheckpoint>, LedgerError>;
-
-    fn latest_checkpoint_commit(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Option<String>, LedgerError>;
 
     fn prepare_checkpoint_restore(
         &self,

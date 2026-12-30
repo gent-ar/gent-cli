@@ -39,6 +39,7 @@ pub enum CodexRunnerEffect {
     ControlRequest(CodexControlRequest),
     Steer(crate::codex_session::CodexSteerOutcome),
     Settings(crate::codex_session::CodexSettingsOutcome),
+    FilesEdited(crate::edited_files::CodexFileEdits),
     RequestResolved { request_key: String },
     ProviderTurnStarted,
     SessionState { idle: bool },

@@ -8,7 +8,7 @@ use gent_types::{
     AgentChatProvider, AgentChatRequestId, AgentChatSelection, ReceiptId,
 };
 
-use crate::{agent_chat_checkpoint_api::capture::support::snapshot, api::RuntimeApi};
+use crate::{agent_chat_checkpoint_api::capture::LaunchCheckpoints, api::RuntimeApi};
 
 fn git(directory: &std::path::Path, args: &[&str]) {
     assert!(
@@ -100,7 +100,7 @@ async fn a_launching_prompt_checkpoints_the_workspace_and_restore_waits_for_the_
         panic!("expected an accepted prompt");
     };
     let ledger = SqliteLedger::open(data.path().join("gent.db")).unwrap();
-    snapshot(&ledger, message_id);
+    LaunchCheckpoints::observer(ledger).launching(message_id);
 
     let listed = exchange(
         &runtime,

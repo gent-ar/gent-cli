@@ -26,7 +26,7 @@ pub enum AgentChatPromptDispatchResult {
 }
 
 pub trait PromptLaunchObserver: std::fmt::Debug + Send + Sync {
-    fn holds(&self, message_id: &str) -> bool;
+    fn launching(&self, message_id: &str);
     fn held_runs(
         &self,
         provider: AgentChatProvider,
@@ -61,11 +61,10 @@ impl<L> AgentChatPromptDispatchService<L> {
         self
     }
 
-    #[must_use]
-    pub fn holds(&self, message_id: &str) -> bool {
-        self.observer
-            .as_ref()
-            .is_some_and(|observer| observer.holds(message_id))
+    pub fn launching(&self, message_id: &str) {
+        if let Some(observer) = &self.observer {
+            observer.launching(message_id);
+        }
     }
 
     #[must_use]
@@ -115,11 +114,7 @@ impl<L: AgentChatPromptDispatchLedger> AgentChatPromptDispatchService<L> {
         let Some(prompt) = claimed else {
             return Ok(AgentChatPromptDispatchResult::Empty);
         };
-        if self.holds(&prompt.message.message_id) {
-            self.release_claim(&prompt.message.message_id, coordinator_id, host_epoch)?;
-            self.holding.store(true, Ordering::Release);
-            return Ok(AgentChatPromptDispatchResult::Empty);
-        }
+        self.launching(&prompt.message.message_id);
         Ok(AgentChatPromptDispatchResult::Claimed(Box::new(prompt)))
     }
 

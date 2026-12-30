@@ -100,6 +100,8 @@ where
                     selection: crate::provider_run_state::live_selection::LiveSelection::new(
                         applied,
                     ),
+                    edits: crate::agent_chat_checkpoint_api::file_edit_capture::CodexEdits::default(
+                    ),
                 },
             );
             Ok(CodexPromptDispatchOutcome::Started { run_id })

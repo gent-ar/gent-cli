@@ -113,10 +113,13 @@ where
             .decide_permission(state, &policy, &pending.request, host_epoch)
             .await?
         {
-            ClaurstPermissionDecision::Allow => (
-                gent_ports::ClaurstPermissionReply::AllowOnce,
-                gent_types::DecisionOutcome::Allowed,
-            ),
+            ClaurstPermissionDecision::Allow => {
+                self.keep_edited_files(state, &pending.request);
+                (
+                    gent_ports::ClaurstPermissionReply::AllowOnce,
+                    gent_types::DecisionOutcome::Allowed,
+                )
+            }
             ClaurstPermissionDecision::Deny(_) => (
                 gent_ports::ClaurstPermissionReply::Deny,
                 gent_types::DecisionOutcome::Denied,

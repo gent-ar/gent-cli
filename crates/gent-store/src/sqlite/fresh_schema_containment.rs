@@ -175,6 +175,7 @@ fn add_current_tables(transaction: &rusqlite::Transaction<'_>) -> Result<(), Led
             include_str!("fresh_schema_conversation_wakes.sql"),
             include_str!("fresh_schema_task_facts.sql"),
             include_str!("fresh_schema_restored_turns.sql"),
+            include_str!("fresh_schema_file_edits.sql"),
             include_str!("fresh_schema_provider_accounts.sql")
         ))
         .map_err(storage_error)?;
@@ -219,6 +220,14 @@ fn add_turn_checkpoints(transaction: &rusqlite::Transaction<'_>) -> Result<(), L
         (
             "before_restore",
             include_str!("fresh_schema_restore_checkpoints.sql"),
+        ),
+        (
+            "edit_position",
+            "ALTER TABLE agent_chat_file_checkpoints ADD COLUMN edit_position INTEGER;",
+        ),
+        (
+            "event_position",
+            "ALTER TABLE agent_chat_file_checkpoints ADD COLUMN event_position INTEGER;",
         ),
     ] {
         if !has_column(transaction, "agent_chat_file_checkpoints", column)? {

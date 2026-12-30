@@ -4,9 +4,8 @@ use crate::{
     base_branch::BaseBranch,
     remote::{default_remote, remotes},
     repository::Repository,
-    runner::git,
+    runner::{git, single_value},
     status::status,
-    workspace_changes::text,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,7 +52,7 @@ pub fn pull_request_branch(
     };
     let unpushed = git(["rev-list", "--count", &format!("{known}..HEAD")])
         .succeed(repository.root())
-        .and_then(|output| text(output.stdout))?
+        .and_then(|output| single_value(output.stdout))?
         .parse()
         .unwrap_or(u32::MAX);
     Ok(PullRequestBranch {
@@ -95,11 +94,14 @@ fn resolved(
         &format!("{reference}^{{commit}}"),
     ])
     .run(repository.root())?;
-    output.success.then(|| text(output.stdout)).transpose()
+    output
+        .success
+        .then(|| single_value(output.stdout))
+        .transpose()
 }
 
 fn remote_url(repository: &Repository, remote: &str) -> Result<String, WorkspaceGitFailure> {
     git(["remote", "get-url", "--", remote])
         .succeed(repository.root())
-        .and_then(|output| text(output.stdout))
+        .and_then(|output| single_value(output.stdout))
 }

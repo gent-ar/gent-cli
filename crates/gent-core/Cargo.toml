@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 gent-ports = { path = "../gent-ports" }
 gent-types = { path = "../gent-types" }
+similar.workspace = true
 thiserror.workspace = true
 
 [lints]

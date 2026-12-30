@@ -72,6 +72,10 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   workspace and containment (`SandboxPermissionBinding::covers`), so only entering
   Autonomous/Bypass in a Sandboxed run launched without them waits for the next prompt, which
   relaunches whenever the saved policy differs from the launch one (`release_outdated_session`).
+- Every `Edit` and `Write` asks `can_use_tool` first, in bypass, manual and plan modes alike, with the
+  file still unchanged, and one edit finishes before the next one asks. File restore depends on it: the
+  file is read before the allow is sent (`G:file_edit_capture.rs`). `originalFile` in the tool result has
+  its line endings normalized, so it is not used.
 - Typed sub-agent events: `task_started` (`is_backgrounded`), `task_progress`,
   `task_updated`/`task_notification` become `ChildStarted`/`ChildPhase`/`ChildTerminal`
   (`D:claude_runner_tasks.rs::RunTasks::observe`). Children are not run liveness.

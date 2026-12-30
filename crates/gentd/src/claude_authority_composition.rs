@@ -171,7 +171,7 @@ where
         resolver,
     )?
     .with_launch_observer(
-        crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(
+        crate::agent_chat_checkpoint_api::capture::LaunchCheckpoints::observer(
             state.ledger().clone(),
         ),
     );

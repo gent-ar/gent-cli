@@ -1,7 +1,8 @@
 use gent_ports::{
     AgentChatCheckpointLedger, AgentChatForkLedger, AgentChatProjectionLedger,
-    AgentChatPromptLedger, AgentChatSelectionLedger, ConversationContentReader,
-    ConversationDelegationLedger, ConversationHistoryLedger, TranscriptLedger,
+    AgentChatPromptLedger, AgentChatSelectionLedger, ConversationActivityLedger,
+    ConversationContentReader, ConversationDelegationLedger, ConversationHistoryLedger,
+    NormalizedSessionBatchLedger, TranscriptLedger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
@@ -9,15 +10,16 @@ use gent_types::{
     AgentChatCheckpointRestore, AgentChatConversationId, AgentChatEffort, AgentChatFork,
     AgentChatMode, AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider,
     AgentChatRequestId, AgentChatRunId, AgentChatSelection, AgentChatSelectionSwitch,
-    AgentChatTurnCheckpointCapture, ContextPolicy, NormalizedTranscriptAppend,
-    NormalizedTranscriptKind, ReceiptId, TurnPhase,
+    AgentChatTurnCheckpointCapture, ContextPolicy, ConversationActivityFact,
+    NormalizedLifecycleSignal, NormalizedSessionBatch, NormalizedSessionLifecycle,
+    NormalizedTranscriptAppend, NormalizedTranscriptKind, ReceiptId, TurnPhase,
 };
 
 #[allow(dead_code)]
 #[path = "support/delegation.rs"]
 mod support;
 
-use support::{EPOCH, arm, conversation, end, id, link, prompt_turn, start};
+use support::{EPOCH, arm, conversation, end, id, link, prompt_turn, scope, start};
 
 struct Chat {
     ledger: SqliteLedger,
@@ -78,6 +80,31 @@ impl Chat {
         saved.message.message_id
     }
 
+    fn tool_output(&self, turn: &str, name: &str) {
+        self.ledger
+            .append_normalized_session_batch(&NormalizedSessionBatch {
+                coordinator_id: "daemon".into(),
+                conversation_id: self.id.0.clone(),
+                run_id: "run-main".into(),
+                turn_id: turn.into(),
+                host_epoch: EPOCH,
+                lifecycle_event_id: format!("tool-lifecycle-{name}"),
+                lifecycle: NormalizedSessionLifecycle::Signal {
+                    signal: NormalizedLifecycleSignal::AttentionCleared,
+                },
+                transcript: None,
+                activity_event_id: Some(format!("tool-activity-{name}")),
+                activity: Some(ConversationActivityFact::ToolOutput {
+                    scope: scope("main", turn, EPOCH.0),
+                    tool_use_id: name.into(),
+                    text: "done".into(),
+                    is_partial: false,
+                    source_lifecycle_event_id: None,
+                }),
+            })
+            .unwrap();
+    }
+
     fn capture(&self, turn: &str, boundary: AgentChatCheckpointBoundary, text: &str) {
         self.ledger
             .save_turn_checkpoint(
@@ -90,7 +117,6 @@ impl Chat {
                     boundary,
                     during_turn_id: None,
                     restoring_checkpoint_id: None,
-                    commit: None,
                     changed_files: vec![],
                     changed_files_truncated: false,
                     created_at_unix_ms: u64::try_from(self.turns.len()).unwrap(),
@@ -234,6 +260,47 @@ fn text_readers_drop_the_turns_a_restore_hid() {
 }
 
 #[test]
+fn the_activity_page_drops_the_tools_of_hidden_turns_and_pages_past_them() {
+    let chat = chat(&["one", "two", "three"]);
+    for (name, turn) in [("two", 1), ("three", 2), ("one", 0)] {
+        chat.tool_output(&chat.turns[turn], name);
+    }
+    let tools = |limit: usize| {
+        let (mut after, mut found) = (0, Vec::new());
+        loop {
+            let page = chat
+                .ledger
+                .read_conversation_activity_page(&chat.id.0, "run-main", after, limit)
+                .unwrap();
+            found.extend(page.facts.into_iter().filter_map(|fact| match fact {
+                ConversationActivityFact::ToolOutput { tool_use_id, .. } => Some(tool_use_id),
+                _ => None,
+            }));
+            match page.next_after_cursor {
+                Some(next) => after = next,
+                None => return found,
+            }
+        }
+    };
+    chat.capture(
+        "restore",
+        AgentChatCheckpointBoundary::TurnEnd,
+        "everything",
+    );
+    assert_eq!(tools(64), ["two", "three", "one"]);
+
+    chat.restore("turnEnd-one");
+    assert_eq!(tools(64), ["one"]);
+    assert_eq!(tools(1), ["one"]);
+
+    chat.restore("turnStart-one");
+    assert_eq!(tools(64), Vec::<String>::new());
+
+    chat.restore("turnEnd-everything");
+    assert_eq!(tools(64), ["two", "three", "one"]);
+}
+
+#[test]
 fn a_model_switch_and_a_fork_after_a_restore_never_carry_hidden_prompts() {
     let mut chat = chat(&["one", "two", "three"]);
     let run = chat.restore("turnEnd-one");
@@ -289,6 +356,19 @@ fn a_follower_learns_the_whole_hidden_set_from_one_live_fact() {
     assert_eq!(restored["hiddenTurnIds"], serde_json::json!(hidden));
     assert_eq!(live[1].kind, "summary");
     assert_eq!(live[1].payload["runId"], restored["runId"]);
+}
+
+#[test]
+fn a_chat_restored_to_before_its_only_turn_still_reports_the_restore_to_a_reader() {
+    let chat = chat(&["one"]);
+    chat.restore("turnStart-one");
+    assert!(chat.projected().is_empty());
+    let restores = chat
+        .page(0)
+        .into_iter()
+        .filter(|event| event.payload["activity"]["type"] == "checkpointRestored")
+        .count();
+    assert_eq!(restores, 1);
 }
 
 #[test]

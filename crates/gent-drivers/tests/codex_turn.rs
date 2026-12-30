@@ -39,6 +39,7 @@ fn frames(effects: &[CodexTurnEffect]) -> Vec<Value> {
             | CodexTurnEffect::ControlRequest(_)
             | CodexTurnEffect::Steer(_)
             | CodexTurnEffect::Settings(_)
+            | CodexTurnEffect::FilesEdited(_)
             | CodexTurnEffect::ProviderTurnStarted
             | CodexTurnEffect::SessionState { .. } => None,
         })

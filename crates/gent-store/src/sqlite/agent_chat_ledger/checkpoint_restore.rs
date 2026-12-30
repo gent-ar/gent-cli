@@ -27,8 +27,8 @@ pub(super) fn prepare(
     if let Some(restored) = replayed(&transaction, restore, idempotency_key)? {
         return Ok(AgentChatCheckpointPreparation::Replayed(Box::new(restored)));
     }
-    let (_, commit) = restorable(&transaction, restore, idempotency_key)?;
-    Ok(AgentChatCheckpointPreparation::Ready { commit })
+    let (_, edits_after) = restorable(&transaction, restore, idempotency_key)?;
+    Ok(AgentChatCheckpointPreparation::Ready { edits_after })
 }
 
 pub(super) fn settle(
@@ -165,7 +165,7 @@ fn restorable(
     connection: &Transaction<'_>,
     restore: &AgentChatCheckpointRestore,
     idempotency_key: &str,
-) -> Result<(u64, Option<String>), LedgerError> {
+) -> Result<(u64, Option<i64>), LedgerError> {
     require_open(connection, restore.host_epoch)?;
     if liveness::conversation_has_open_turn(connection, &restore.conversation_id.0)? {
         return Err(LedgerError::Rejected(
@@ -179,7 +179,7 @@ fn restorable(
     }
     connection
         .query_row(
-            "SELECT message_ordinal, commit_oid FROM agent_chat_file_checkpoints WHERE checkpoint_id = ?1 AND conversation_id = ?2",
+            "SELECT message_ordinal, edit_position FROM agent_chat_file_checkpoints WHERE checkpoint_id = ?1 AND conversation_id = ?2",
             params![restore.checkpoint_id, restore.conversation_id.0],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

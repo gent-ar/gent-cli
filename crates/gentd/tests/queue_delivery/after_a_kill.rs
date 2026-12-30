@@ -2,9 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::chat::{
-    Chat, Daemon, chat, query, repository_whose_snapshots_wait, wait_for, wait_until,
-};
+use crate::chat::{Chat, Daemon, chat, query, wait_until};
 
 #[tokio::test]
 async fn messages_written_into_a_turn_end_with_it_and_are_never_asked_again() {
@@ -103,6 +101,7 @@ async fn a_message_already_handed_over_is_not_repeated_but_remembered(
         first.prompt("queuePrompt", &chat.conversation, text).await;
     }
     first.kill();
+    assert_eq!(query(&chat.data_dir, NEVER_WRITTEN), never_written);
 
     let mut second = Daemon::start(&chat.data_dir, &chat.claude).await;
     let (_, before) = answers.split_last().unwrap();
@@ -124,6 +123,9 @@ async fn a_message_already_handed_over_is_not_repeated_but_remembered(
     )
     .await;
     assert_eq!(heard(&chat, &handed_over), 1);
+    for text in never_written {
+        assert_eq!(heard(&chat, text), 1);
+    }
     second.kill();
 }
 
@@ -156,40 +158,6 @@ async fn killed_in_the_middle_of_the_answer() {
         &["recall: CODE-ONE"],
     )
     .await;
-}
-
-#[tokio::test]
-async fn killed_before_a_waiting_message_was_written() {
-    let (chat, mut first) = chat().await;
-    let root = chat.data_dir.parent().unwrap().join("repository");
-    repository_whose_snapshots_wait(&root);
-    let conversation = first.create(&root, "waiting").await["conversationId"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    first.prompt("sendPrompt", &conversation, "HOLD").await;
-    wait_until("the held turn answers", &chat.data_dir, HELD, &["holding "]).await;
-    std::fs::write(root.join(".git/wait"), "").unwrap();
-    std::fs::write(root.join("notes.txt"), "edited by the turn").unwrap();
-    let waiting = ["wait CODE-A", "wait CODE-B"];
-    for text in waiting {
-        first.prompt("queuePrompt", &conversation, text).await;
-    }
-    wait_for(&root.join(".git/waiting"), true).await;
-    first.kill();
-    assert_eq!(query(&chat.data_dir, NEVER_WRITTEN), waiting);
-    std::fs::remove_file(root.join(".git/wait")).unwrap();
-
-    let second = Daemon::start(&chat.data_dir, &chat.claude).await;
-    wait_until(
-        "the waiting messages run by themselves, in order",
-        &chat.data_dir,
-        ANSWERS,
-        &["recall: CODE-A", "recall: CODE-A,CODE-B"],
-    )
-    .await;
-    assert_eq!(waiting.map(|text| heard(&chat, text)), [1, 1]);
-    second.kill();
 }
 
 #[tokio::test]

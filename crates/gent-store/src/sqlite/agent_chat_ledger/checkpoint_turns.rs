@@ -1,13 +1,11 @@
 use gent_ports::LedgerError;
-use gent_types::{AgentChatQueueDelivery, HostEpoch};
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use gent_types::HostEpoch;
+use rusqlite::OptionalExtension;
 
 use super::super::super::agent_chat_send_now::running_turn;
-use super::super::super::agent_chat_steer_target::queue_delivery;
 use super::super::super::liveness::{EPOCH, turn_open};
 use super::super::super::queries::storage_error;
-use super::super::super::{SqliteLedger, agent_chat_archive, turn_terminal};
-use super::super::prompt_dispatch::steer_waiting::joining_in_order;
+use super::super::super::{SqliteLedger, agent_chat_archive};
 use super::capture_key;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -71,21 +69,6 @@ impl SqliteLedger {
             .map_err(storage_error)
     }
 
-    pub fn prompts_sharing_launch_snapshot(
-        &self,
-        message_id: &str,
-        turn: &CheckpointTurn,
-    ) -> Result<Vec<String>, LedgerError> {
-        let connection = self.read()?;
-        let mut prompts = vec![message_id.to_owned()];
-        let (delivery, _) = queue_delivery(&connection, &turn.conversation_id)?;
-        if delivery == AgentChatQueueDelivery::JoinTurn {
-            let joining = joining_in_order(&connection, &turn.run_id)?;
-            prompts.extend(joining.into_iter().filter(|joining| joining != message_id));
-        }
-        Ok(prompts)
-    }
-
     pub fn ended_turn_without_checkpoint(
         &self,
         conversation_id: &str,
@@ -116,20 +99,6 @@ impl SqliteLedger {
             .map_err(storage_error)
     }
 
-    pub fn checkpoint_commit(
-        &self,
-        checkpoint_id: &str,
-    ) -> Result<Option<Option<String>>, LedgerError> {
-        self.read()?
-            .query_row(
-                "SELECT commit_oid FROM agent_chat_file_checkpoints WHERE checkpoint_id = ?1",
-                [checkpoint_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage_error)
-    }
-
     pub fn current_checkpoint_run(&self, conversation_id: &str) -> Result<String, LedgerError> {
         self.read()?
             .query_row(
@@ -138,50 +107,5 @@ impl SqliteLedger {
                 |row| row.get(0),
             )
             .map_err(storage_error)
-    }
-
-    pub fn checkpoint_repository_paths(
-        &self,
-        conversation_id: &str,
-    ) -> Result<Vec<String>, LedgerError> {
-        let connection = self.read()?;
-        let mut statement = connection
-            .prepare("SELECT execution_path FROM agent_chat_conversation_worktrees WHERE conversation_id = ?1 UNION ALL SELECT w.canonical_path FROM agent_chat_conversations a JOIN workspaces w ON w.workspace_id = a.workspace_id WHERE a.conversation_id = ?1")
-            .map_err(storage_error)?;
-        statement
-            .query_map([conversation_id], |row| row.get(0))
-            .map_err(storage_error)?
-            .collect::<Result<_, _>>()
-            .map_err(storage_error)
-    }
-
-    pub fn record_checkpoint_failure(
-        &self,
-        turn_id: &str,
-        reason: &str,
-    ) -> Result<(), LedgerError> {
-        let event_id = format!("checkpoint-failure:{turn_id}");
-        let mut connection = self.lock()?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(storage_error)?;
-        let recorded: bool = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_chat_transcript_events WHERE event_id = ?1)",
-                params![event_id],
-                |row| row.get(0),
-            )
-            .map_err(storage_error)?;
-        if !recorded {
-            turn_terminal::append_failure_notice(
-                &transaction,
-                turn_id,
-                &event_id,
-                &format!(
-                    "Gent could not save a file checkpoint for this turn, so its files cannot be restored: {reason}"
-                ),
-            )?;
-        }
-        transaction.commit().map_err(storage_error)
     }
 }

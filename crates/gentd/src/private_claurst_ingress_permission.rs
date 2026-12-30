@@ -58,6 +58,7 @@ where
             .await?
         {
             ClaurstPermissionDecision::Allow => {
+                self.keep_edited_files(state, &normalized);
                 self.bridge
                     .respond_permission(
                         state.binding.clone(),
@@ -136,6 +137,17 @@ where
         + AgentChatWorkspaceLedger,
     B: gent_ports::PrivateClaurstBridge,
 {
+    fn keep_edited_files(&self, state: &BoundSource, request: &PermissionRequest) {
+        if let (Some(conversation_id), Some(input)) = (&state.conversation_id, &request.input) {
+            crate::agent_chat_checkpoint_api::file_edit_capture::keep_before_edit(
+                &self.ledger,
+                &conversation_id.0,
+                &state.binding.run_id,
+                &gent_drivers::edited_files::tool_edited_files(&request.tool_name, input),
+            );
+        }
+    }
+
     fn record_permission_activity(
         &self,
         state: &BoundSource,

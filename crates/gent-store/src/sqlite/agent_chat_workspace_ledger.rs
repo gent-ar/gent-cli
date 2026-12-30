@@ -1,4 +1,5 @@
 use gent_ports::{AgentChatWorkspaceLedger, LedgerError};
+use gent_types::file_content::FileContent;
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationCreated, AgentChatConversationWorktree,
     WorkspaceRecord,
@@ -7,6 +8,7 @@ use rusqlite::params;
 
 use super::SqliteLedger;
 use super::agent_chat_ledger::create_conversation;
+use super::agent_chat_ledger::file_edits;
 use super::queries::storage_error;
 
 impl AgentChatWorkspaceLedger for SqliteLedger {
@@ -55,5 +57,23 @@ impl AgentChatWorkspaceLedger for SqliteLedger {
                 },
             )
             .map_err(storage_error)
+    }
+
+    fn keep_file_before_edit(
+        &self,
+        conversation_id: &str,
+        path: &str,
+        before: &FileContent,
+    ) -> Result<bool, LedgerError> {
+        file_edits::keep_before(self, conversation_id, path, before)
+    }
+
+    fn correct_file_before_edit(
+        &self,
+        conversation_id: &str,
+        path: &str,
+        before: &FileContent,
+    ) -> Result<(), LedgerError> {
+        file_edits::correct_before(self, conversation_id, path, before)
     }
 }

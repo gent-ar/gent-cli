@@ -33,6 +33,7 @@ fn is_operation_field(key: &str) -> bool {
             | "cwd"
             | "workdir"
             | "file_path"
+            | "notebook_path"
             | "path"
             | "paths"
             | "content"
@@ -92,7 +93,8 @@ fn preview(value: &Value, depth: usize, only_known: bool, remaining: &mut usize)
                 .take(33)
                 .collect::<Vec<_>>();
             fields.sort_by_key(|(key, _)| match key.as_str() {
-                "file_path" | "path" | "paths" | "cwd" | "workdir" | "move_path" => 0,
+                "file_path" | "notebook_path" | "path" | "paths" | "cwd" | "workdir"
+                | "move_path" => 0,
                 "command" | "commands" | "kind" => 1,
                 "content" | "old_string" | "new_string" | "diff" | "patch" => 2,
                 _ => 3,

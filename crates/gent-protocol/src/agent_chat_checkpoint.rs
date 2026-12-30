@@ -41,6 +41,8 @@ pub enum AgentChatCheckpointFrame {
         restored_files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recovery_checkpoint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        commands_ran_since: bool,
     },
     RestoreIncomplete {
         request_id: String,
@@ -50,6 +52,8 @@ pub enum AgentChatCheckpointFrame {
         unrestored_files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recovery_checkpoint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        commands_ran_since: bool,
     },
     ReadTurnDiff {
         request_id: String,
@@ -175,8 +179,10 @@ mod tests {
                     path: "src/lib.rs".into(),
                     added: 3,
                     removed: 1,
+                    original_unknown: true,
                 }],
                 changed_files_truncated: false,
+                commands_ran_since: true,
             }],
         };
         assert_eq!(
@@ -185,8 +191,8 @@ mod tests {
                 "checkpointId": "checkpoint-1", "conversationId": "conversation-1",
                 "runId": "run-1", "turnId": "turn-1", "boundary": "turnEnd",
                 "messageOrdinal": 2, "createdAtUnixMs": 7, "filesAvailable": true,
-                "changedFiles": [{ "path": "src/lib.rs", "added": 3, "removed": 1 }],
-                "changedFilesTruncated": false
+                "changedFiles": [{ "path": "src/lib.rs", "added": 3, "removed": 1, "originalUnknown": true }],
+                "changedFilesTruncated": false, "commandsRanSince": true
             })
         );
         let restored = AgentChatCheckpointFrame::Restored {
@@ -198,10 +204,15 @@ mod tests {
             file_restore: AgentChatCheckpointFileRestore::Unavailable,
             restored_files: vec![],
             recovery_checkpoint_id: None,
+            commands_ran_since: true,
         };
         assert_eq!(
             serde_json::to_value(&restored).unwrap()["body"]["fileRestore"],
             "unavailable"
+        );
+        assert_eq!(
+            serde_json::to_value(&restored).unwrap()["body"]["commandsRanSince"],
+            true
         );
         let incomplete = AgentChatCheckpointFrame::RestoreIncomplete {
             request_id: "request-3".into(),
@@ -210,6 +221,7 @@ mod tests {
             restored_files: vec!["a.rs".into()],
             unrestored_files: vec!["b.rs".into()],
             recovery_checkpoint_id: Some("checkpoint-2".into()),
+            commands_ran_since: false,
         };
         assert_eq!(
             serde_json::to_value(&incomplete).unwrap(),

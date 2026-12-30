@@ -9,20 +9,22 @@ use serde_json::{Value, json};
 
 use super::transport_tests::{connect, exchange, runtime};
 use crate::agent_chat_checkpoint_api::capture::support::{
-    conversation, finish, git, prompt, repository, turn,
+    conversation, edit, finish, git, prompt, repository, turn,
 };
 
 type Counts = BTreeMap<String, (u64, u64)>;
 
-fn shell_turn(
+fn edited_turn(
     ledger: &SqliteLedger,
     chat: &AgentChatConversationId,
     key: &str,
     workspace: &Path,
-    shell: impl FnOnce(&Path),
+    edits: &[(&str, Option<&str>)],
 ) -> AgentChatPromptSaved {
     let saved = prompt(ledger, chat, key, AgentChatPromptDisposition::Send);
-    shell(workspace);
+    for (file, text) in edits {
+        edit(ledger, &saved, workspace, file, text.map(str::as_bytes));
+    }
     finish(ledger, &saved, workspace);
     saved
 }
@@ -93,13 +95,23 @@ async fn the_conversation_range_answers_the_reported_files_with_their_own_counts
     let ledger = SqliteLedger::open(data.path().join("gent.db")).unwrap();
     let chat = conversation(&ledger, "range", &root);
     let head = ledger.agent_chat_projection_head().unwrap();
-    shell_turn(&ledger, &chat, "one", &root, |root| {
-        fs::write(root.join("created.txt"), "one\ntwo\n").unwrap();
-    });
-    let two = shell_turn(&ledger, &chat, "two", &root, |root| {
-        git(root, &["rm", "--quiet", "rider.ts"]);
-        fs::write(root.join("main.rs"), "fn main() {\n    run();\n}\n").unwrap();
-    });
+    edited_turn(
+        &ledger,
+        &chat,
+        "one",
+        &root,
+        &[("created.txt", Some("one\ntwo\n"))],
+    );
+    let two = edited_turn(
+        &ledger,
+        &chat,
+        "two",
+        &root,
+        &[
+            ("rider.ts", None),
+            ("main.rs", Some("fn main() {\n    run();\n}\n")),
+        ],
+    );
     crate::workspace_changes_recorder::record_after(&ledger, head).unwrap();
     let turn_id = two.message.turn_id.as_str();
     let reported = reported(&ledger, &chat, turn_id);
@@ -143,26 +155,29 @@ async fn the_conversation_range_answers_the_reported_files_with_their_own_counts
         assert_eq!(refused["body"]["code"], code);
     }
     let outside_git = tempfile::tempdir().unwrap();
-    let folder = outside_git.path();
-    let unrecorded = conversation(&ledger, "unrecorded", folder);
+    let folder = outside_git.path().canonicalize().unwrap();
+    let plain_chat = conversation(&ledger, "plain", &folder);
     let plain = turn(
         &ledger,
-        &unrecorded,
+        &plain_chat,
         "plain",
-        folder,
+        &folder,
         "plain.txt",
         "plain\n",
     );
-    let refused = exchange(
+    let reply = exchange(
         &mut client,
         &read(
-            &unrecorded,
+            &plain_chat,
             &plain.message.turn_id,
             json!({"from": "conversationStart"}),
         ),
     )
     .await;
-    assert_eq!(refused["body"]["code"], "turnDiffUnavailable", "{refused}");
+    assert_eq!(
+        counted(reply["body"]["text"].as_str().unwrap()),
+        Counts::from([("plain.txt".to_owned(), (1, 0))])
+    );
 
     let mut older = connect(&runtime, &[AGENT_CHAT_TURN_DIFF_CAPABILITY]).await;
     let refused = exchange(&mut older, &whole).await;
@@ -176,11 +191,14 @@ async fn a_range_diff_larger_than_the_limit_is_cut_and_says_so() {
     let runtime = runtime(data.path());
     let ledger = SqliteLedger::open(data.path().join("gent.db")).unwrap();
     let chat = conversation(&ledger, "large", &root);
-    let large = shell_turn(&ledger, &chat, "large", &root, |root| {
-        let text = lines((0..MAX_DIFF_BYTES / 16).map(|line| format!("row {line:>11}")));
-        fs::write(root.join("large.txt"), text).unwrap();
-        fs::write(root.join("small.txt"), "small\n").unwrap();
-    });
+    let text = lines((0..MAX_DIFF_BYTES / 16).map(|line| format!("row {line:>11}")));
+    let large = edited_turn(
+        &ledger,
+        &chat,
+        "large",
+        &root,
+        &[("large.txt", Some(&text)), ("small.txt", Some("small\n"))],
+    );
 
     let mut client = connect(&runtime, &[AGENT_CHAT_TURN_DIFF_RANGE_CAPABILITY]).await;
     let reply = exchange(

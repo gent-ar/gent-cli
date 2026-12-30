@@ -31,6 +31,9 @@ pub(super) fn drain<P: ProviderProcess>(
                 CodexTurnEffect::Settings(outcome) => {
                     effects.push(CodexRunnerEffect::Settings(outcome));
                 }
+                CodexTurnEffect::FilesEdited(edits) => {
+                    effects.push(CodexRunnerEffect::FilesEdited(edits));
+                }
                 CodexTurnEffect::ProviderTurnStarted => {
                     effects.push(CodexRunnerEffect::ProviderTurnStarted);
                 }
@@ -62,6 +65,7 @@ pub(super) fn write<P: ProviderProcess>(
         | CodexTurnEffect::ControlRequest(_)
         | CodexTurnEffect::Steer(_)
         | CodexTurnEffect::Settings(_)
+        | CodexTurnEffect::FilesEdited(_)
         | CodexTurnEffect::ProviderTurnStarted
         | CodexTurnEffect::SessionState { .. } => {}
     }

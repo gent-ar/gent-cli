@@ -3,6 +3,7 @@ use crate::claude_control::{
     encode_permission_response_preserving_input, encode_permission_response_with_input,
     parse_permission_request, valid_explicit_updated_input,
 };
+use crate::edited_files::tool_edited_files;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -10,6 +11,7 @@ const MAX_RETAINED_ORIGINAL_BYTES: usize = 4 * 1024 * 1024;
 struct PendingPermission {
     suggestions: Vec<Value>,
     original_input: Option<Value>,
+    edited_files: Vec<String>,
     retained_bytes: usize,
 }
 #[derive(Default)]
@@ -54,11 +56,20 @@ impl ClaudePermissionRelay {
             PendingPermission {
                 suggestions,
                 original_input,
+                edited_files: frame
+                    .pointer("/request/input")
+                    .map(|input| tool_edited_files(&request.tool_name, input))
+                    .unwrap_or_default(),
                 retained_bytes,
             },
         );
         self.retained_bytes += retained_bytes;
         Ok(request)
+    }
+    pub(crate) fn edited_files(&self, request_id: &str) -> &[String] {
+        self.pending
+            .get(request_id)
+            .map_or(&[], |pending| &pending.edited_files)
     }
     pub(crate) fn response_with_input(
         &self,

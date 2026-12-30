@@ -1,4 +1,5 @@
 use gent_ports::{AgentChatCheckpointLedger, AgentChatPromptLedger, AgentChatWorkspaceLedger};
+use gent_types::file_content::FileContent;
 use gent_types::{
     AgentChatCheckpointBoundary, AgentChatConversationCreate, AgentChatConversationId,
     AgentChatEffort, AgentChatMode, AgentChatPromptCreate, AgentChatPromptDisposition,
@@ -7,6 +8,9 @@ use gent_types::{
 };
 
 use crate::SqliteLedger;
+
+#[path = "checkpoint_command_tests.rs"]
+mod command_tests;
 
 fn conversation() -> (SqliteLedger, AgentChatConversationId) {
     let ledger = SqliteLedger::in_memory().unwrap();
@@ -71,11 +75,11 @@ fn capture(
         boundary,
         during_turn_id: None,
         restoring_checkpoint_id: None,
-        commit: Some(format!("{created_at_unix_ms:040}")),
         changed_files: vec![WorkspaceFileChange {
             path: "src/main.rs".into(),
             added: 2,
             removed: 1,
+            original_unknown: false,
         }],
         changed_files_truncated: false,
         created_at_unix_ms,
@@ -98,36 +102,44 @@ fn turn_boundaries_carry_the_ordinal_before_and_after_their_prompt() {
             50,
         )
         .unwrap();
-    let mut end_capture = capture(
+    let conversation_id = conversation.0.as_str();
+    let edit = ledger
+        .add_file_edit(conversation_id, "src/main.rs", &FileContent::Missing)
+        .unwrap();
+    let end_capture = capture(
         &conversation,
         &first,
         AgentChatCheckpointBoundary::TurnEnd,
         2,
     );
-    end_capture.commit = None;
     let end = ledger.save_turn_checkpoint(&end_capture, 50).unwrap();
 
-    assert_eq!(start.checkpoint.message_ordinal, 1);
-    assert!(start.checkpoint.files_available);
-    assert_eq!(end.checkpoint.message_ordinal, 1);
-    assert!(!end.checkpoint.files_available);
-    assert_eq!(end.checkpoint.changed_files[0].path, "src/main.rs");
+    assert_eq!(start.message_ordinal, 1);
+    assert!(start.files_available);
+    assert_eq!(end.message_ordinal, 1);
+    assert!(end.files_available);
+    assert_eq!(end.changed_files[0].path, "src/main.rs");
     let listed = ledger.list_file_checkpoints(&conversation.0).unwrap();
-    assert_eq!(listed, vec![end.checkpoint.clone(), start.checkpoint]);
+    assert_eq!(listed, vec![end.clone(), start.clone()]);
+    for (checkpoint, position) in [(&start, 0), (&end, edit.edit_id)] {
+        assert_eq!(
+            ledger
+                .checkpoint_position(&checkpoint.checkpoint_id)
+                .unwrap(),
+            Some(position)
+        );
+    }
     assert_eq!(
-        ledger.latest_checkpoint_commit(&conversation.0).unwrap(),
-        None
+        ledger.latest_checkpoint_position(conversation_id).unwrap(),
+        edit.edit_id
     );
-    let replayed = ledger.save_turn_checkpoint(&end_capture, 50).unwrap();
-    assert!(end.created && !replayed.created);
-    assert_eq!(replayed.checkpoint, end.checkpoint);
+    assert_eq!(ledger.save_turn_checkpoint(&end_capture, 50).unwrap(), end);
 }
 
 #[test]
-fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
+fn retention_keeps_the_newest_checkpoints() {
     let (ledger, conversation) = conversation();
     let turn = prompt_turn(&ledger, &conversation, 1);
-    let mut evicted = Vec::new();
     for created in 1..=5 {
         let mut checkpoint = capture(
             &conversation,
@@ -136,15 +148,7 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
             created,
         );
         checkpoint.turn_id = Some(format!("{turn}-{created}"));
-        if created == 2 {
-            checkpoint.commit = None;
-        }
-        evicted.extend(
-            ledger
-                .save_turn_checkpoint(&checkpoint, 3)
-                .unwrap()
-                .evicted_checkpoint_ids,
-        );
+        ledger.save_turn_checkpoint(&checkpoint, 3).unwrap();
     }
     let retained: Vec<String> = ledger
         .list_file_checkpoints(&conversation.0)
@@ -160,7 +164,6 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
             "checkpoint-turnEnd-3"
         ]
     );
-    assert_eq!(evicted, vec!["checkpoint-turnEnd-1"]);
     let mut before = capture(
         &conversation,
         &turn,
@@ -169,8 +172,7 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
     );
     before.turn_id = None;
     before.restoring_checkpoint_id = Some("checkpoint-turnEnd-3".into());
-    let saved = ledger.save_turn_checkpoint(&before, 1).unwrap();
-    assert_eq!(saved.evicted_checkpoint_ids, ["checkpoint-turnEnd-4"]);
+    ledger.save_turn_checkpoint(&before, 1).unwrap();
     assert_eq!(
         ledger
             .list_file_checkpoints(&conversation.0)
@@ -192,10 +194,6 @@ fn retention_keeps_the_newest_checkpoints_and_names_the_evicted_ones() {
                 AgentChatCheckpointBoundary::TurnEnd
             ),
         ]
-    );
-    assert_eq!(
-        ledger.latest_checkpoint_commit(&conversation.0).unwrap(),
-        Some(format!("{:040}", 6))
     );
 }
 

@@ -3,9 +3,7 @@ use std::{fs, sync::mpsc, time::Duration};
 use gent_types::AgentChatCheckpointBoundary;
 
 use super::*;
-use crate::agent_chat_checkpoint_api::capture::support::{
-    listed, repository, restore, snapshot, turn,
-};
+use crate::agent_chat_checkpoint_api::capture::support::{listed, repository, restore, turn};
 use crate::workspace_git_gate::occupancy;
 
 const SETTLE: Duration = Duration::from_millis(300);
@@ -67,7 +65,8 @@ async fn a_prompt_sent_during_a_restore_waits_and_starts_on_the_restored_files()
     let [AgentChatIntentFrame::Accepted { message_id, .. }] = accepted.as_slice() else {
         panic!("expected an accepted prompt");
     };
-    snapshot(&ledger, message_id);
+    crate::agent_chat_checkpoint_api::capture::LaunchCheckpoints::observer(ledger.clone())
+        .launching(message_id);
 
     assert_eq!(
         fs::read_to_string(folder.join("main.rs")).unwrap(),
@@ -80,9 +79,13 @@ async fn a_prompt_sent_during_a_restore_waits_and_starts_on_the_restored_files()
                 && saved.checkpoint_id != begin.checkpoint_id
         })
         .unwrap();
-    let reference = format!("refs/gent/checkpoints/{}:main.rs", started.checkpoint_id);
+    assert!(started.files_available);
     assert_eq!(
-        crate::agent_chat_checkpoint_api::capture::support::git(&folder, &["show", &reference]),
-        "fn main() {}\n"
+        started
+            .changed_files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["main.rs"]
     );
 }

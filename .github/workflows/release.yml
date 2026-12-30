@@ -261,7 +261,7 @@ jobs:
           mapfile -d '' artifacts < <(find release-artifacts -type f -print0 | sort -z)
           test "${#artifacts[@]}" -gt 0
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
-            gh release create "$RELEASE_TAG" --generate-notes --verify-tag
+            gh release create "$RELEASE_TAG" --prerelease --generate-notes --verify-tag
           for attempt in 1 2 3; do
             if gh release upload "$RELEASE_TAG" "${artifacts[@]}" --clobber; then
               break

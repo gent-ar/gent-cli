@@ -63,6 +63,13 @@ where
                         self.admit_permission_request(run_id, host_epoch, request)?,
                     );
                 }
+                CodexRunnerEffect::FilesEdited(edits) => {
+                    let ledger = self.runtime.ledger();
+                    if let Some(binding) = self.active.get_mut(run_id) {
+                        let conversation_id = &binding.prompt.message.conversation_id;
+                        binding.edits.keep(&ledger, conversation_id, run_id, edits);
+                    }
+                }
                 CodexRunnerEffect::RequestResolved { request_key } => {
                     self.retire_resolved_request(run_id, &request_key)?;
                 }

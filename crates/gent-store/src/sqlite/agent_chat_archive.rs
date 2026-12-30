@@ -47,8 +47,11 @@ impl AgentChatArchiveLedger for SqliteLedger {
                     "INSERT OR IGNORE INTO archived_conversations (conversation_id, receipt_id, archived_at_unix_ms) VALUES (?1, ?2, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
                     [&conversation_id.0, &receipt_id.0],
                 )
-                .map(|_| ())
-                .map_err(storage_error)
+                .map_err(storage_error)?;
+            super::agent_chat_ledger::file_edits::forget_conversation(
+                transaction,
+                &conversation_id.0,
+            )
         })
     }
 

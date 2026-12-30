@@ -6,7 +6,10 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use super::SqliteLedger;
 use super::cached_statements::{execute, first_row};
 use super::conversations::conversation_id_for_run;
+use super::hidden_turns::HiddenTurns;
 use super::queries::{find_run, storage_error};
+
+const UNLIMITED: i64 = -1;
 
 impl ConversationActivityLedger for SqliteLedger {
     fn append_conversation_activity(
@@ -108,16 +111,33 @@ fn page(
             "activity page limit is out of bounds".into(),
         ));
     }
+    let hidden = HiddenTurns::load(connection, conversation_id)?;
+    let scanned = if hidden.is_empty() {
+        i64::try_from(limit + 1).map_err(storage_error)?
+    } else {
+        UNLIMITED
+    };
     let mut statement = connection
         .prepare(super::historical_tool_output::ACTIVITY_PAGE)
         .map_err(storage_error)?;
-    let rows = statement
-        .query_map(
-            params![conversation_id, run_id, after_cursor, limit + 1],
-            |row| Ok((row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)),
-        )
+    let mut scanned_rows = statement
+        .query(params![conversation_id, run_id, after_cursor, scanned])
         .map_err(storage_error)?;
-    let rows = rows.collect::<Result<Vec<_>, _>>().map_err(storage_error)?;
+    let mut rows = Vec::new();
+    while rows.len() <= limit {
+        let Some(row) = scanned_rows.next().map_err(storage_error)? else {
+            break;
+        };
+        let payload = row.get::<_, String>(1).map_err(storage_error)?;
+        if hidden.is_empty()
+            || hidden.shows_fact(&serde_json::from_str(&payload).map_err(storage_error)?)
+        {
+            rows.push((
+                payload,
+                row.get::<_, Option<String>>(2).map_err(storage_error)?,
+            ));
+        }
+    }
     let sources = rows
         .iter()
         .filter_map(|(_, source)| source.as_deref())

@@ -39,7 +39,8 @@ const SCHEMA: &str = concat!(
     include_str!("fresh_schema_conversation_wakes.sql"),
     include_str!("fresh_schema_task_facts.sql"),
     include_str!("fresh_schema_conversation_states.sql"),
-    include_str!("fresh_schema_restored_turns.sql")
+    include_str!("fresh_schema_restored_turns.sql"),
+    include_str!("fresh_schema_file_edits.sql")
 );
 const V10_TO_V15: &str = include_str!("fresh_schema_v10_to_v15.sql");
 const V15_TO_V16: &str = include_str!("fresh_schema_v15_to_v16.sql");

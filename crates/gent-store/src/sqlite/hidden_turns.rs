@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use gent_ports::LedgerError;
 use gent_types::AgentChatProjectionEvent;
 use rusqlite::{Connection, Params, Statement, params};
+use serde_json::Value;
 
 use super::agent_chat_projection_ledger::event;
 use super::queries::storage_error;
@@ -74,12 +75,24 @@ impl HiddenTurns {
         !self.0.contains(turn_id)
     }
 
-    pub(super) fn shows(&self, event: &AgentChatProjectionEvent) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
-            || event.payload["turnId"]
+    }
+
+    pub(super) fn shows(&self, event: &AgentChatProjectionEvent) -> bool {
+        self.shows_scoped(&event.payload, &event.payload["activity"])
+    }
+
+    pub(super) fn shows_fact(&self, fact: &Value) -> bool {
+        self.shows_scoped(fact, fact)
+    }
+
+    fn shows_scoped(&self, scope: &Value, fact: &Value) -> bool {
+        self.is_empty()
+            || scope["turnId"]
                 .as_str()
                 .is_none_or(|turn_id| self.shows_turn(turn_id))
-            || event.payload["activity"]["type"]
+            || fact["type"]
                 .as_str()
                 .is_some_and(|kind| CONVERSATION_FACTS.contains(&kind))
     }

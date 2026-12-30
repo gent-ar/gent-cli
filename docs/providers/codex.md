@@ -58,6 +58,15 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
 - One liveness value shared with Claude and Claurst: `G:provider_run_state.rs`. Outstanding
   approvals are retired by `serverRequest/resolved`; nothing is auto-denied when a turn ends.
 - Interrupt is the protocol `turn/interrupt`; no retry or resend exists.
+- File edits (0.170.0): the completed `fileChange` item holds the exact unified diff of an `update`, the
+  whole content of a `delete`, and only the new content of an `add`. A moved file is an `update` whose
+  diff ends with `\n\nMoved to: <path>`. The write follows `item/started` within milliseconds, so
+  originals come from the completed item (`D:edited_files.rs`, `G:file_edit_capture.rs`). An `add` over an
+  existing file is told apart by the file's creation time against the item's `startedAtMs`; its original
+  comes from the `turn/diff/updated` that follows the item, a diff from each file's content before the
+  turn's first patch of it, with paths from the repository top (else the working directory). Observed on
+  0.170.0 with a scripted model: exact for CRLF and unterminated text; after a file that is not UTF-8 is
+  written over the diff is empty for the rest of the turn.
 - Permissions follow the saved policy exactly as for Claude (`docs/providers/claude.md`); the
   native sandbox and approval policy change only when the next prompt relaunches.
 - An approval whose `kind` is not an ordinary one (none, `command`, `writeStdin`), such as

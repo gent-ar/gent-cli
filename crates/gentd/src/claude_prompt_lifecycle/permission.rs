@@ -62,8 +62,17 @@ where
         persist_suggestions: bool,
         updated_input: Option<serde_json::Value>,
     ) -> Result<(), RuntimeError> {
-        if !self.active.contains_key(run_id) {
-            return Err(gent_ports::PublicProviderRunError::NotActive.into());
+        let binding = self
+            .active
+            .get(run_id)
+            .ok_or(gent_ports::PublicProviderRunError::NotActive)?;
+        if behavior == ClaudePermissionBehavior::Allow {
+            crate::agent_chat_checkpoint_api::file_edit_capture::keep_before_edit(
+                &self.runtime.ledger(),
+                &binding.prompt.message.conversation_id,
+                run_id,
+                &self.runner.claude_edited_files(run_id, request_id),
+            );
         }
         self.runner
             .respond_claude_permission_with_input(
@@ -100,15 +109,7 @@ where
             .automatic_permission(run_id, host_epoch, &policy, &normalized)?
             .map(behavior_for);
         if let Some(behavior) = automatic {
-            self.runner
-                .respond_claude_permission_with_input(
-                    run_id,
-                    &request.request_id,
-                    behavior,
-                    false,
-                    None,
-                )
-                .map_err(RuntimeError::from)?;
+            self.respond_permission(run_id, &request.request_id, behavior, false)?;
             let refused = (behavior != ClaudePermissionBehavior::Allow)
                 .then(|| started_tool_fact(&request, ToolPhase::Failed))
                 .flatten();

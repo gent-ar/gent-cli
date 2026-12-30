@@ -13,7 +13,7 @@ mod agent_chat_compaction_ledger;
 mod agent_chat_conversation_config;
 mod agent_chat_conversation_config_ledger;
 mod agent_chat_ledger;
-pub use agent_chat_ledger::{CheckpointTurn, ModelDownloadReport};
+pub use agent_chat_ledger::{CheckpointTurn, FileEdit, FileEditOutcome, ModelDownloadReport};
 mod agent_chat_projection_ledger;
 pub use agent_chat_projection_ledger::{SummaryChange, SummaryChanges};
 mod agent_chat_queue_activity;

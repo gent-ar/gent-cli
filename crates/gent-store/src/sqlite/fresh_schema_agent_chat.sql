@@ -63,7 +63,9 @@ CREATE TABLE agent_chat_file_checkpoints (
     changed_files_json TEXT NOT NULL DEFAULT '[]',
     changed_files_truncated INTEGER NOT NULL DEFAULT 0 CHECK (changed_files_truncated IN (0, 1)),
     before_restore INTEGER NOT NULL DEFAULT 0 CHECK (before_restore IN (0, 1)),
-    hidden_turns_json TEXT NOT NULL DEFAULT '[]'
+    hidden_turns_json TEXT NOT NULL DEFAULT '[]',
+    edit_position INTEGER,
+    event_position INTEGER
 );
 CREATE INDEX agent_chat_file_checkpoints_by_conversation ON agent_chat_file_checkpoints(conversation_id, created_at_unix_ms DESC);
 CREATE TABLE agent_chat_checkpoint_restore_receipts (

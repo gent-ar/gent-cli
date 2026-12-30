@@ -174,12 +174,9 @@ cursor, `{"type":"catalog","body":{"cursor":C,"catalog":{"catalogId":"commands",
 
 ## What a conversation changed in its workspace
 
-Gentd records what a conversation changed in its workspace folder, whichever tool wrote it (an
-edit tool, a shell heredoc, `mv`, a generator). When the first prompt of a conversation is
-admitted (`sendPrompt`, `queuePrompt`, `sendPromptWithTools`, `queuePromptWithTools`), before the
-provider can run, Gentd snapshots the workspace as a Git tree object (a private index file; the
-user's index and working tree are not touched). After each `terminal` of that conversation it
-appends, on the terminal's run and turn:
+Gentd records the files a conversation changed with its file-editing tools; changes made by shell
+commands are not recorded. After each `terminal` of a conversation that has edited a file it appends, on
+the terminal's run and turn:
 
 ```json
 {"type":"workspaceChanges","conversationId":"c","runId":"r","turnId":"T","hostEpoch":1,
@@ -187,21 +184,21 @@ appends, on the terminal's run and turn:
  {"path":"notes.md","added":12,"removed":0}],"truncated":false}
 ```
 
-- `files` is cumulative from that first-prompt snapshot to the workspace right after the
-  terminal, not this turn alone: the latest `workspaceChanges` of a conversation replaces every
-  earlier one. A file changed and then restored drops out.
-- `added` and `removed` are `git diff --numstat` line counts. `path` is relative to the
-  conversation's workspace folder, with `/` separators. Only paths under that folder are listed.
-- Edits that existed before the first prompt are not counted. Untracked files count; files Git
-  ignores, everything under `.git` and binary files are never listed.
-- At most 500 files are listed, in Git's path order; `truncated: true` means more changed.
-- A folder that is not inside a Git work tree gets no snapshot and no `workspaceChanges`, ever.
-  The same goes for a conversation whose first turn did not come from one of those four intents
-  (the snapshot is taken only there), and for a turn that ended while Gentd was not running. A
-  turn whose snapshot fails (Git missing, a 20-second Git deadline, more than 1 MiB of numstat
-  output) gets no fact; the next terminal reports the cumulative state again.
-- The fact is recorded shortly after the `terminal`, by one daemon owner, so a queued prompt that
-  starts at once may already have written files that it includes; the next terminal corrects it.
+- `files` is cumulative from before the conversation's first edit of each file to the turn's end, not
+  this turn alone: the latest `workspaceChanges` of a conversation replaces every earlier one. A file
+  changed and then put back drops out.
+- `added` and `removed` are line counts. `path` is relative to the conversation's workspace folder, with
+  `/` separators. Only paths under that folder are listed.
+- Files Git ignores count too. A binary file is listed with `added` and `removed` 0.
+- `originalUnknown: true` (absent otherwise) marks a file that was replaced and whose earlier content
+  Gentd does not have: `added` counts the lines written, `removed` is 0, and it cannot be restored.
+  `changedFiles` of a listed checkpoint carries the same field.
+- `commandsRanSince: true` (absent otherwise) on a listed checkpoint, and on `restored` and
+  `restoreIncomplete`, says a shell tool ran after that checkpoint; what it changed is not undone.
+- At most 500 files are listed, in path order; `truncated: true` means more changed.
+- The folder need not be a Git repository. A turn that ended while Gentd was not running gets no fact;
+  the next terminal reports the cumulative state again.
+- The fact is recorded shortly after the `terminal`, by one daemon owner.
 
 ## Reviewed-plan implementation
 

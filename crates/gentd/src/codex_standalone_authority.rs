@@ -180,8 +180,8 @@ where
         config.mcp_servers.clone(),
         config.mcp_config.clone(),
     );
-    let snapshots =
-        crate::agent_chat_checkpoint_api::capture::LaunchSnapshots::observer(ledger.clone());
+    let checkpoints =
+        crate::agent_chat_checkpoint_api::capture::LaunchCheckpoints::observer(ledger.clone());
     let runtime = PublicDriversRuntime::new_standalone_local(
         profile()?,
         coordinator,
@@ -192,7 +192,7 @@ where
     .with_internal_mcp(config.mcp_injection.clone())
     .with_accounts(config.accounts.clone())
     .with_subagents(config.subagents.clone())
-    .with_launch_observer(snapshots)
+    .with_launch_observer(checkpoints)
     .with_attachment_roots(
         config.data_dir.join("attachments"),
         config.data_dir.join("provider-attachments").join("codex"),

@@ -6,7 +6,7 @@ use gent_types::{AgentChatConversationId, AgentChatPromptDisposition, WorkspaceF
 
 use super::record_after;
 use crate::agent_chat_checkpoint_api::capture::support::{
-    admit, conversation, end, git, prompt, start,
+    admit, conversation, edit, end, git, prompt, start,
 };
 
 fn workspace_changes(
@@ -24,7 +24,7 @@ fn workspace_changes(
 }
 
 #[test]
-fn a_finished_turn_records_the_files_a_shell_wrote_since_the_first_prompt() {
+fn a_finished_turn_records_the_files_the_agent_edited_since_the_first_prompt() {
     let directory = tempfile::tempdir().unwrap();
     let ledger = SqliteLedger::open(directory.path().join("gent.db")).unwrap();
     let repository = tempfile::tempdir().unwrap();
@@ -36,20 +36,21 @@ fn a_finished_turn_records_the_files_a_shell_wrote_since_the_first_prompt() {
     fs::write(workspace.join("user-draft.txt"), "edited before the chat\n").unwrap();
     let conversation_id = conversation(&ledger, "git", &workspace);
     let plain = tempfile::tempdir().unwrap();
-    let unversioned = conversation(&ledger, "plain", &plain.path().canonicalize().unwrap());
+    let unedited = conversation(&ledger, "plain", &plain.path().canonicalize().unwrap());
     let head = ledger.agent_chat_projection_head().unwrap();
 
     let versioned = admit(&ledger, &conversation_id);
-    let baseline = ledger.workspace_baseline(&conversation_id.0).unwrap();
-    assert!(baseline.is_some());
-    fs::write(workspace.join("heredoc.txt"), "one\ntwo\n").unwrap();
-    fs::write(workspace.join("existing.txt"), "kept\nmore\n").unwrap();
+    for (file, text) in [
+        ("created.txt", "one\ntwo\n"),
+        ("existing.txt", "kept\nmore\n"),
+    ] {
+        edit(&ledger, &versioned, &workspace, file, Some(text.as_bytes()));
+    }
     start(&ledger, &versioned);
     end(&ledger, &versioned);
-    let plain = admit(&ledger, &unversioned);
+    let plain = admit(&ledger, &unedited);
     start(&ledger, &plain);
     end(&ledger, &plain);
-    assert!(ledger.workspace_baseline(&unversioned.0).unwrap().is_none());
 
     let cursor = record_after(&ledger, head).unwrap();
     assert!(cursor > head);
@@ -59,20 +60,22 @@ fn a_finished_turn_records_the_files_a_shell_wrote_since_the_first_prompt() {
         recorded[0]["files"],
         serde_json::to_value(vec![
             WorkspaceFileChange {
+                path: "created.txt".into(),
+                added: 2,
+                removed: 0,
+                original_unknown: false,
+            },
+            WorkspaceFileChange {
                 path: "existing.txt".into(),
                 added: 1,
                 removed: 0,
-            },
-            WorkspaceFileChange {
-                path: "heredoc.txt".into(),
-                added: 2,
-                removed: 0,
+                original_unknown: false,
             },
         ])
         .unwrap()
     );
     assert_eq!(recorded[0]["truncated"], false);
-    assert!(workspace_changes(&ledger, &unversioned).is_empty());
+    assert!(workspace_changes(&ledger, &unedited).is_empty());
     let settled = record_after(&ledger, cursor).unwrap();
     assert_eq!(record_after(&ledger, settled).unwrap(), settled);
     assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);
@@ -99,8 +102,8 @@ fn commits_without_a_terminal_advance_to_the_head_and_a_later_terminal_records_o
     let cursor = record_after(&ledger, created).unwrap();
     assert_eq!(cursor, head);
 
-    fs::write(workspace.join("written.txt"), "one\n").unwrap();
     start(&ledger, &waiting);
+    edit(&ledger, &waiting, &workspace, "written.txt", Some(b"one\n"));
     end(&ledger, &waiting);
     let cursor = record_after(&ledger, cursor).unwrap();
     assert_eq!(workspace_changes(&ledger, &conversation_id).len(), 1);

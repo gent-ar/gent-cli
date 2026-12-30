@@ -38,6 +38,8 @@ pub struct AgentChatFileCheckpoint {
     pub files_available: bool,
     pub changed_files: Vec<WorkspaceFileChange>,
     pub changed_files_truncated: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub commands_ran_since: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,17 +52,9 @@ pub struct AgentChatTurnCheckpointCapture {
     pub boundary: AgentChatCheckpointBoundary,
     pub during_turn_id: Option<String>,
     pub restoring_checkpoint_id: Option<String>,
-    pub commit: Option<String>,
     pub changed_files: Vec<WorkspaceFileChange>,
     pub changed_files_truncated: bool,
     pub created_at_unix_ms: u64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AgentChatCheckpointSaved {
-    pub checkpoint: AgentChatFileCheckpoint,
-    pub created: bool,
-    pub evicted_checkpoint_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,6 +75,8 @@ pub struct AgentChatCheckpointFiles {
     pub restored_files: Vec<String>,
     pub unrestored_files: Vec<String>,
     pub recovery_checkpoint_id: Option<String>,
+    #[serde(default)]
+    pub commands_ran_since: bool,
 }
 
 impl AgentChatCheckpointFiles {
@@ -91,6 +87,7 @@ impl AgentChatCheckpointFiles {
             restored_files: Vec::new(),
             unrestored_files: Vec::new(),
             recovery_checkpoint_id: None,
+            commands_ran_since: false,
         }
     }
 
@@ -113,7 +110,7 @@ pub struct AgentChatCheckpointRestored {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AgentChatCheckpointPreparation {
     Replayed(Box<AgentChatCheckpointRestored>),
-    Ready { commit: Option<String> },
+    Ready { edits_after: Option<i64> },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -1,13 +1,8 @@
-use std::{
-    fs,
-    path::Path,
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, process::Command};
 
 use gent_ports::{
     AgentChatCheckpointLedger, AgentChatPromptDispatchLedger, AgentChatPromptLedger,
-    AgentChatWorkspaceLedger,
+    AgentChatWorkspaceLedger, Ledger, NormalizedSessionBatchLedger, RunLease, RunSessionBinding,
 };
 use gent_protocol::AgentChatCheckpointFrame;
 use gent_store::SqliteLedger;
@@ -15,11 +10,13 @@ use gent_types::{
     AgentChatCheckpointBoundary, AgentChatConversationCreate, AgentChatConversationId,
     AgentChatEffort, AgentChatFileCheckpoint, AgentChatMode, AgentChatPromptCreate,
     AgentChatPromptDisposition, AgentChatPromptSaved, AgentChatProvider, AgentChatRequestId,
-    AgentChatRunId, AgentChatSelection, DurableTurnPhase, HostEpoch, ReceiptId, WorkspaceRecord,
+    AgentChatRunId, AgentChatSelection, ConversationActivityFact, ConversationActivityScope,
+    DurableTurnPhase, HostEpoch, NormalizedProviderEvent, NormalizedSessionBatch,
+    NormalizedSessionLifecycle, ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
 };
 
-use super::{LaunchSnapshots, TurnBoundary, record_turn_end};
-use crate::agent_chat_checkpoint_api::AgentChatCheckpoints;
+use super::{LaunchCheckpoints, TurnBoundary, record};
+use crate::agent_chat_checkpoint_api::{AgentChatCheckpoints, file_edit_capture::keep_before_edit};
 
 pub(crate) fn git(directory: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -101,23 +98,83 @@ pub(crate) fn prompt(
         })
         .unwrap();
     if idle {
-        snapshot(ledger, &saved.message.message_id);
+        LaunchCheckpoints::observer(ledger.clone()).launching(&saved.message.message_id);
     }
     saved
 }
 
-pub(crate) fn snapshot(ledger: &SqliteLedger, message_id: &str) {
-    let snapshots = LaunchSnapshots::observer(ledger.clone());
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while snapshots.holds(message_id)
-        || ledger
-            .launching_turn_without_checkpoint(message_id)
-            .unwrap()
-            .is_some()
-    {
-        assert!(Instant::now() < deadline, "the snapshot did not finish");
-        std::thread::sleep(Duration::from_millis(5));
+pub(crate) fn edit(
+    ledger: &SqliteLedger,
+    saved: &AgentChatPromptSaved,
+    workspace: &Path,
+    file: &str,
+    content: Option<&[u8]>,
+) {
+    let path = workspace.join(file);
+    keep_before_edit(
+        ledger,
+        &saved.message.conversation_id,
+        &saved.run_id.0,
+        &[path.display().to_string()],
+    );
+    match content {
+        Some(content) => {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        None => fs::remove_file(path).unwrap(),
     }
+}
+
+pub(crate) fn run_command(ledger: &SqliteLedger, saved: &AgentChatPromptSaved) {
+    let (conversation_id, run_id) = (&saved.message.conversation_id, &saved.run_id.0);
+    ledger
+        .claim_run_lease(&RunLease {
+            run_id: run_id.clone(),
+            coordinator_id: "daemon".into(),
+            host_epoch: HostEpoch(1),
+        })
+        .unwrap();
+    ledger
+        .save_run_session_binding(&RunSessionBinding {
+            run_id: run_id.clone(),
+            provider_session_id: "session".into(),
+        })
+        .unwrap();
+    ledger
+        .append_normalized_session_batch(&NormalizedSessionBatch {
+            coordinator_id: "daemon".into(),
+            conversation_id: conversation_id.clone(),
+            run_id: run_id.clone(),
+            turn_id: saved.message.turn_id.clone(),
+            host_epoch: HostEpoch(1),
+            lifecycle_event_id: "lifecycle-command".into(),
+            lifecycle: NormalizedSessionLifecycle::Event {
+                event: NormalizedProviderEvent::TurnStarted {
+                    turn_id: saved.message.turn_id.clone(),
+                },
+            },
+            transcript: None,
+            activity_event_id: Some("activity-command".into()),
+            activity: Some(ConversationActivityFact::ToolActivity {
+                scope: ConversationActivityScope {
+                    conversation_id: conversation_id.clone(),
+                    run_id: run_id.clone(),
+                    turn_id: saved.message.turn_id.clone(),
+                    host_epoch: HostEpoch(1),
+                    cursor: 0,
+                },
+                activity: ToolActivity {
+                    tool_use_id: "command".into(),
+                    tool_name: "Bash".into(),
+                    phase: ToolPhase::Started,
+                    input: None,
+                    output_digest: None,
+                    parent_tool_use_id: None,
+                },
+            }),
+        })
+        .unwrap();
 }
 
 pub(crate) fn admit(
@@ -146,7 +203,7 @@ pub(crate) fn turn(
         key,
         AgentChatPromptDisposition::Send,
     );
-    fs::write(workspace.join(file), text).unwrap();
+    edit(ledger, &saved, workspace, file, Some(text.as_bytes()));
     finish(ledger, &saved, workspace);
     saved
 }
@@ -156,19 +213,6 @@ pub(crate) fn listed(
     conversation_id: &AgentChatConversationId,
 ) -> Vec<AgentChatFileCheckpoint> {
     ledger.list_file_checkpoints(&conversation_id.0).unwrap()
-}
-
-pub(crate) fn checkpoint_references(root: &Path) -> usize {
-    git(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/gent/checkpoints/",
-        ],
-    )
-    .lines()
-    .count()
 }
 
 pub(crate) fn finish(ledger: &SqliteLedger, saved: &AgentChatPromptSaved, workspace: &Path) {
@@ -200,7 +244,7 @@ pub(crate) fn end(ledger: &SqliteLedger, saved: &AgentChatPromptSaved) {
 }
 
 pub(crate) fn record_end(ledger: &SqliteLedger, saved: &AgentChatPromptSaved, workspace: &Path) {
-    record_turn_end(
+    record(
         ledger,
         &TurnBoundary {
             host_epoch: HostEpoch(1),
@@ -211,7 +255,8 @@ pub(crate) fn record_end(ledger: &SqliteLedger, saved: &AgentChatPromptSaved, wo
             boundary: AgentChatCheckpointBoundary::TurnEnd,
             during_turn_id: None,
         },
-    );
+    )
+    .unwrap();
 }
 
 pub(crate) fn restore(

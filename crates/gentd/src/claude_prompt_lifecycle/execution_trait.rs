@@ -74,6 +74,9 @@ pub(crate) trait ClaudePromptExecution: PublicProviderRunner {
         run_id: &str,
         message_id: &str,
     ) -> Result<(), PublicProviderRunError>;
+    fn claude_edited_files(&self, _run_id: &str, _request_id: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn respond_claude_permission(
         &self,
         run_id: &str,
@@ -231,6 +234,9 @@ where
             self.cleanup_config(run_id);
         }
         result
+    }
+    fn claude_edited_files(&self, run_id: &str, request_id: &str) -> Vec<String> {
+        super::lock(&self.runner).edited_files(run_id, request_id)
     }
     fn respond_claude_permission(
         &self,

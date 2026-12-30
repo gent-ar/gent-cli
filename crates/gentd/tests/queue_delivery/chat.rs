@@ -280,7 +280,7 @@ fn git(directory: &Path, args: &[&str]) {
     assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
-pub fn repository_whose_snapshots_wait(root: &Path) {
+pub fn repository_whose_files_hang_git(root: &Path) {
     std::fs::create_dir_all(root).unwrap();
     git(root, &["init", "--quiet"]);
     std::fs::write(root.join("notes.txt"), "before").unwrap();

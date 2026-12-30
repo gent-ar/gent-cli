@@ -86,6 +86,15 @@ on every platform.
 
 The signed external helper is enabled at installation: `gent update auto` manages a per-user
 LaunchAgent on macOS, systemd-user timer on Linux, or Scheduled Task on Windows.
+A tag publishes a GitHub prerelease. Automatic updaters skip prereleases, while the
+Gent app can already bundle one by its tag. Promote it only after the app that
+bundles it is published, because a standalone install shares its daemon and data
+directory with the app:
+
+```sh
+gh release edit "$version" --repo gent-ar/gent-cli --prerelease=false --latest
+```
+
 GitHub `latest` is only an untrusted stable-tag hint. Before activation, the
 helper verifies the selected tag's signed bootstrap and delegates to the same
 paired idle-lock and health-check path as `gent update apply`; it never makes

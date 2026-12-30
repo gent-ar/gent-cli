@@ -95,7 +95,7 @@ impl BaseBranch {
             .run(repository.root())?;
         output
             .success
-            .then(|| crate::workspace_changes::text(output.stdout))
+            .then(|| crate::runner::single_value(output.stdout))
             .ok_or_else(|| missing(&format!("the branch shares no commit with {}", self.name)))?
     }
 }

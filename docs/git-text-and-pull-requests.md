@@ -11,17 +11,19 @@ capability was not negotiated is `invalidCommand`.
 | `workspace-git-text-v1` | `workspace-git-v2` | `gitRequest` with `writeText` |
 | `workspace-git-pull-request-v1` | `workspace-git-v2` | `gitRequest` with `pullRequestState`, `createPullRequest` |
 
-A turn diff compares the turn's own start and end checkpoint commits. A branch diff compares with the
-merge base of the default branch. Neither writes the user's index, working tree, references or HEAD.
+A turn diff joins the recorded edits between the turn's own start and end checkpoints. A branch diff
+compares with the merge base of the default branch. Neither writes the user's index, working tree,
+references or HEAD.
 
 ## Turn diff ranges
 
 `readTurnDiff` always ends at the turn-end checkpoint of `turnId`. `from` picks the start:
-`turnStart` (the default) or `conversationStart`, the workspace baseline captured before the
-conversation's first prompt. That second range is exactly what the turn's `workspaceChanges` counts,
+`turnStart` (the default) or `conversationStart`, each file as it was before the conversation first
+edited it. That second range is exactly what the turn's `workspaceChanges` counts,
 so the Changes panel asks for it with the `turnId` of the `workspaceChanges` it shows. `path`, relative
 to the conversation's workspace, narrows the diff to one file of that range. Both use the same diff
-text and the same 2 MiB cut (`truncated: true`) as a whole-turn diff.
+text and the same 2 MiB cut (`truncated: true`) as a whole-turn diff. A file whose earlier content is not
+known has the line `original content unknown` right after its `diff --git` line, then only added lines.
 
 ```json
 {"type": "readTurnDiff", "body": {"requestId": "r1", "conversationId": "c1", "turnId": "t1",
@@ -30,9 +32,8 @@ text and the same 2 MiB cut (`truncated: true`) as a whole-turn diff.
   "text": "diff --git a/src/lib.rs b/src/lib.rs\n...", "truncated": false}}
 ```
 
-Refusals are `error` frames: `turnDiffUnavailable` when a checkpoint or the baseline of the range is
-not stored, `turnDiffPathNotChanged` when `path` has no text change in the range, and
-`turnDiffGitFailed` when Git cannot read them.
+Refusals are `error` frames: `turnDiffUnavailable` when a checkpoint of the range is not stored, and
+`turnDiffPathNotChanged` when `path` was not edited in the range.
 
 ## Writing a text
 

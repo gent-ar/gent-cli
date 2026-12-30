@@ -73,6 +73,7 @@ where
         let grant = if matches!(response.response, PermissionDecisionResponseKind::Deny) {
             None
         } else {
+            self.keep_edited_files(&state, &pending.request);
             self.grant(&pending, response)?
         };
         let outcome = gent_types::DecisionOutcome::answered(
