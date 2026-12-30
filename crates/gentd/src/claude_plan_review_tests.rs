@@ -116,3 +116,44 @@ fn a_claude_plan_mode_turn_becomes_a_reviewed_plan_that_starts_an_agent_implemen
             && event.payload["activity"]["plan"]["status"] == "approved"
     }));
 }
+
+#[test]
+fn a_prompt_sent_while_a_plan_awaits_review_rejects_it_and_plans_again() {
+    let mut daemon = FakeClaudeDaemon::start();
+    let (conversation, _) = daemon.planning_conversation("plan");
+    let planning = daemon.prompt(&conversation, "PLAN a README", Send);
+    daemon.drive_until("plan turn", |daemon| daemon.phase(&planning).is_terminal());
+    let plans = ReviewedPlanService::new(daemon.ledger.clone(), ReviewedPlanAuthority::Approved);
+    pursue(&plans);
+    let ReviewedPlanResult::Plan(Some(first)) = plans.review(&conversation.0, None).unwrap() else {
+        panic!("the plan-mode turn must produce a reviewable plan");
+    };
+
+    let feedback = daemon.prompt(&conversation, "PLAN it with a license section", Send);
+
+    let ReviewedPlanResult::Plan(Some(rejected)) = plans.review(&conversation.0, None).unwrap()
+    else {
+        panic!("the reviewed plan must stay readable after feedback");
+    };
+    assert_eq!(
+        (rejected.plan_id, rejected.status),
+        (first.plan_id, PlanStatus::Rejected)
+    );
+    assert!(daemon.projection(&conversation).iter().any(|event| {
+        event.payload["activity"]["type"] == "planUpdated"
+            && event.payload["activity"]["plan"]["status"] == "rejected"
+    }));
+    daemon.drive_until("feedback turn", |daemon| {
+        daemon.phase(&feedback).is_terminal()
+    });
+    assert_eq!(daemon.phase(&feedback), DurableTurnPhase::Completed);
+    pursue(&plans);
+    let ReviewedPlanResult::Plan(Some(revised)) = plans.review(&conversation.0, None).unwrap()
+    else {
+        panic!("the feedback turn must produce the next revision");
+    };
+    assert_eq!(
+        (revised.revision.0, revised.status),
+        (first.revision.0 + 1, PlanStatus::ReadyForReview)
+    );
+}

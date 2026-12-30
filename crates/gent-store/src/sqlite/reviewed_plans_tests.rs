@@ -265,6 +265,94 @@ fn a_completed_plan_turn_awaits_review_until_its_published_artifact_exists() {
     );
 }
 
+fn feedback(request_id: &str) -> AgentChatPromptCreate {
+    AgentChatPromptCreate {
+        request_id: AgentChatRequestId(request_id.into()),
+        receipt_id: ReceiptId(request_id.into()),
+        host_epoch: HostEpoch(1),
+        conversation_id: AgentChatConversationId("conversation-1".into()),
+        disposition: AgentChatPromptDisposition::Send,
+        text: "Add a license section".into(),
+        attachment_ids: vec![],
+        tool_source_ids: vec![],
+    }
+}
+
+fn status(ledger: &SqliteLedger) -> PlanStatus {
+    ledger
+        .reviewed_plan("conversation-1", &ReviewedPlanId("plan-1".into()))
+        .unwrap()
+        .unwrap()
+        .status
+}
+
+#[test]
+fn a_user_prompt_rejects_the_plan_awaiting_review_and_runs_as_the_next_turn() {
+    let (ledger, plan, _) = seeded();
+    ledger.save_trusted_plan(&plan).unwrap();
+
+    let saved = ledger
+        .save_agent_chat_prompt(&feedback("feedback-1"))
+        .unwrap();
+
+    assert_eq!(status(&ledger), PlanStatus::Rejected);
+    assert_eq!(saved.disposition, AgentChatPromptDisposition::Send);
+    let rejections = ledger
+        .read_conversation_activity_page("conversation-1", "run-1", 0, 64)
+        .unwrap()
+        .facts
+        .into_iter()
+        .filter(|fact| matches!(fact, gent_types::ConversationActivityFact::PlanUpdated { plan: published, .. } if published.status == PlanStatus::Rejected && published.plan_id == plan.plan_id))
+        .count();
+    assert_eq!(rejections, 1);
+    assert_eq!(
+        ledger
+            .save_agent_chat_prompt(&feedback("feedback-1"))
+            .unwrap(),
+        saved
+    );
+}
+
+#[test]
+fn a_plan_turn_already_answered_by_a_user_prompt_is_never_ingested() {
+    let (ledger, plan, _) = seeded();
+    plan_event(&ledger, &plan);
+    ledger
+        .save_agent_chat_prompt_with_origin(
+            &feedback("goal-tick"),
+            &gent_types::AgentChatPromptOrigin::GoalContinuation {
+                goal_id: "goal-1".into(),
+                continues_after_ordinal: 1,
+            },
+        )
+        .unwrap();
+    assert_eq!(ledger.plan_turns_awaiting_review().unwrap().len(), 1);
+
+    ledger
+        .save_agent_chat_prompt(&feedback("feedback-1"))
+        .unwrap();
+
+    assert_eq!(ledger.plan_turns_awaiting_review().unwrap().len(), 0);
+}
+
+#[test]
+fn a_goal_continuation_leaves_the_plan_awaiting_review() {
+    let (ledger, plan, _) = seeded();
+    ledger.save_trusted_plan(&plan).unwrap();
+
+    ledger
+        .save_agent_chat_prompt_with_origin(
+            &feedback("goal-tick"),
+            &gent_types::AgentChatPromptOrigin::GoalContinuation {
+                goal_id: "goal-1".into(),
+                continues_after_ordinal: 1,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(status(&ledger), PlanStatus::ReadyForReview);
+}
+
 #[test]
 fn approving_a_plan_admits_its_implementation_turn_in_the_same_transaction() {
     let (ledger, plan, request) = seeded();

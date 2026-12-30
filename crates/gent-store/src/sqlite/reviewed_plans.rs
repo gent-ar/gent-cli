@@ -292,7 +292,7 @@ use approval::{
 };
 
 #[path = "reviewed_plan_pursuit.rs"]
-mod pursuit;
+pub(super) mod pursuit;
 
 #[cfg(test)]
 #[path = "reviewed_plans_tests.rs"]

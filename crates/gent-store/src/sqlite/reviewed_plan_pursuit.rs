@@ -29,7 +29,7 @@ pub(super) fn current(
 const AWAITING_REVIEW: &str = concat!(
     "SELECT conversation_id, run_id, turn_id, content FROM (SELECT t.rowid AS position, t.conversation_id, t.run_id, t.turn_id, (SELECT e.text FROM agent_chat_transcript_events e WHERE e.turn_id = t.turn_id AND e.is_partial = 0 AND (e.kind = 'plan' OR (s.provider = 'claurst' AND e.kind = 'assistantMessage')) ORDER BY e.kind = 'plan' DESC, e.cursor DESC LIMIT 1) AS content FROM agent_chat_run_selections s CROSS JOIN turns t ON t.run_id = s.run_id WHERE s.mode = 'plan' AND t.phase = 'completed' AND ",
     visible_turn!("t.turn_id"),
-    " AND t.turn_id NOT IN (SELECT a.source_turn_id FROM reviewed_plan_artifacts a)) WHERE trim(content, ?2) <> '' ORDER BY position ASC LIMIT ?1"
+    " AND t.turn_id NOT IN (SELECT a.source_turn_id FROM reviewed_plan_artifacts a) AND NOT EXISTS (SELECT 1 FROM agent_chat_transcript_events u CROSS JOIN turns later ON later.turn_id = u.turn_id WHERE u.conversation_id = t.conversation_id AND later.rowid > t.rowid AND u.kind = 'userMessage' AND json_extract(u.origin_json, '$.kind') = 'user')) WHERE trim(content, ?2) <> '' ORDER BY position ASC LIMIT ?1"
 );
 const WHITESPACE: &str = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
 
@@ -72,6 +72,22 @@ pub(super) fn publish(connection: &Connection, plan: &PlanArtifact) -> Result<()
             plan: plan.clone(),
         },
     )
+}
+
+pub(in crate::sqlite) fn reject_awaiting_review(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<(), LedgerError> {
+    let rejected = connection
+        .prepare_cached(concat!("UPDATE reviewed_plan_artifacts SET status = 'rejected' WHERE conversation_id = ?1 AND status = 'readyForReview' AND ", visible_turn!("source_turn_id"), " RETURNING plan_id, revision"))
+        .map_err(storage_error)?
+        .query_map([conversation_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?)))
+        .map_err(storage_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(storage_error)?;
+    rejected.iter().try_for_each(|(plan_id, revision)| {
+        publish(connection, &stored(connection, plan_id, *revision)?)
+    })
 }
 
 pub(super) fn stored(
