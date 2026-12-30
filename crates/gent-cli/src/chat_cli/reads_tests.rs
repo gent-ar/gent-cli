@@ -177,6 +177,9 @@ async fn transcript_rejects_an_event_without_shared_durable_ids() {
 fn test_summary(conversation_id: &str) -> AgentChatConversationSummary {
     AgentChatConversationSummary {
         account_id: None,
+        open_tasks: None,
+        goal: None,
+        edited_files: Vec::new(),
         conversation_id: conversation_id.into(),
         title: None,
         recap: None,

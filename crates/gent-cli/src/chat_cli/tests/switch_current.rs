@@ -186,6 +186,9 @@ fn detail() -> AgentChatConversationDetail {
     AgentChatConversationDetail {
         summary: AgentChatConversationSummary {
             account_id: None,
+            open_tasks: None,
+            goal: None,
+            edited_files: Vec::new(),
             conversation_id: "conversation-1".into(),
             title: None,
             recap: None,
