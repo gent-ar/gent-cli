@@ -262,6 +262,19 @@ fn claude_findings() -> Vec<String> {
         );
     }
     let options = cli["<root>"]["options"].as_object().unwrap();
+    let resumed = gent_drivers::launch_spec::arguments(
+        "claude",
+        &gent_drivers::LaunchIntent::Resume {
+            session_id: "session".into(),
+        },
+    )
+    .unwrap();
+    for pair in resumed.windows(2) {
+        let shape = &options.get(&pair[0]).unwrap_or(&Value::Null)["arg"];
+        if pair[0].starts_with("--") && pair[1].starts_with("--") && shape != "none" {
+            findings.push(format!("flag-shape-changed {} is resumed without a value but pinned claude --help gives it {shape}", pair[0]));
+        }
+    }
     for file in [
         "crates/gent-drivers/src/launch_spec.rs",
         "crates/gent-drivers/src/claude_turn_options.rs",

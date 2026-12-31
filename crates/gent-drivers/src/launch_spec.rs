@@ -10,7 +10,11 @@ pub fn arguments(provider: &str, intent: &LaunchIntent) -> Result<Vec<String>, L
         ("claude", LaunchIntent::Start) => Ok(claude_stream_arguments()),
         ("claude", LaunchIntent::Resume { session_id }) if !session_id.is_empty() => {
             let mut arguments = claude_stream_arguments();
-            arguments.extend(["--resume".into(), session_id.clone()]);
+            arguments.extend([
+                "--allow-account-switch".into(),
+                "--resume".into(),
+                session_id.clone(),
+            ]);
             Ok(arguments)
         }
         ("claude", LaunchIntent::Recreate { session_id }) if !session_id.is_empty() => {
@@ -105,16 +109,16 @@ mod tests {
                 "--replay-user-messages",
             ]
         );
+        let resumed = arguments(
+            "claude",
+            &LaunchIntent::Resume {
+                session_id: "session-1".into(),
+            },
+        )
+        .unwrap();
         assert_eq!(
-            arguments(
-                "claude",
-                &LaunchIntent::Resume {
-                    session_id: "session-1".into(),
-                }
-            )
-            .unwrap()
-            .last(),
-            Some(&"session-1".into())
+            resumed[resumed.len() - 3..],
+            ["--allow-account-switch", "--resume", "session-1"]
         );
         assert_eq!(
             arguments(
@@ -140,7 +144,11 @@ mod tests {
             recreated[recreated.len() - 2..],
             ["--session-id", "session-1"]
         );
-        assert!(!recreated.iter().any(|argument| argument == "--resume"));
+        assert!(
+            !recreated
+                .iter()
+                .any(|argument| argument == "--resume" || argument == "--allow-account-switch")
+        );
         assert_eq!(
             arguments(
                 "claude",

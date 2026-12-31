@@ -179,6 +179,7 @@ fn starts_resumes_rejects_duplicates_and_interrupts_only_active_runs() {
             "--verbose",
             "--include-partial-messages",
             "--replay-user-messages",
+            "--allow-account-switch",
             "--resume",
             "session-a",
         ]

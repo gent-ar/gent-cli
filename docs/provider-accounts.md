@@ -75,6 +75,9 @@ are read through links; nothing is written through a link inside the account.
   the account the conversation last used with that provider; a conversation that never used the provider
   starts on the provider's default account. The transaction that creates the run decides this.
 - Changing the default never changes a run that exists.
+- An account is its home, not the login inside it. When the user signs that home in to another
+  provider account, its runs resume on the new sign-in: Claude is resumed with
+  `--allow-account-switch`, which keeps the session and its history.
 - Another account always creates a child run with Gent's preserved history, never an in-place switch,
   and cancels a scheduled usage-limit resume. While a turn runs, the pending switch has the reason
   `providerChange`. A waiting prompt never joins a running turn of the account the conversation has left:
