@@ -104,13 +104,14 @@ never does: the application that activates its bundled runtime also updates it.
 ## Workflow shape
 
 Every job that does not consume another job's output starts at once: the
-`verify` prerequisites, the Node runtimes, the release `build` per target and
-the `staged release gate` per target. The gate runs the same ignored
-`staged_release_gate` test against the staged Claurst, built with the
-`release-gate` profile (the release profile without LTO or optimization) so it
-never waits for a fat-LTO test build. `package` waits for its target's build
-and the signed authority; `publish` waits for `verify`, every gate and every
-package.
+`verify` prerequisites, the Node runtimes and the `build and gate` job per
+target. That job runs the ignored `staged_release_gate` test against the staged
+Claurst beside the release build, in its own target directory with the
+`release-gate` profile (the release profile without LTO or optimization), so
+the gate never waits for a fat-LTO test build. `package` waits for its target's
+build and the signed authority; `publish` waits for `verify` and every package.
+CI runs for branch pushes only, so a tag does not take a macOS runner from its
+release.
 
 `gh workflow run release.yml --ref <branch>` rehearses the whole pipeline,
 signing included, and packages as `v0.0.0-dispatch`. `publish` and the
