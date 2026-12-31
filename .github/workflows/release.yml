@@ -13,9 +13,6 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0-dispatch' }}
-
 jobs:
   verify:
     name: release prerequisites
@@ -30,17 +27,12 @@ jobs:
         with:
           python-version: "3.12"
       - if: github.event_name == 'push'
-        name: Require a semantic version tag
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: >-
-          python -c "import os,re,sys; sys.exit(not bool(re.fullmatch(r'v[0-9]+\\.[0-9]+\\.[0-9]+', os.environ['RELEASE_TAG'])))"
-      - if: github.event_name == 'push'
-        name: Require tag and shipped binary versions to agree
+        name: Require a semantic version tag that equals the shipped binary versions
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
+          python -c "import os,re,sys; sys.exit(not bool(re.fullmatch(r'v[0-9]+\\.[0-9]+\\.[0-9]+', os.environ['RELEASE_TAG'])))"
           cargo metadata --locked --no-deps --format-version 1 > metadata.json
           python - metadata.json "$RELEASE_TAG" <<'PY'
           import json, pathlib, sys
@@ -52,48 +44,24 @@ jobs:
       - run: cargo fmt --check
       - continue-on-error: true
         run: python tools/check-architecture.py
-      - run: sh -n tools/install.sh
-      - run: python tools/test-install-activation.py
-      - run: python tools/test-supervise-runtime-activation.py
-      - run: python tools/test-installer-support-assets.py
-      - run: python tools/test-install-leases-portable.py
-      - run: python tools/test-runtime-release-policy.py
-      - run: python tools/test-update-handoff.py
-      - run: python tools/test-gent-auto-update.py
-      - run: python tools/test-install-update-material.py
-      - run: python tools/test-installer-runtime-bootstrap.py
-      - run: python -m py_compile tools/capture-public-driver-transcript.py
-      - run: python tools/test-capture-public-driver-transcript.py
-      - run: python -m py_compile tools/update-public-driver-transcripts.py
-      - run: python tools/test-update-public-driver-transcripts.py
-      - run: python tools/validate-driver-transcript-corpus.py
-      - run: python tools/test-validate-driver-transcript-corpus.py
-      - run: python tools/test-replay-driver-transcript-corpus.py
-      - run: python -m py_compile tools/validate-malformed-driver-evidence.py
-      - run: python tools/test-validate-malformed-driver-evidence.py
-      - run: python -m py_compile tools/capture-codex-app-server-transcript.py
-      - run: python tools/test-capture-codex-app-server-transcript.py
-      - run: python -m py_compile tools/capture-codex-subagent-transcript.py
-      - run: python tools/test-capture-codex-subagent-transcript.py
-      - run: python -m py_compile tools/capture-codex-mcp-transcript.py
-      - run: python tools/test-capture-codex-mcp-transcript.py
-      - run: python -m py_compile tools/capture-claude-subagent-transcript.py
-      - run: python tools/test-capture-claude-subagent-transcript.py
-      - run: python -m py_compile tools/capture-claude-mcp-transcript.py
-      - run: python tools/test-capture-claude-mcp-transcript.py
-      - run: python tools/test-release-tools.py
-      - run: python tools/test-check-windows-sandbox-release.py
-      - run: python tools/test-verify-claurst-release-pair.py
-      - run: python tools/test-prepare-windows-model-manifest.py
-      - name: Check Linux companion archive and opt-in service packaging
+      - name: Check the release tooling
+        shell: bash
         run: |
+          sh -n tools/install.sh
+          python -m py_compile tools/{capture-public-driver-transcript,update-public-driver-transcripts,validate-malformed-driver-evidence}.py
+          python -m py_compile tools/capture-{codex-app-server,codex-subagent,codex-mcp,claude-subagent,claude-mcp}-transcript.py
           python -m py_compile tools/linux_release_archive.py tools/package-linux-service-deb.py
-          python tools/test-linux-sandbox-package.py
-          python tools/test-linux-release-archive.py
-      - run: python tools/test-provider-pins.py
-      - run: python tools/test-authority-keys.py
-      - run: python tools/test-build-ordinary-authority.py
-      - run: python tools/test-generate-runtime-release-key.py
+          python tools/validate-driver-transcript-corpus.py
+          for name in install-activation supervise-runtime-activation installer-support-assets install-leases-portable \
+            runtime-release-policy update-handoff gent-auto-update install-update-material installer-runtime-bootstrap \
+            capture-public-driver-transcript update-public-driver-transcripts validate-driver-transcript-corpus \
+            replay-driver-transcript-corpus validate-malformed-driver-evidence capture-codex-app-server-transcript \
+            capture-codex-subagent-transcript capture-codex-mcp-transcript capture-claude-subagent-transcript \
+            capture-claude-mcp-transcript release-tools check-windows-sandbox-release verify-claurst-release-pair \
+            prepare-windows-model-manifest linux-sandbox-package linux-release-archive provider-pins authority-keys \
+            build-ordinary-authority generate-runtime-release-key; do
+            python "tools/test-$name.py"
+          done
       - run: cargo run --quiet -p gent-testkit --bin validate-public-driver-manifest -- fixtures/public-driver-transcripts/manifest.yml
       - run: cargo run --quiet -p gent-testkit --bin validate-ipc-fixtures -- fixtures/ipc-contract/manifest.json
       - run: cargo clippy --workspace --all-targets --all-features --keep-going -- -D warnings
@@ -171,12 +139,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: "" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, suffix: "" }
-          - { os: macos-15, target: x86_64-apple-darwin, suffix: "" }
-          - { os: macos-15, target: aarch64-apple-darwin, suffix: "" }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
+        include: &targets
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
+          - { os: macos-15, target: x86_64-apple-darwin, archive: tar.gz, suffix: "" }
+          - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz, suffix: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip, suffix: .exe }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
@@ -193,14 +161,10 @@ jobs:
         run: |
           python tools/stage-claurst-runtime.py --target "${{ matrix.target }}" --out-dir dist-runtime/claurst
           python tools/test-staged-claurst-runtime.py --runtime-dir dist-runtime/claurst --target "${{ matrix.target }}"
-          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --profile release-gate --target ${{ matrix.target }} --target-dir target/gate -p gentd --bin gentd staged_release_gate -- --ignored > gate.log 2>&1 &
-          gate=$!
+          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --profile release-gate --target ${{ matrix.target }} --target-dir target/gate -p gentd --bin gentd staged_release_gate -- --ignored &
           cargo build --locked --release --target ${{ matrix.target }} -p gent-cli -p gentd --bins
-          wait "$gate" || { cat gate.log; exit 1; }
-          cat gate.log
-      - name: Collect the release binaries
-        shell: bash
-        run: tar -cf release-binaries.tar -C target/${{ matrix.target }}/release gent${{ matrix.suffix }} gentd${{ matrix.suffix }} ${{ runner.os == 'Windows' && 'gent-launcher.exe' || '' }}
+          wait "$!"
+          tar -cf release-binaries.tar -C target/${{ matrix.target }}/release gent${{ matrix.suffix }} gentd${{ matrix.suffix }} ${{ runner.os == 'Windows' && 'gent-launcher.exe' || '' }}
       - uses: actions/upload-artifact@v4
         with: { name: "release-binaries-${{ matrix.target }}", path: release-binaries.tar, if-no-files-found: error }
 
@@ -212,22 +176,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
-          - { os: macos-15, target: x86_64-apple-darwin, archive: tar.gz, suffix: "" }
-          - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz, suffix: "" }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip, suffix: .exe }
+    strategy: { fail-fast: false, matrix: { include: *targets } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: Derive deterministic package timestamp
-        shell: bash
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with: { name: "release-binaries-${{ matrix.target }}" }
       - uses: actions/download-artifact@v4
@@ -237,6 +190,7 @@ jobs:
       - name: Stage the release binaries, measured Node, Claurst and the signed authority
         shell: bash
         run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           mkdir -p target/release dist-runtime/authority
           tar -xf release-binaries.tar -C target/release
           tar -xf node-runtime.tar -C dist-runtime
@@ -253,7 +207,7 @@ jobs:
       - name: Package binaries
         run: >-
           python tools/package-release.py --target-dir target/release --out-dir dist
-          --version "${{ env.RELEASE_VERSION }}" --target "${{ matrix.target }}"
+          --version "${{ github.event_name == 'push' && github.ref_name || 'v0.0.0-dispatch' }}" --target "${{ matrix.target }}"
           --format "${{ matrix.archive }}" --suffix "${{ matrix.suffix }}"
           --node-runtime-dir dist-runtime/node --claurst-runtime-dir dist-runtime/claurst
           --authority-release dist-runtime/authority/ordinary-authority.json
