@@ -110,8 +110,11 @@ Claurst beside the release build, in its own target directory with the
 `release-gate` profile (the release profile without LTO or optimization), so
 the gate never waits for a fat-LTO test build. `package` waits for its target's
 build and the signed authority; `publish` waits for `verify` and every package.
-CI runs for branch pushes only, so a tag does not take a macOS runner from its
-release.
+`x86_64-apple-darwin` builds on the Apple Silicon runner with
+`--target x86_64-apple-darwin`, and its gate and authority check run the
+x86_64 binaries under Rosetta; only its Node runtime is measured on an Intel
+runner. CI runs for branch pushes only, so a tag does not take a macOS runner
+from its release.
 
 `gh workflow run release.yml --ref <branch>` rehearses the whole pipeline,
 signing included, and packages as `v0.0.0-dispatch`. `publish` and the

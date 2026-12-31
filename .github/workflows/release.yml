@@ -167,19 +167,20 @@ jobs:
   build:
     name: build and gate (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: "" }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, suffix: "" }
-          - { os: macos-15-intel, target: x86_64-apple-darwin, suffix: "" }
+          - { os: macos-15, target: x86_64-apple-darwin, suffix: "" }
           - { os: macos-15, target: aarch64-apple-darwin, suffix: "" }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
+        with: { targets: "${{ matrix.target }}" }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: Swatinem/rust-cache@v2
@@ -192,14 +193,14 @@ jobs:
         run: |
           python tools/stage-claurst-runtime.py --target "${{ matrix.target }}" --out-dir dist-runtime/claurst
           python tools/test-staged-claurst-runtime.py --runtime-dir dist-runtime/claurst --target "${{ matrix.target }}"
-          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --profile release-gate --target-dir target/gate -p gentd --bin gentd staged_release_gate -- --ignored > gate.log 2>&1 &
+          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --profile release-gate --target ${{ matrix.target }} --target-dir target/gate -p gentd --bin gentd staged_release_gate -- --ignored > gate.log 2>&1 &
           gate=$!
-          cargo build --locked --release -p gent-cli -p gentd --bins
+          cargo build --locked --release --target ${{ matrix.target }} -p gent-cli -p gentd --bins
           wait "$gate" || { cat gate.log; exit 1; }
           cat gate.log
       - name: Collect the release binaries
         shell: bash
-        run: tar -cf release-binaries.tar -C target/release gent${{ matrix.suffix }} gentd${{ matrix.suffix }} ${{ runner.os == 'Windows' && 'gent-launcher.exe' || '' }}
+        run: tar -cf release-binaries.tar -C target/${{ matrix.target }}/release gent${{ matrix.suffix }} gentd${{ matrix.suffix }} ${{ runner.os == 'Windows' && 'gent-launcher.exe' || '' }}
       - uses: actions/upload-artifact@v4
         with: { name: "release-binaries-${{ matrix.target }}", path: release-binaries.tar, if-no-files-found: error }
 
@@ -217,7 +218,7 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz, suffix: "" }
-          - { os: macos-15-intel, target: x86_64-apple-darwin, archive: tar.gz, suffix: "" }
+          - { os: macos-15, target: x86_64-apple-darwin, archive: tar.gz, suffix: "" }
           - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz, suffix: "" }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip, suffix: .exe }
     steps:
