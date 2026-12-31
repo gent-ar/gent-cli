@@ -7,6 +7,9 @@ use gent_types::{
 use crate::goal::transition;
 
 pub const MAX_CONTINUATIONS_WITHOUT_PROGRESS: u16 = 20;
+pub const MAX_STALLED_CONTINUATIONS: u16 = 2;
+const STALLED_CONTINUATION_COST: u16 =
+    MAX_CONTINUATIONS_WITHOUT_PROGRESS / MAX_STALLED_CONTINUATIONS;
 pub const PROVIDER_ANSWER_SECONDS: u64 = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,6 +50,9 @@ pub fn accounted_goal(
             DurableTurnPhase::Completed if continues(&next, turn) => {
                 next.turns_without_progress = match activity {
                     GoalConversationActivity::AwaitingCommand => next.turns_without_progress.max(1),
+                    GoalConversationActivity::Quiet if !turn.called_tool => next
+                        .turns_without_progress
+                        .saturating_add(STALLED_CONTINUATION_COST),
                     _ => next.turns_without_progress.saturating_add(1),
                 };
             }

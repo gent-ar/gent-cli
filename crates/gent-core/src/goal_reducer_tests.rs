@@ -5,8 +5,8 @@ use gent_types::{
 
 use crate::goal_tests::active;
 use crate::{
-    GoalPursuitStep, GoalUserCommand, MAX_CONTINUATIONS_WITHOUT_PROGRESS, accounted_goal,
-    apply_user_command, next_pursuit_step,
+    GoalPursuitStep, GoalUserCommand, MAX_CONTINUATIONS_WITHOUT_PROGRESS,
+    MAX_STALLED_CONTINUATIONS, accounted_goal, apply_user_command, next_pursuit_step,
 };
 
 fn turn(ordinal: u64, phase: DurableTurnPhase) -> GoalTurnObservation {
@@ -26,6 +26,7 @@ fn turn(ordinal: u64, phase: DurableTurnPhase) -> GoalTurnObservation {
         held: false,
         withdrawn: false,
         tokens: 0,
+        called_tool: false,
         failure: None,
     }
 }
@@ -34,6 +35,118 @@ fn continuation(ordinal: u64, phase: DurableTurnPhase) -> GoalTurnObservation {
     GoalTurnObservation {
         continuation_of: Some("goal-1".into()),
         ..turn(ordinal, phase)
+    }
+}
+
+fn working(ordinal: u64) -> GoalTurnObservation {
+    GoalTurnObservation {
+        called_tool: true,
+        ..continuation(ordinal, DurableTurnPhase::Completed)
+    }
+}
+
+fn admitted_before_block(
+    mut goal: gent_types::GoalRecord,
+    answer: impl Fn(u64) -> GoalTurnObservation,
+) -> u64 {
+    let mut admitted = 0;
+    for ordinal in 3.. {
+        if next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 110)
+            != GoalPursuitStep::Admit
+        {
+            break;
+        }
+        admitted += 1;
+        goal = accounted_goal(
+            &goal,
+            &[answer(ordinal)],
+            GoalConversationActivity::Quiet,
+            110,
+        );
+    }
+    let GoalPursuitStep::Settle(blocked) =
+        next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 120)
+    else {
+        panic!("pursuit must end by blocking the goal");
+    };
+    assert_eq!(
+        (blocked.status, blocked.reason),
+        (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
+    );
+    admitted
+}
+
+#[test]
+fn goal_c9_continuations_answered_without_a_tool_block_the_goal_after_two() {
+    assert_eq!(
+        admitted_before_block(active(100), |ordinal| continuation(
+            ordinal,
+            DurableTurnPhase::Completed
+        )),
+        u64::from(MAX_STALLED_CONTINUATIONS)
+    );
+    assert_eq!(
+        admitted_before_block(active(100), working),
+        u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS)
+    );
+    assert_eq!(
+        admitted_before_block(active(100), |ordinal| if ordinal == 3 {
+            continuation(ordinal, DurableTurnPhase::Completed)
+        } else {
+            working(ordinal)
+        }),
+        u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS / MAX_STALLED_CONTINUATIONS + 1)
+    );
+    let stalled = accounted_goal(
+        &active(100),
+        &[continuation(3, DurableTurnPhase::Completed)],
+        GoalConversationActivity::Quiet,
+        110,
+    );
+    let twice = accounted_goal(
+        &stalled,
+        &[continuation(4, DurableTurnPhase::Completed)],
+        GoalConversationActivity::Quiet,
+        111,
+    );
+    let GoalPursuitStep::Settle(blocked) =
+        next_pursuit_step(&twice, &[], GoalConversationActivity::Quiet, 112)
+    else {
+        panic!("a second stalled continuation must block the goal");
+    };
+    let resumed = apply_user_command(
+        &blocked,
+        blocked.revision,
+        GoalUserCommand::Resume {
+            accounted_through_ordinal: blocked.accounted_through_ordinal,
+        },
+        113,
+    )
+    .unwrap();
+    assert_eq!(resumed.turns_without_progress, 0);
+    assert_eq!(
+        admitted_before_block(resumed, |ordinal| continuation(
+            ordinal + 10,
+            DurableTurnPhase::Completed
+        )),
+        u64::from(MAX_STALLED_CONTINUATIONS)
+    );
+    for activity in [
+        GoalConversationActivity::Working,
+        GoalConversationActivity::AwaitingAnswer {
+            ended_at_unix_seconds: 105,
+        },
+    ] {
+        let waited = accounted_goal(
+            &stalled,
+            &[continuation(4, DurableTurnPhase::Completed)],
+            activity,
+            110,
+        );
+        assert_eq!(
+            waited.turns_without_progress,
+            stalled.turns_without_progress + 1
+        );
     }
 }
 
@@ -67,7 +180,7 @@ fn goal_c6_every_unattended_continuation_turn_counts_toward_the_ceiling() {
     for ordinal in 3..3 + u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS) {
         goal = accounted_goal(
             &goal,
-            &[continuation(ordinal, DurableTurnPhase::Completed)],
+            &[working(ordinal)],
             GoalConversationActivity::Quiet,
             110,
         );

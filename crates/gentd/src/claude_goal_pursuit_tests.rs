@@ -1,4 +1,4 @@
-use gent_core::MAX_CONTINUATIONS_WITHOUT_PROGRESS;
+use gent_core::{MAX_CONTINUATIONS_WITHOUT_PROGRESS, MAX_STALLED_CONTINUATIONS};
 use gent_ports::PendingPermissionLedger;
 use gent_protocol::GoalFrame;
 use gent_types::{
@@ -16,7 +16,7 @@ fn tick(daemon: &mut FakeClaudeDaemon, driver: &GoalDriver, now: u64) -> usize {
 }
 
 #[test]
-fn claude_keeps_pursuing_through_its_live_stream_until_the_progress_ceiling() {
+fn claude_continuations_answered_only_in_text_block_the_goal_after_two() {
     let mut daemon = FakeClaudeDaemon::start();
     let (conversation, _) = daemon.conversation("pursuit");
     let seed = daemon.prompt(&conversation, "Remember CODE-GOAL", Send);
@@ -36,7 +36,7 @@ fn claude_keeps_pursuing_through_its_live_stream_until_the_progress_ceiling() {
         (blocked.status, blocked.reason),
         (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
     );
-    assert_eq!(admitted, usize::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS));
+    assert_eq!(admitted, usize::from(MAX_STALLED_CONTINUATIONS));
     let continuations = driver
         .turns()
         .into_iter()

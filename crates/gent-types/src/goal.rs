@@ -169,6 +169,7 @@ pub struct GoalTurnObservation {
     pub held: bool,
     pub withdrawn: bool,
     pub tokens: u64,
+    pub called_tool: bool,
     pub failure: Option<ProviderFailureClassification>,
 }
 

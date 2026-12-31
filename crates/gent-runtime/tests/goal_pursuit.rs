@@ -2,7 +2,9 @@ mod goal_support;
 #[path = "goal_support/usage_limit_resume.rs"]
 mod usage_limit_resume;
 
-use gent_core::{MAX_CONTINUATIONS_WITHOUT_PROGRESS, PROVIDER_ANSWER_SECONDS};
+use gent_core::{
+    MAX_CONTINUATIONS_WITHOUT_PROGRESS, MAX_STALLED_CONTINUATIONS, PROVIDER_ANSWER_SECONDS,
+};
 use gent_ports::{
     AgentChatPromptDispatchLedger, ConversationDelegationLedger, GoalLedger,
     NormalizedSessionBatchLedger,
@@ -480,18 +482,29 @@ fn the_token_budget_and_the_progress_ceiling_stop_pursuit() {
     assert!(tick.admitted.is_empty());
     assert_eq!(budget.current().status, GoalStatus::BudgetLimited);
 
-    let mut idle = Harness::new();
-    idle.set("Ship", None, 100);
-    for now in 0..u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS) {
-        assert_eq!(idle.tick(101 + now).admitted.len(), 1);
-        idle.complete(10);
+    for (calls_tools, ceiling) in [
+        (true, MAX_CONTINUATIONS_WITHOUT_PROGRESS),
+        (false, MAX_STALLED_CONTINUATIONS),
+    ] {
+        let mut idle = Harness::new();
+        idle.set("Ship", None, 100);
+        for now in 0..u64::from(ceiling) {
+            assert_eq!(idle.tick(101 + now).admitted.len(), 1);
+            let saved = idle.start_next();
+            if calls_tools {
+                idle.tool(&saved, &format!("read-{now}"), ToolPhase::Started);
+                idle.tool(&saved, &format!("read-{now}"), ToolPhase::Completed);
+            }
+            idle.work(&saved, 10);
+            idle.settle(&saved, DurableTurnPhase::Completed);
+        }
+        assert!(idle.tick(200).admitted.is_empty());
+        let blocked = idle.current();
+        assert_eq!(
+            (blocked.status, blocked.reason),
+            (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
+        );
     }
-    assert!(idle.tick(200).admitted.is_empty());
-    let blocked = idle.current();
-    assert_eq!(
-        (blocked.status, blocked.reason),
-        (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
-    );
 }
 
 #[test]
@@ -542,6 +555,7 @@ fn the_goal_survives_provider_switches_and_continues_on_the_selected_run() {
     let goal = harness.set("Ship across providers", None, 100);
     harness.tick(101);
     let claude = harness.start_next();
+    harness.tool(&claude, "read", ToolPhase::Completed);
     harness.work(&claude, 100);
     harness.settle(&claude, DurableTurnPhase::Completed);
     let codex_run = harness.switch(AgentChatProvider::Codex, "gpt-5.6");
@@ -561,6 +575,7 @@ fn the_goal_survives_provider_switches_and_continues_on_the_selected_run() {
     );
     let codex = harness.start_next_for(AgentChatProvider::Codex);
     assert!(codex.message.text.contains(&goal.binding.goal_id));
+    harness.tool(&codex, "edit", ToolPhase::Completed);
     harness.work(&codex, 200);
     harness.settle(&codex, DurableTurnPhase::Completed);
     let claurst_run = harness.switch(AgentChatProvider::Claurst, "qwen3-4b");

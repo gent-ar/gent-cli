@@ -80,10 +80,10 @@ pub(super) fn observe(
     rows.into_iter()
         .map(|row| {
             let phase = parse_phase(&row.phase)?;
-            let (tokens, failure) = if phase.is_terminal() {
+            let (tokens, called_tool, failure) = if phase.is_terminal() {
                 usage(connection, conversation_id, &row.run_id, &row.turn_id)?
             } else {
-                (0, None)
+                (0, false, None)
             };
             Ok(GoalTurnObservation {
                 ordinal: row.ordinal,
@@ -101,6 +101,7 @@ pub(super) fn observe(
                 held: row.held,
                 withdrawn: row.withdrawn,
                 tokens,
+                called_tool,
                 failure,
             })
         })
@@ -182,14 +183,15 @@ fn usage(
     conversation_id: &str,
     run_id: &str,
     turn_id: &str,
-) -> Result<(u64, Option<ProviderFailureClassification>), LedgerError> {
-    let tokens = connection
+) -> Result<(u64, bool, Option<ProviderFailureClassification>), LedgerError> {
+    let (tokens, called_tool) = connection
         .query_row(
             "SELECT \
-             COALESCE(SUM(CASE WHEN json_extract(payload, '$.type') = 'tokenUsage' THEN json_extract(payload, '$.usage.inputTokens') + json_extract(payload, '$.usage.outputTokens') + json_extract(payload, '$.usage.cacheReadTokens') + json_extract(payload, '$.usage.cacheCreationTokens') END), 0) \
+             COALESCE(SUM(CASE WHEN json_extract(payload, '$.type') = 'tokenUsage' THEN json_extract(payload, '$.usage.inputTokens') + json_extract(payload, '$.usage.outputTokens') + json_extract(payload, '$.usage.cacheReadTokens') + json_extract(payload, '$.usage.cacheCreationTokens') END), 0), \
+             COALESCE(MAX(json_extract(payload, '$.type') = 'toolActivity'), 0) \
              FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.turnId') = ?3",
             params![conversation_id, run_id, turn_id],
-            |row| row.get::<_, i64>(0),
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
         )
         .map_err(storage_error)?;
     let failure = connection
@@ -201,6 +203,7 @@ fn usage(
         .map_err(storage_error)?;
     Ok((
         u64::try_from(tokens).unwrap_or_default(),
+        called_tool,
         failure.as_deref().map(parse_failure),
     ))
 }

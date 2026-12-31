@@ -53,8 +53,16 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
   can search forever without moving the goal, and local models report no tokens, so neither
   signal can stop such a loop. One continuation is a whole agentic turn, so twenty is hours of
   real Claude or Codex work. A continuation answered by waiting for a command never raises the
-  count above one. The user resumes to grant twenty more. Clients label it "No progress
-  after several turns" and offer Resume.
+  count above one.
+  A stalled continuation counts as ten: its turn completed without a single tool call while
+  nothing the agent waits for runs or just ended (the conversation is quiet, GOAL-C1). So two
+  stalled continuations without the user block the goal, and a stall leaves ten turns for work
+  that calls tools. Such a turn did nothing: it read the whole context again to answer in text,
+  most often that it is done or blocked when it cannot or does not report so with
+  `gent_goal_update`. Every further continuation repeats that answer at full context cost. The
+  first stall is still continued once, because a model may describe its next step before taking
+  it. The bound never depends on the model reporting. The user resumes to grant twenty more.
+  Clients label it "No progress after several turns" and offer Resume.
 - GOAL-C7: Setting or resuming a goal while the conversation is quiescent starts work at once:
   the set or resume is the user's request to continue.
 - GOAL-C8: The goal reaches the provider only inside the continuation prompt. User prompts are
