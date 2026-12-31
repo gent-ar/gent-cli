@@ -101,6 +101,24 @@ paired idle-lock and health-check path as `gent update apply`; it never makes
 `gentd` self-updating. Only the signed installers enable it. `gent runtime activate`
 never does: the application that activates its bundled runtime also updates it.
 
+## Workflow shape
+
+Every job that does not consume another job's output starts at once: the
+`verify` prerequisites, the Node runtimes, the release `build` per target and
+the `staged release gate` per target. The gate runs the same ignored
+`staged_release_gate` test against the staged Claurst, built with the
+`release-gate` profile (the release profile without LTO or optimization) so it
+never waits for a fat-LTO test build. `package` waits for its target's build
+and the signed authority; `publish` waits for `verify`, every gate and every
+package.
+
+`gh workflow run release.yml --ref <branch>` rehearses the whole pipeline,
+signing included, and packages as `v0.0.0-dispatch`. `publish` and the
+published install smoke run only for a tag push, so a dispatch cannot create or
+change a GitHub release. The release build restores a dependency cache saved
+only by a dispatch on `main`; run one after a `Cargo.lock` or toolchain change
+to warm the next tag.
+
 ## Verify a downloaded archive
 
 First check the archive digest and manifest without network access:

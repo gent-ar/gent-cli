@@ -65,6 +65,12 @@ strip = true
 lto = true
 codegen-units = 1
 
+[profile.release-gate]
+inherits = "release"
+opt-level = 0
+lto = false
+codegen-units = 256
+
 [profile.dev]
 debug = "line-tables-only"
 

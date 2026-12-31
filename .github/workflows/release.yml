@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,10 +13,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0-dispatch' }}
+
 jobs:
   verify:
     name: release prerequisites
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98.1
@@ -24,12 +29,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Require a semantic version tag
+      - if: github.event_name == 'push'
+        name: Require a semantic version tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: >-
           python -c "import os,re,sys; sys.exit(not bool(re.fullmatch(r'v[0-9]+\\.[0-9]+\\.[0-9]+', os.environ['RELEASE_TAG'])))"
-      - name: Require tag and shipped binary versions to agree
+      - if: github.event_name == 'push'
+        name: Require tag and shipped binary versions to agree
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
@@ -97,8 +104,8 @@ jobs:
 
   node-runtime:
     name: node runtime (${{ matrix.target }})
-    needs: verify
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -142,6 +149,7 @@ jobs:
     name: sign ordinary provider authority
     needs: node-runtime
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -156,10 +164,65 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: ordinary-authority, path: authority/ordinary-authority.json, if-no-files-found: error }
 
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, suffix: "" }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, suffix: "" }
+          - { os: macos-15, target: aarch64-apple-darwin, suffix: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - name: Build release binaries
+        run: cargo build --locked --release -p gent-cli -p gentd --bins
+      - name: Collect the release binaries
+        shell: bash
+        run: tar -cf release-binaries.tar -C target/release gent${{ matrix.suffix }} gentd${{ matrix.suffix }} ${{ runner.os == 'Windows' && 'gent-launcher.exe' || '' }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "release-binaries-${{ matrix.target }}", path: release-binaries.tar, if-no-files-found: error }
+
+  gate:
+    name: staged release gate (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, suffix: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, suffix: "" }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, suffix: "" }
+          - { os: macos-15, target: aarch64-apple-darwin, suffix: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - if: runner.os == 'Windows'
+        name: Verify Windows installer activation
+        run: powershell -ExecutionPolicy Bypass -File tools/test-install-windows.ps1
+      - name: Gate the staged Claurst
+        shell: bash
+        run: |
+          python tools/stage-claurst-runtime.py --target "${{ matrix.target }}" --out-dir dist-runtime/claurst
+          python tools/test-staged-claurst-runtime.py --runtime-dir dist-runtime/claurst --target "${{ matrix.target }}"
+          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --profile release-gate -p gentd --bin gentd staged_release_gate -- --ignored
+
   package:
     name: package (${{ matrix.target }})
-    needs: authority
+    needs: [build, authority]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -174,33 +237,27 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip, suffix: .exe }
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.98.1
-        with:
-          components: rustfmt, clippy
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Derive deterministic package timestamp
         shell: bash
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-      - name: Build release binaries
-        run: cargo build --locked --release -p gent-cli -p gentd --bins
-      - if: runner.os == 'Windows'
-        name: Verify Windows installer activation
-        run: powershell -ExecutionPolicy Bypass -File tools/test-install-windows.ps1
+      - uses: actions/download-artifact@v4
+        with: { name: "release-binaries-${{ matrix.target }}" }
       - uses: actions/download-artifact@v4
         with: { name: "node-runtime-${{ matrix.target }}" }
       - uses: actions/download-artifact@v4
         with: { name: ordinary-authority, path: dist-runtime/authority }
-      - name: Stage the measured Node, Claurst and the signed authority
+      - name: Stage the release binaries, measured Node, Claurst and the signed authority
         shell: bash
         run: |
-          mkdir -p dist-runtime/authority
+          mkdir -p target/release dist-runtime/authority
+          tar -xf release-binaries.tar -C target/release
           tar -xf node-runtime.tar -C dist-runtime
           cp platform/authority/root-keys.json dist-runtime/authority/root-keys.json
           test -s dist-runtime/authority/ordinary-authority.json
           python tools/stage-claurst-runtime.py --target "${{ matrix.target }}" --out-dir dist-runtime/claurst
           python tools/test-staged-claurst-runtime.py --runtime-dir dist-runtime/claurst --target "${{ matrix.target }}"
-          GENT_STAGED_CLAURST="dist-runtime/claurst/claurst${{ matrix.suffix }}" cargo test --locked --release -p gentd staged_release_gate -- --ignored
       - name: Verify signed authority against the staged runtime with this target's gentd
         shell: bash
         env:
@@ -210,7 +267,7 @@ jobs:
       - name: Package binaries
         run: >-
           python tools/package-release.py --target-dir target/release --out-dir dist
-          --version "${{ github.ref_name }}" --target "${{ matrix.target }}"
+          --version "${{ env.RELEASE_VERSION }}" --target "${{ matrix.target }}"
           --format "${{ matrix.archive }}" --suffix "${{ matrix.suffix }}"
           --node-runtime-dir dist-runtime/node --claurst-runtime-dir dist-runtime/claurst
           --authority-release dist-runtime/authority/ordinary-authority.json
@@ -227,8 +284,10 @@ jobs:
 
   publish:
     name: publish GitHub release
-    needs: package
+    if: github.event_name == 'push'
+    needs: [verify, gate, package]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
@@ -277,6 +336,7 @@ jobs:
     name: published install smoke
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
