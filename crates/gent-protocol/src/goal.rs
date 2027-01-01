@@ -43,6 +43,12 @@ pub enum GoalFrame {
         goal_id: String,
         expected_revision: u64,
     },
+    Complete {
+        request_id: String,
+        conversation_id: AgentChatConversationId,
+        goal_id: String,
+        expected_revision: u64,
+    },
     Clear {
         request_id: String,
         conversation_id: AgentChatConversationId,
@@ -92,6 +98,7 @@ impl GoalFrame {
             Self::Set { request_id, .. }
             | Self::Pause { request_id, .. }
             | Self::Resume { request_id, .. }
+            | Self::Complete { request_id, .. }
             | Self::Clear { request_id, .. }
             | Self::Read { request_id, .. }
             | Self::Report { request_id, .. }
@@ -126,6 +133,12 @@ impl GoalFrame {
                 ..
             }
             | Self::Resume {
+                conversation_id,
+                goal_id,
+                expected_revision,
+                ..
+            }
+            | Self::Complete {
                 conversation_id,
                 goal_id,
                 expected_revision,

@@ -502,7 +502,7 @@ fn the_token_budget_and_the_progress_ceiling_stop_pursuit() {
         let blocked = idle.current();
         assert_eq!(
             (blocked.status, blocked.reason),
-            (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
+            (GoalStatus::Paused, GoalStatusReason::NoProgressLimit)
         );
     }
 }
@@ -589,4 +589,151 @@ fn the_goal_survives_provider_switches_and_continues_on_the_selected_run() {
         (current.status, current.tokens_used),
         (GoalStatus::Active, 300)
     );
+}
+
+fn reported(harness: &Harness, outcome: gent_types::GoalReportOutcome, now: u64) -> GoalStatus {
+    let goal_id = harness.current().binding.goal_id;
+    let result = harness
+        .goals
+        .report(&goal_id, outcome, None, harness.epoch, now)
+        .unwrap();
+    let gent_runtime::GoalResult::Goal(Some(goal)) = result else {
+        panic!("the report must be accepted");
+    };
+    goal.status
+}
+
+#[test]
+fn goal_f1_a_follow_up_sets_a_blocked_goal_aside_and_the_agent_resumes_it_in_that_turn() {
+    use gent_types::GoalReportOutcome::{Blocked, Resumed};
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness.tick(101);
+    let running = harness.start_next();
+    assert_eq!(reported(&harness, Blocked, 102), GoalStatus::Blocked);
+    harness.settle(&running, DurableTurnPhase::Completed);
+    let user = harness.user_prompt(AgentChatPromptDisposition::Send);
+    assert_eq!(harness.current().status, GoalStatus::SetAside);
+    let started = harness.start_next();
+    assert_eq!(started.message.message_id, user.message.message_id);
+    assert!(harness.tick(103).admitted.is_empty());
+    assert_eq!(reported(&harness, Resumed, 104), GoalStatus::Active);
+    assert!(harness.tick(105).admitted.is_empty());
+    harness.settle(&started, DurableTurnPhase::Completed);
+    assert_eq!(harness.tick(106).admitted.len(), 1);
+}
+
+#[test]
+fn goal_f1_a_goal_the_agent_leaves_aside_stays_quiet_and_can_still_be_completed_later() {
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness
+        .goals
+        .stop(&harness.conversation, harness.epoch, 101)
+        .unwrap();
+    for now in [102, 103] {
+        harness.user_prompt(AgentChatPromptDisposition::Send);
+        harness.complete(10);
+        assert!(harness.tick(now).admitted.is_empty());
+        assert_eq!(harness.current().status, GoalStatus::SetAside);
+    }
+    harness.user_prompt(AgentChatPromptDisposition::Send);
+    harness.start_next();
+    assert_eq!(
+        reported(&harness, gent_types::GoalReportOutcome::Complete, 104),
+        GoalStatus::Complete
+    );
+}
+
+#[test]
+fn goal_f4_a_prompt_queued_before_the_goal_settled_follows_it_up_when_it_starts() {
+    use gent_types::GoalReportOutcome::{Blocked, Complete};
+    for (outcome, settled) in [
+        (Blocked, GoalStatus::Blocked),
+        (Complete, GoalStatus::Complete),
+    ] {
+        let mut harness = Harness::new();
+        harness.set("Ship", None, 100);
+        harness.tick(101);
+        let running = harness.start_next();
+        harness.user_prompt(AgentChatPromptDisposition::Queue);
+        assert_eq!(reported(&harness, outcome, 102), settled);
+        harness.settle(&running, DurableTurnPhase::Completed);
+        assert_eq!(harness.current().status, settled);
+        harness.start_next();
+        match harness.goals.current(&harness.conversation).unwrap() {
+            gent_runtime::GoalResult::Goal(None) => assert_eq!(settled, GoalStatus::Complete),
+            gent_runtime::GoalResult::Goal(Some(goal)) => {
+                assert_eq!(
+                    (settled, goal.status),
+                    (GoalStatus::Blocked, GoalStatus::SetAside)
+                );
+            }
+            other => panic!("unexpected goal result {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn goal_f3_only_a_users_prompt_carries_the_goal_and_never_one_the_user_paused() {
+    let mut harness = Harness::new();
+    let goal = harness.set("Ship", None, 100);
+    harness.tick(101);
+    let continuation = harness.start_next();
+    let beside = |harness: &Harness, saved: &gent_types::AgentChatPromptSaved| {
+        gent_ports::AgentChatPromptDispatchLedger::goal_beside_user_prompt(
+            &harness.ledger,
+            &saved.message.message_id,
+        )
+        .unwrap()
+        .map(|goal| goal.status)
+    };
+    assert_eq!(beside(&harness, &continuation), None);
+    let user = harness.user_prompt(AgentChatPromptDisposition::Queue);
+    assert_eq!(beside(&harness, &user), Some(GoalStatus::Active));
+    harness
+        .goals
+        .control(
+            &harness.conversation,
+            &goal.binding.goal_id,
+            harness.current().revision,
+            GoalControl::Pause,
+            harness.epoch,
+            110,
+        )
+        .unwrap();
+    assert_eq!(beside(&harness, &user), None);
+}
+
+#[test]
+fn goal_f6_every_prompt_after_a_finished_goal_says_so_until_the_next_goal() {
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness.tick(101);
+    let running = harness.start_next();
+    reported(&harness, gent_types::GoalReportOutcome::Complete, 102);
+    harness.settle(&running, DurableTurnPhase::Completed);
+    for _ in 0..2 {
+        let prompt = harness.user_prompt(AgentChatPromptDisposition::Send);
+        harness.complete(10);
+        let goal = gent_ports::AgentChatPromptDispatchLedger::goal_beside_user_prompt(
+            &harness.ledger,
+            &prompt.message.message_id,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(goal.status, GoalStatus::Cleared);
+    }
+    harness
+        .goals
+        .set(
+            "next-goal",
+            &harness.conversation,
+            "Import".into(),
+            None,
+            harness.epoch,
+            110,
+        )
+        .unwrap();
+    assert_eq!(harness.current().status, GoalStatus::Active);
 }

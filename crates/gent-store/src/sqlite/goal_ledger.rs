@@ -11,6 +11,8 @@ use super::epoch::require_epoch;
 use super::queries::{append_event, host_ingress, storage_error};
 use super::{SqliteLedger, conversation_activity_ledger};
 
+#[path = "goal_follow_up.rs"]
+pub(super) mod follow_up;
 #[path = "goal_turns.rs"]
 pub(super) mod turns;
 
@@ -284,6 +286,7 @@ const fn status_name(status: GoalStatus) -> &'static str {
         GoalStatus::Blocked => "blocked",
         GoalStatus::UsageLimited => "usageLimited",
         GoalStatus::BudgetLimited => "budgetLimited",
+        GoalStatus::SetAside => "setAside",
         GoalStatus::Complete => "complete",
         GoalStatus::Cleared => "cleared",
     }

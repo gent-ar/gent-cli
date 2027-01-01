@@ -43,10 +43,10 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
   continue. Clients label it "Paused because the turn was interrupted" and offer Resume.
 - GOAL-C5: Stop pauses the goal (`userStopped`). Send now interrupts with a queued prompt that
   follows, so it never pauses the goal (`docs/agent-chat-turn-steer.md`).
-- GOAL-C6: `paused`, `blocked`, `usageLimited`, `budgetLimited`, `complete` and `cleared` goals
+- GOAL-C6: `paused`, `blocked`, `usageLimited`, `budgetLimited`, `setAside`, `complete` and `cleared` goals
   are never continued. Provider failures block the goal and a spent token budget limits it.
-- GOAL-C9: Twenty continuation turns in a row without the user block the goal
-  (`blocked`, reason `noProgressLimit`). Only the user proves the goal is still worth pursuing:
+- GOAL-C9: Twenty continuation turns in a row without the user pause the goal
+  (`paused`, reason `noProgressLimit`). Only the user proves the goal is still worth pursuing:
   a completed user prompt turn, a set or a resume resets the count (`turnsWithoutProgress`), and
   an agent report ends pursuit on its own. An automatic usage-limit resume the user turned on for
   that chat resumes the goal, so it resets the count too. Tool calls and tokens do not reset it: a weak model
@@ -56,26 +56,51 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
   count above one.
   A stalled continuation counts as ten: its turn completed without a single tool call while
   nothing the agent waits for runs or just ended (the conversation is quiet, GOAL-C1). So two
-  stalled continuations without the user block the goal, and a stall leaves ten turns for work
+  stalled continuations without the user pause the goal, and a stall leaves ten turns for work
   that calls tools. Such a turn did nothing: it read the whole context again to answer in text,
   most often that it is done or blocked when it cannot or does not report so with
-  `gent_goal_update`. Every further continuation repeats that answer at full context cost. The
+  `gent_goal_update`. So every continuation prompt first asks for that report. Every further continuation repeats that answer at full context cost. The
   first stall is still continued once, because a model may describe its next step before taking
   it. The bound never depends on the model reporting. The user resumes to grant twenty more.
-  Clients label it "No progress after several turns" and offer Resume.
+  Clients label it "Goal stopped without confirming it finished" and offer Mark goal done and
+  Resume.
 - GOAL-C7: Setting or resuming a goal while the conversation is quiescent starts work at once:
   the set or resume is the user's request to continue.
-- GOAL-C8: The goal reaches the provider only inside the continuation prompt. User prompts are
-  delivered unchanged while a goal is active.
+- GOAL-C8: The goal reaches the provider inside the continuation prompt and in the goal note of a
+  user prompt (GOAL-F3).
+
+## Follow-up rule
+
+The user's next message answers a stopped goal, so a goal never stays blocked behind a
+conversation that moved on.
+
+- GOAL-F1: A user prompt sets a stopped goal aside (`setAside`, reason `userContinued`) and
+  dismisses a `complete` one (`cleared`, same reason), in the transaction that saves the prompt.
+- GOAL-F2: It never changes an `active` goal, nor one the user paused (`userPaused`).
+- GOAL-F3: While the conversation has an unfinished goal the user did not pause, the provider
+  receives the user's text followed by a `<gent-goal-note>` with the objective and what the agent
+  may do. The note also follows an automatic usage-limit resume. The transcript, restores and
+  forks hold only the user's text. A slash command and a prompt that would pass the prompt limit
+  carry no note.
+- GOAL-F4: A prompt queued before the goal settled applies F1 when its dispatch starts.
+- GOAL-F5: A goal the agent leaves aside is never continued and never asks for attention. The
+  user resumes, completes or clears it at any time.
+- GOAL-F6: After a goal was completed and the user wrote on, every prompt carries a goal note
+  saying that the conversation has no goal and that the agent may set the next one for work that
+  needs several steps. It ends with the next goal, and never follows a goal the user cleared.
 
 ## Completion
 
 - GOAL-D1: A goal is achieved only when the agent says so: `gent_goal_update` with status
-  `complete` during a live turn of the goal's conversation (reason `modelCompleted`). Gentd never
+  `complete` during a live turn of the goal's conversation (reason `modelCompleted`), or when the
+  user marks it done (`complete` request, reason `userCompleted`). Gentd never
   infers completion from assistant text. `blocked` (reason `modelBlocked`, with a note) stops
   pursuit until the user resumes. The user stops pursuit with pause, Stop or clear.
 - GOAL-D2: A report is accepted only while the conversation has a live turn or a live child
   agent, including a provider-started turn; otherwise it is rejected `goalNoActiveTurn`.
+- GOAL-D3: The agent completes any unfinished goal. It resumes only a `setAside` goal (reason
+  `modelResumed`), so it never overrides a pause, and never restarts a goal without a newer user
+  message. A spent token budget refuses the resume with `goalBudgetExhausted`.
 
 ## Agent tools (`gent-goal` MCP server)
 
@@ -89,9 +114,13 @@ internal tools: they run without a permission prompt, like the `gent-chat` tools
   through the same `GoalService::set` path as `/goal`. It refuses with the tool code
   `goalAlreadySet` while the conversation has an unfinished goal (any status but `complete` and
   `cleared`) unless `replace` is `true`, which clears the old goal (`userReplaced`). Set a goal
-  only when the user asked for a persistent objective.
-- GOAL-M3: `gent_goal_update {status: complete|blocked, note?, goalId?}` reports on the
+  when the user asked for a persistent objective, or follows a finished goal with more work that
+  needs several steps. The server's MCP `instructions` say so, because clients may load tool
+  descriptions only on demand.
+- GOAL-M3: `gent_goal_update {status: complete|blocked|active, note?, goalId?}` reports on the
   conversation's goal. A `goalId` naming any other goal is refused `goalMissing`.
+- GOAL-M5: `gent_goal_update` is marked `anthropic/alwaysLoad`: an agent that first has to search
+  for it tends to report only in text, which settles nothing.
 - GOAL-M4: A refusal is an MCP tool error whose text is a JSON object `{"code", "message"}`.
   `code` is a `GoalRejectionCode` name, or one of the tool-only codes `goalAlreadySet` and
   `goalConversationMissing` (the server was launched without a conversation).

@@ -197,6 +197,18 @@ impl DispatchTransition {
     }
 }
 
+pub(super) fn launch(
+    ledger: &SqliteLedger,
+    message_id: &str,
+    coordinator_id: &str,
+    host_epoch: HostEpoch,
+) -> Result<(), LedgerError> {
+    let step = DispatchTransition::LAUNCH;
+    transition_with(ledger, message_id, coordinator_id, host_epoch, step, |tx| {
+        super::super::super::goal_ledger::follow_up::apply_at_launch(tx, message_id, host_epoch)
+    })
+}
+
 pub(super) fn transition(
     ledger: &SqliteLedger,
     message_id: &str,

@@ -170,7 +170,12 @@ fn only_the_chat_server_carries_guidance_and_it_fits_claude_codes_bound() {
     assert!(guidance.contains("gent_chat_history"));
     assert!(guidance.contains("gent_chat_run"));
     assert!(guidance.len() <= 4096);
-    assert!(initialized(Some("goal")).get("instructions").is_none());
+    let goal = initialized(Some("goal"));
+    assert!(
+        goal["instructions"]
+            .as_str()
+            .is_some_and(|text| text.contains("gent_goal_set"))
+    );
 }
 
 #[test]

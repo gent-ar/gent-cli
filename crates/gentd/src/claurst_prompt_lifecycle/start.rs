@@ -216,13 +216,15 @@ where
             .ledger
             .current_conversation_config(&saved.message.conversation_id)
             .map_err(DriveFailure::from)?;
+        let delivered = crate::provider_attachments::delivered_text(&self.ledger, &saved.message)
+            .map_err(DriveFailure::from)?;
         let message_text = match conversation_config
             .as_ref()
             .filter(|config| config.append_system_prompt)
             .and_then(|config| config.system_prompt.as_deref())
         {
-            Some(configured) => format!("{configured}\n\n{}", saved.message.text),
-            None => saved.message.text.clone(),
+            Some(configured) => format!("{configured}\n\n{delivered}"),
+            None => delivered,
         };
         let prompt = self.attachment_prompt(saved, &message_text, attachments, summarizer)?;
         let (context, boundary) = self.prompt_context(saved)?;

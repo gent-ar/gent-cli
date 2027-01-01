@@ -242,7 +242,8 @@ pub(super) fn validate_goal(records: &[FixtureFrame]) -> Result<(), String> {
                 GoalFrame::Clear { .. },
                 GoalFrame::Read { .. },
                 GoalFrame::Report { .. },
-                GoalFrame::Rejected { .. }
+                GoalFrame::Rejected { .. },
+                GoalFrame::Complete { .. }
             ]
         ))
     .then_some(())

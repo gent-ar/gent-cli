@@ -1,6 +1,6 @@
 use gent_types::{
     AgentChatPromptSaved, AgentChatProvider, AgentChatRunId, Command, DurableTurnPhase, Event,
-    HostEpoch, PromptHoldReason, ProviderPromptReadinessBinding,
+    GoalRecord, HostEpoch, PromptHoldReason, ProviderPromptReadinessBinding,
     ProviderPromptReadinessFailureBinding, Receipt, ReceiptId,
 };
 
@@ -8,6 +8,8 @@ use super::{AgentChatSteerTaken, PromptAdmission};
 use crate::LedgerError;
 
 pub trait AgentChatPromptDispatchLedger: Send + Sync {
+    fn goal_beside_user_prompt(&self, message_id: &str) -> Result<Option<GoalRecord>, LedgerError>;
+
     fn read_awaiting_agent_chat_prompts(
         &self,
         _: Option<&str>,

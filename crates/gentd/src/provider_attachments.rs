@@ -72,6 +72,16 @@ pub(crate) fn claude_content(attachments: &[ResolvedTurnAttachment]) -> Vec<Valu
 pub(crate) const PUBLIC_INPUT_LIMIT: usize = gent_types::MAX_PROMPT_BYTES
     - gent_drivers::conversation_context_input::MAX_FRESH_CONTEXT_INPUT_BYTES;
 
+pub(crate) fn delivered_text(
+    ledger: &impl gent_ports::AgentChatPromptDispatchLedger,
+    message: &gent_types::ConversationMessage,
+) -> Result<String, gent_ports::LedgerError> {
+    Ok(match ledger.goal_beside_user_prompt(&message.message_id)? {
+        Some(goal) => gent_core::prompt_with_goal_note(&message.text, &goal),
+        None => message.text.clone(),
+    })
+}
+
 pub(crate) fn prompt_with_files<'a>(
     prompt: &str,
     files: impl IntoIterator<Item = (&'a str, &'a str, &'a [u8])>,

@@ -22,8 +22,10 @@ pub(crate) enum GoalCommand {
     Set(SetArgs),
     #[command(about = "Pause work on the goal")]
     Pause(ControlArgs),
-    #[command(about = "Resume work on a paused goal")]
+    #[command(about = "Resume work on a stopped goal")]
     Resume(ControlArgs),
+    #[command(about = "Mark the goal as done")]
+    Complete(ControlArgs),
     #[command(about = "Remove the goal")]
     Clear(ControlArgs),
     #[command(about = "Show the conversation's goal as JSON")]
@@ -67,6 +69,7 @@ pub(crate) struct ShowArgs {
 enum Control {
     Pause,
     Resume,
+    Complete,
     Clear,
 }
 
@@ -92,6 +95,7 @@ pub(crate) async fn execute(
         }
         GoalCommand::Pause(args) => control(&mut stream, args, Control::Pause).await,
         GoalCommand::Resume(args) => control(&mut stream, args, Control::Resume).await,
+        GoalCommand::Complete(args) => control(&mut stream, args, Control::Complete).await,
         GoalCommand::Clear(args) => control(&mut stream, args, Control::Clear).await,
         GoalCommand::Show(args) => {
             exchange(
@@ -211,6 +215,12 @@ async fn control(
             expected_revision,
         },
         Control::Resume => GoalFrame::Resume {
+            request_id,
+            conversation_id,
+            goal_id,
+            expected_revision,
+        },
+        Control::Complete => GoalFrame::Complete {
             request_id,
             conversation_id,
             goal_id,

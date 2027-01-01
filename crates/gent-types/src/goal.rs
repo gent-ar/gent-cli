@@ -31,6 +31,7 @@ pub enum GoalStatus {
     Blocked,
     UsageLimited,
     BudgetLimited,
+    SetAside,
     Complete,
     Cleared,
 }
@@ -46,7 +47,11 @@ impl GoalStatus {
     pub const fn is_resumable(self) -> bool {
         matches!(
             self,
-            Self::Paused | Self::Blocked | Self::UsageLimited | Self::BudgetLimited
+            Self::Paused
+                | Self::Blocked
+                | Self::UsageLimited
+                | Self::BudgetLimited
+                | Self::SetAside
         )
     }
 }
@@ -60,8 +65,11 @@ pub enum GoalStatusReason {
     UserResumed,
     UserCleared,
     UserReplaced,
+    UserCompleted,
+    UserContinued,
     ModelCompleted,
     ModelBlocked,
+    ModelResumed,
     ProviderFailed,
     ProviderAuthentication,
     ProviderUsageLimit,
@@ -137,6 +145,7 @@ impl GoalRecord {
 pub enum GoalReportOutcome {
     Complete,
     Blocked,
+    Resumed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -4,10 +4,15 @@ use super::prompt_dispatch_readiness;
 use gent_ports::{AgentChatPromptDispatchLedger, LedgerError};
 use gent_types::{
     AgentChatPromptSaved, AgentChatProvider, AgentChatRunId, Command, DurableTurnPhase, Event,
-    HostEpoch, ProviderPromptReadinessBinding, ProviderPromptReadinessFailureBinding, Receipt,
+    GoalRecord, HostEpoch, ProviderPromptReadinessBinding, ProviderPromptReadinessFailureBinding,
+    Receipt,
 };
 
 impl AgentChatPromptDispatchLedger for SqliteLedger {
+    fn goal_beside_user_prompt(&self, message_id: &str) -> Result<Option<GoalRecord>, LedgerError> {
+        super::super::goal_ledger::follow_up::beside_prompt(&*self.read()?, message_id)
+    }
+
     fn read_awaiting_agent_chat_prompts(
         &self,
         run_id: Option<&str>,
@@ -89,7 +94,7 @@ impl AgentChatPromptDispatchLedger for SqliteLedger {
         coordinator_id: &str,
         host_epoch: HostEpoch,
     ) -> Result<(), LedgerError> {
-        helpers::transition(self, message_id, coordinator_id, host_epoch, Step::LAUNCH)
+        helpers::launch(self, message_id, coordinator_id, host_epoch)
     }
     fn confirm_agent_chat_prompt_started(
         &self,

@@ -67,17 +67,17 @@ fn admitted_before_block(
     let GoalPursuitStep::Settle(blocked) =
         next_pursuit_step(&goal, &[], GoalConversationActivity::Quiet, 120)
     else {
-        panic!("pursuit must end by blocking the goal");
+        panic!("pursuit must end by pausing the goal");
     };
     assert_eq!(
         (blocked.status, blocked.reason),
-        (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
+        (GoalStatus::Paused, GoalStatusReason::NoProgressLimit)
     );
     admitted
 }
 
 #[test]
-fn goal_c9_continuations_answered_without_a_tool_block_the_goal_after_two() {
+fn goal_c9_continuations_answered_without_a_tool_pause_the_goal_after_two() {
     assert_eq!(
         admitted_before_block(active(100), |ordinal| continuation(
             ordinal,
@@ -196,7 +196,7 @@ fn goal_c6_every_unattended_continuation_turn_counts_toward_the_ceiling() {
     else {
         panic!("a goal past its progress ceiling must settle");
     };
-    assert_eq!(blocked.status, GoalStatus::Blocked);
+    assert_eq!(blocked.status, GoalStatus::Paused);
     assert_eq!(blocked.reason, GoalStatusReason::NoProgressLimit);
     let next_ordinal = 3 + u64::from(MAX_CONTINUATIONS_WITHOUT_PROGRESS);
     let user_turn = accounted_goal(

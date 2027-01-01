@@ -37,6 +37,7 @@ pub enum GoalResult {
 pub enum GoalControl {
     Pause,
     Resume,
+    Complete,
     Clear,
 }
 
@@ -122,6 +123,7 @@ impl<L: GoalLedger> GoalService<L> {
         };
         let command = match control {
             GoalControl::Pause => GoalUserCommand::Pause,
+            GoalControl::Complete => GoalUserCommand::Complete,
             GoalControl::Clear => GoalUserCommand::Clear,
             GoalControl::Resume => GoalUserCommand::Resume {
                 accounted_through_ordinal: self
@@ -162,7 +164,11 @@ impl<L: GoalLedger> GoalService<L> {
             {
                 return Ok(GoalResult::Rejected(GoalRejection::NoActiveTurn));
             }
-            let next = match reported_goal(&current, outcome, note.clone(), now) {
+            let settled = self.settled_prefix(
+                &current.binding.conversation_id.0,
+                current.accounted_through_ordinal,
+            )?;
+            let next = match reported_goal(&current, outcome, note.clone(), settled, now) {
                 Ok(next) => next,
                 Err(rejection) => return Ok(GoalResult::Rejected(rejection)),
             };

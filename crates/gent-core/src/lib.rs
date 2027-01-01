@@ -9,6 +9,7 @@ mod conversation_activity;
 mod decision_settlement;
 mod file_patch;
 mod goal;
+mod goal_note;
 mod goal_pursuit;
 #[cfg(test)]
 mod goal_reducer_tests;
@@ -52,9 +53,10 @@ pub use file_patch::{
     patch_of_file, redo_file_patch, undo_file_patch,
 };
 pub use goal::{
-    GoalDraft, GoalRejection, GoalUserCommand, apply_user_command, create_goal, replaced_goal,
-    reported_goal, stopped_goal,
+    GoalDraft, GoalRejection, GoalUserCommand, apply_user_command, create_goal, followed_up_goal,
+    replaced_goal, reported_goal, stopped_goal,
 };
+pub use goal_note::{goal_concerns_user_prompt, prompt_with_goal_note};
 pub use goal_pursuit::{
     GoalPursuitStep, MAX_CONTINUATIONS_WITHOUT_PROGRESS, MAX_STALLED_CONTINUATIONS,
     PROVIDER_ANSWER_SECONDS, accounted_goal, blocked_admission, continuation_prompt,

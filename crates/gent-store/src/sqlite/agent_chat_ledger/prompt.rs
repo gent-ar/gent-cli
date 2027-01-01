@@ -130,6 +130,11 @@ pub(in crate::sqlite) fn save_in(
             transaction,
             &prompt.conversation_id.0,
         )?;
+        super::super::goal_ledger::follow_up::apply(
+            transaction,
+            &prompt.conversation_id.0,
+            prompt.host_epoch,
+        )?;
     }
     let message = insert_prompt(transaction, prompt, &run_id)?;
     attach_available(transaction, &message.turn_id, &prompt.attachment_ids)?;

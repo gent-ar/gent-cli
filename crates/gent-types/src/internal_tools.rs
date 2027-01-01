@@ -9,6 +9,15 @@ use crate::conversation_delegation::{
 mod goal;
 pub use goal::GOAL_SERVER_NAME;
 
+#[must_use]
+pub fn instruction(domain: &str) -> Option<&'static str> {
+    match domain {
+        "chat" => Some(CHAT_INSTRUCTION),
+        "goal" => Some(goal::GOAL_INSTRUCTION),
+        _ => None,
+    }
+}
+
 pub const CHAT_SERVER_NAME: &str = "gent-chat";
 
 pub const INTERNAL_SERVER_NAMES: [&str; 2] = [CHAT_SERVER_NAME, GOAL_SERVER_NAME];
@@ -270,14 +279,15 @@ mod tests {
     }
 
     #[test]
-    fn chat_tools_are_never_deferred_behind_tool_search() {
+    fn chat_tools_and_the_goal_report_are_never_deferred_behind_tool_search() {
         let chat = tools(Some("chat"));
         assert_eq!(chat.len(), 6);
         for tool in chat {
             assert_eq!(tool["_meta"][ALWAYS_LOAD], true, "{}", tool["name"]);
         }
         for tool in tools(Some("goal")) {
-            assert!(tool.get("_meta").is_none(), "{}", tool["name"]);
+            let loaded = tool["_meta"][ALWAYS_LOAD] == true;
+            assert_eq!(loaded, tool["name"] == "gent_goal_update", "{}", tool["name"]);
         }
     }
 }

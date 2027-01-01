@@ -21,6 +21,9 @@ pub(super) fn valid_reply(request: &GoalFrame, response: &GoalFrame) -> bool {
             | GoalFrame::Resume {
                 conversation_id, ..
             }
+            | GoalFrame::Complete {
+                conversation_id, ..
+            }
             | GoalFrame::Clear {
                 conversation_id, ..
             }

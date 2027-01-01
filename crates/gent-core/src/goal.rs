@@ -29,6 +29,7 @@ pub struct GoalDraft {
 pub enum GoalUserCommand {
     Pause,
     Resume { accounted_through_ordinal: u64 },
+    Complete,
     Clear,
 }
 
@@ -86,24 +87,23 @@ pub fn apply_user_command(
             now,
         )),
         GoalUserCommand::Pause => Err(GoalRejection::NotActive),
-        GoalUserCommand::Resume { .. } if !current.status.is_resumable() => {
-            Err(GoalRejection::NotResumable)
-        }
-        GoalUserCommand::Resume { .. } if current.budget_exhausted() => {
-            Err(GoalRejection::BudgetExhausted)
-        }
         GoalUserCommand::Resume {
             accounted_through_ordinal,
-        } => {
+        } => resumed(
+            current,
+            GoalStatusReason::UserResumed,
+            accounted_through_ordinal,
+            now,
+        ),
+        GoalUserCommand::Complete if current.status.is_terminal() => Err(GoalRejection::NotActive),
+        GoalUserCommand::Complete => {
             let mut next = transition(
                 current,
-                GoalStatus::Active,
-                GoalStatusReason::UserResumed,
+                GoalStatus::Complete,
+                GoalStatusReason::UserCompleted,
                 now,
             );
-            next.turns_without_progress = 0;
             next.note = None;
-            next.accounted_through_ordinal = accounted_through_ordinal;
             Ok(next)
         }
         GoalUserCommand::Clear if current.status == GoalStatus::Cleared => {
@@ -130,22 +130,77 @@ pub fn stopped_goal(current: &GoalRecord, now: u64) -> Option<GoalRecord> {
     })
 }
 
+#[must_use]
+pub fn followed_up_goal(current: &GoalRecord, now: u64) -> Option<GoalRecord> {
+    let status = match current.status {
+        GoalStatus::Active | GoalStatus::SetAside | GoalStatus::Cleared => return None,
+        GoalStatus::Paused if current.reason == GoalStatusReason::UserPaused => return None,
+        GoalStatus::Complete => GoalStatus::Cleared,
+        GoalStatus::Paused
+        | GoalStatus::Blocked
+        | GoalStatus::UsageLimited
+        | GoalStatus::BudgetLimited => GoalStatus::SetAside,
+    };
+    Some(transition(
+        current,
+        status,
+        GoalStatusReason::UserContinued,
+        now,
+    ))
+}
+
 pub fn reported_goal(
     current: &GoalRecord,
     outcome: GoalReportOutcome,
     note: Option<String>,
+    accounted_through_ordinal: u64,
     now: u64,
 ) -> Result<GoalRecord, GoalRejection> {
-    if current.status != GoalStatus::Active {
-        return Err(GoalRejection::NotActive);
-    }
-    let (status, reason) = match outcome {
-        GoalReportOutcome::Complete => (GoalStatus::Complete, GoalStatusReason::ModelCompleted),
-        GoalReportOutcome::Blocked => (GoalStatus::Blocked, GoalStatusReason::ModelBlocked),
+    let mut next = match outcome {
+        GoalReportOutcome::Complete if !current.status.is_terminal() => transition(
+            current,
+            GoalStatus::Complete,
+            GoalStatusReason::ModelCompleted,
+            now,
+        ),
+        GoalReportOutcome::Blocked if current.status == GoalStatus::Active => transition(
+            current,
+            GoalStatus::Blocked,
+            GoalStatusReason::ModelBlocked,
+            now,
+        ),
+        GoalReportOutcome::Resumed if current.status == GoalStatus::SetAside => resumed(
+            current,
+            GoalStatusReason::ModelResumed,
+            accounted_through_ordinal,
+            now,
+        )?,
+        GoalReportOutcome::Resumed => return Err(GoalRejection::NotResumable),
+        GoalReportOutcome::Complete | GoalReportOutcome::Blocked => {
+            return Err(GoalRejection::NotActive);
+        }
     };
-    let mut next = transition(current, status, reason, now);
     next.note = note;
     next.validate().map_err(|_| GoalRejection::InvalidValue)?;
+    Ok(next)
+}
+
+fn resumed(
+    current: &GoalRecord,
+    reason: GoalStatusReason,
+    accounted_through_ordinal: u64,
+    now: u64,
+) -> Result<GoalRecord, GoalRejection> {
+    if !current.status.is_resumable() {
+        return Err(GoalRejection::NotResumable);
+    }
+    if current.budget_exhausted() {
+        return Err(GoalRejection::BudgetExhausted);
+    }
+    let mut next = transition(current, GoalStatus::Active, reason, now);
+    next.turns_without_progress = 0;
+    next.note = None;
+    next.accounted_through_ordinal = accounted_through_ordinal;
     Ok(next)
 }
 

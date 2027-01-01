@@ -89,6 +89,17 @@ fn answer(
             expected_revision,
             GoalControl::Resume,
         ),
+        GoalFrame::Complete {
+            conversation_id,
+            goal_id,
+            expected_revision,
+            ..
+        } => (
+            conversation_id,
+            goal_id,
+            expected_revision,
+            GoalControl::Complete,
+        ),
         GoalFrame::Clear {
             conversation_id,
             goal_id,

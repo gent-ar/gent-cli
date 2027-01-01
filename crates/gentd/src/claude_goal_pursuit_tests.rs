@@ -16,7 +16,7 @@ fn tick(daemon: &mut FakeClaudeDaemon, driver: &GoalDriver, now: u64) -> usize {
 }
 
 #[test]
-fn claude_continuations_answered_only_in_text_block_the_goal_after_two() {
+fn claude_continuations_answered_only_in_text_pause_the_goal_after_two() {
     let mut daemon = FakeClaudeDaemon::start();
     let (conversation, _) = daemon.conversation("pursuit");
     let seed = daemon.prompt(&conversation, "Remember CODE-GOAL", Send);
@@ -34,7 +34,7 @@ fn claude_continuations_answered_only_in_text_block_the_goal_after_two() {
     let blocked = driver.current();
     assert_eq!(
         (blocked.status, blocked.reason),
-        (GoalStatus::Blocked, GoalStatusReason::NoProgressLimit)
+        (GoalStatus::Paused, GoalStatusReason::NoProgressLimit)
     );
     assert_eq!(admitted, usize::from(MAX_STALLED_CONTINUATIONS));
     let continuations = driver

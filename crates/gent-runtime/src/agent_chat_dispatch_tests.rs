@@ -11,6 +11,13 @@ use super::{
 struct Ledger(Arc<Mutex<u8>>);
 
 impl AgentChatPromptDispatchLedger for Ledger {
+    fn goal_beside_user_prompt(
+        &self,
+        _: &str,
+    ) -> Result<Option<gent_types::GoalRecord>, LedgerError> {
+        unreachable!("observer test must not read a goal")
+    }
+
     fn claim_agent_chat_prompt_dispatch(
         &self,
         _: &str,

@@ -136,7 +136,7 @@ pub fn next_pursuit_step(
     if current.turns_without_progress >= MAX_CONTINUATIONS_WITHOUT_PROGRESS {
         return GoalPursuitStep::Settle(transition(
             current,
-            GoalStatus::Blocked,
+            GoalStatus::Paused,
             GoalStatusReason::NoProgressLimit,
             now,
         ));
@@ -168,10 +168,11 @@ pub fn continuation_request_id(goal: &GoalRecord) -> String {
 pub fn continuation_prompt(goal: &GoalRecord) -> String {
     format!(
         "Continue autonomously toward the active Gent goal.\nObjective: {:?}\nGoal id: {}\n\
-         Take the next concrete step now. When the objective is fully achieved, call the \
+         First compare the objective with what is already done. If it is fully achieved, call the \
          `gent_goal_update` tool from the `gent-goal` MCP server with goalId \"{}\" and status \
-         \"complete\". If you cannot make further progress without the user, call it with status \
-         \"blocked\" and a short note explaining why. Obey Gent permissions and stop for required \
+         \"complete\" now. If you cannot make further progress without the user, call it with \
+         status \"blocked\" and a short note explaining why. Saying so only in text does not \
+         settle the goal. Otherwise take the next concrete step now. Obey Gent permissions and stop for required \
          user decisions. If you are only waiting for a running command, agent or chat, end your \
          turn without calling any tool and do not poll it: Gent continues you when it finishes.",
         goal.objective, goal.binding.goal_id, goal.binding.goal_id

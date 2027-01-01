@@ -97,8 +97,8 @@ fn initialized(domain: Option<&str>) -> Value {
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": "gent", "version": env!("CARGO_PKG_VERSION")}
     });
-    if domain == Some("chat") {
-        result["instructions"] = gent_types::internal_tools::CHAT_INSTRUCTION.into();
+    if let Some(instruction) = domain.and_then(gent_types::internal_tools::instruction) {
+        result["instructions"] = instruction.into();
     }
     result
 }

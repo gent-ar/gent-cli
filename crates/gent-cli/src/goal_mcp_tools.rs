@@ -51,7 +51,7 @@ async fn dispatch(
             {
                 return Err(refused(
                     "goalAlreadySet",
-                    "this conversation already has an unfinished goal; pass replace true only if the user asked to replace it",
+                    "this conversation already has an unfinished goal; pass replace true only if the user asked to replace it or moved on to different work",
                 ));
             }
             let objective = args
@@ -72,7 +72,13 @@ async fn dispatch(
             let outcome = match args.get("status").and_then(Value::as_str) {
                 Some("complete") => GoalReportOutcome::Complete,
                 Some("blocked") => GoalReportOutcome::Blocked,
-                _ => return Err(refused("goalInvalid", "status must be complete or blocked")),
+                Some("active") => GoalReportOutcome::Resumed,
+                _ => {
+                    return Err(refused(
+                        "goalInvalid",
+                        "status must be complete, blocked or active",
+                    ));
+                }
             };
             let goal = current
                 .filter(|goal| {

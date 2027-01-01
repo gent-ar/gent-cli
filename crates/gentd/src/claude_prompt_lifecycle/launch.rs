@@ -211,6 +211,7 @@ where
     D: ClaudePromptExecution + Clone,
     R: PublicProviderResolver,
 {
+    let text = crate::provider_attachments::delivered_text(&runtime.ledger(), message)?;
     let attachment_metadata = runtime
         .ledger()
         .turn_attachments(&message.turn_id)
@@ -220,7 +221,7 @@ where
             ))
         })?;
     if attachment_metadata.is_empty() {
-        return Ok((message.text.clone(), Vec::new()));
+        return Ok((text, Vec::new()));
     }
     let (attachment_root, _) = runtime.attachment_roots()?;
     let attachments = crate::provider_attachments::resolve(
@@ -236,7 +237,7 @@ where
     let workspace = runtime.workspace_for_run(&message.conversation_id, &message.run_id)?;
     Ok((
         crate::provider_attachments::prompt_with_files(
-            &message.text,
+            &text,
             crate::provider_attachments::turn_files(&attachments),
             std::path::Path::new(&workspace.canonical_path),
             crate::provider_attachments::PUBLIC_INPUT_LIMIT,
