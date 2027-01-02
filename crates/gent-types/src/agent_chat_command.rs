@@ -174,10 +174,6 @@ pub enum AgentChatCommandRejection {
     CommandRequiresProviderSession { name: String },
     #[error("the provider's commands are still loading; try /{name} again shortly")]
     CommandCatalogLoading { name: String },
-    #[error(
-        "/{name} is a command; invoke it through the command catalog instead of sending it as a prompt"
-    )]
-    SlashCommandRequiresInvoke { name: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -207,8 +203,7 @@ impl AgentChatCommandRejection {
             | Self::CommandRequiresConversation { name }
             | Self::CommandBlockedByActiveTurn { name }
             | Self::CommandRequiresProviderSession { name }
-            | Self::CommandCatalogLoading { name }
-            | Self::SlashCommandRequiresInvoke { name } => (name, None, None, None),
+            | Self::CommandCatalogLoading { name } => (name, None, None, None),
         };
         AgentChatCommandRejectionDetails {
             name: name.clone(),
@@ -229,7 +224,6 @@ impl AgentChatCommandRejection {
             Self::CommandArgumentsInvalid { .. } => "commandArgumentsInvalid",
             Self::CommandRequiresProviderSession { .. } => "commandRequiresProviderSession",
             Self::CommandCatalogLoading { .. } => "commandCatalogLoading",
-            Self::SlashCommandRequiresInvoke { .. } => "slashCommandRequiresInvoke",
         }
     }
 }

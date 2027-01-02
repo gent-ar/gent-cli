@@ -322,7 +322,7 @@ fn claude_catalog_classifies_builtins_skills_and_reserved_gent_names_while_codex
 }
 
 #[test]
-fn a_slash_prompt_is_rejected_before_any_turn_exists_but_a_path_is_a_prompt() {
+fn a_slash_prompt_outside_the_catalog_reaches_the_conversation() {
     let directory = tempfile::tempdir().unwrap();
     let runtime = runtime(directory.path());
     let conversation_id = create(
@@ -332,40 +332,14 @@ fn a_slash_prompt_is_rejected_before_any_turn_exists_but_a_path_is_a_prompt() {
         AgentChatProvider::Claude,
         "default",
     );
-    let send = |receipt: &str, text: &str, queued: bool| {
-        let (request_id, receipt_id) = (
-            AgentChatRequestId(receipt.into()),
-            ReceiptId(receipt.into()),
-        );
-        let (conversation_id, text, attachment_ids) =
-            (conversation_id.clone(), text.to_owned(), Vec::new());
-        runtime.agent_chat_intent(if queued {
-            AgentChatIntentFrame::QueuePrompt {
-                request_id,
-                receipt_id,
-                conversation_id,
-                text,
-                attachment_ids,
-            }
-        } else {
-            AgentChatIntentFrame::SendPrompt {
-                request_id,
-                receipt_id,
-                conversation_id,
-                text,
-                attachment_ids,
-            }
-        })
-    };
-    for (receipt, text, queued) in [
-        ("nope", "/nope", false),
-        ("context", "  /context now", true),
-    ] {
-        let error = send(receipt, text, queued).unwrap_err();
-        assert_eq!(error.code, "slashCommandRequiresInvoke");
-    }
-    assert!(transcript(&runtime, &conversation_id).is_empty());
-    assert!(send("path", "/Users/me/notes.md summarize", false).is_ok());
+    let sent = runtime.agent_chat_intent(AgentChatIntentFrame::SendPrompt {
+        request_id: AgentChatRequestId("nope".into()),
+        receipt_id: ReceiptId("nope".into()),
+        conversation_id: conversation_id.clone(),
+        text: "/nope now".into(),
+        attachment_ids: Vec::new(),
+    });
+    assert!(sent.is_ok());
     assert_eq!(transcript(&runtime, &conversation_id).len(), 1);
 }
 

@@ -80,21 +80,6 @@ impl RuntimeFacade {
         }
     }
 
-    pub(super) fn exchange_public_agent_chat_intent(
-        &self,
-        frame: AgentChatIntentFrame,
-    ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
-        if let AgentChatIntentFrame::SendPrompt { text, .. }
-        | AgentChatIntentFrame::QueuePrompt { text, .. }
-        | AgentChatIntentFrame::SendPromptWithTools { text, .. }
-        | AgentChatIntentFrame::QueuePromptWithTools { text, .. } = &frame
-            && let Some((name, _)) = gent_types::slash_command(text)
-        {
-            return Err(Rejection::SlashCommandRequiresInvoke { name: name.into() }.into());
-        }
-        self.exchange_agent_chat_intent(frame)
-    }
-
     fn command_scope(
         &self,
         conversation_id: Option<AgentChatConversationId>,

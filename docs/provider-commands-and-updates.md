@@ -14,7 +14,7 @@ own summarizer (`docs/providers/claurst.md` "Context compaction"); Claude
 observations that Gentd records once per turn as a "Context compacted" notice; rejections are typed
 `error` frames (`unknownCommand`, `unsupportedCommand`, `clientActionCommand`,
 `commandRequiresConversation`, `commandBlockedByActiveTurn`, `commandArgumentsInvalid`,
-`commandRequiresProviderSession`, `commandCatalogLoading`, `slashCommandRequiresInvoke`), not
+`commandRequiresProviderSession`, `commandCatalogLoading`), not
 `CommandInvoked` outcomes; the catalog carries `listing` and clients re-read while it is loading
 instead of a `commandCatalogChanged` delta. Retries are idempotent because the first invocation
 records its resolved intent as an `agentChatCommandResolved` event keyed by receipt. The terminal's
@@ -145,11 +145,10 @@ follow carries `commandCatalogChanged{revision}` so clients re-read. Nothing is 
 
 ### Enforcement rule
 
-Gentd rejects `SendPrompt`/`QueuePrompt` whose first token is command-shaped
-(`^/[A-Za-z0-9][A-Za-z0-9:_-]*(\s|$)`; `/Users/x` is not command-shaped) with
-`slashCommandRequiresInvoke{name, known}`. A client never sends an unrecognized slash command as
-prompt text: it resolves the token against the catalog, invokes or shows "Unknown command".
-Gentd enforces this too, so the TUI, the app, remote viewers and `gent "/x"` cannot diverge.
+A client resolves a command-shaped first token (`^/[A-Za-z0-9][A-Za-z0-9:_-]*(\s|$)`; `/Users/x`
+is not command-shaped) against the catalog and invokes a listed command. A name the catalog does
+not list may be a skill or command only the provider knows, so Gentd accepts it in `SendPrompt`
+and `QueuePrompt` as ordinary prompt text.
 
 ### Consumers
 

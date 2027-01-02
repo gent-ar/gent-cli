@@ -172,7 +172,6 @@ pub(super) fn validate_chat_rejections(records: &[FixtureFrame]) -> Result<(), S
         },
         AgentChatCommandRejection::CommandRequiresProviderSession { name: name() },
         AgentChatCommandRejection::CommandCatalogLoading { name: name() },
-        AgentChatCommandRejection::SlashCommandRequiresInvoke { name: name() },
     ];
     let expected: Vec<&str> = expected
         .into_iter()

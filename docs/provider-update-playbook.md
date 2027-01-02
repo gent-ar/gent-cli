@@ -198,7 +198,7 @@ Stop and ask the maintainer at the steps marked HUMAN. `W` is `release-work/<pro
    - Resume: stop and restart gentd, then ask about the first message. Only a restart forces
      `--resume`; later prompts reuse the live process. Confirm with
      `ps -axo command | grep -- --resume`.
-   - `chat send --text /nope` must fail with `slashCommandRequiresInvoke` and create no turn.
+   - `chat send --text /nope` must reach the provider as an ordinary prompt and create one turn.
      Once `gent` exposes `InvokeCommand`, also run `/compact` and one `providerNative` command.
    - Check `chat transcript` and `sqlite3 "file:W/data/gent.db?mode=ro" 'select phase from turns'`.
 9. **Evidence and signing.** The signed ordinary authority is built in CI, not by hand: the

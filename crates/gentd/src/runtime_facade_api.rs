@@ -64,7 +64,7 @@ impl RuntimeApi for RuntimeFacade {
         &self,
         frame: AgentChatIntentFrame,
     ) -> Result<Vec<AgentChatIntentFrame>, AgentChatIntentError> {
-        self.exchange_public_agent_chat_intent(frame)
+        self.exchange_agent_chat_intent(frame)
     }
     fn agent_chat_command(
         &self,
