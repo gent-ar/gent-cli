@@ -79,7 +79,9 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   by policy, writes fail in the sandbox, and a `fileChange` approval is refused (`PlanModeEdit`).
 - Rate limits: `account/rateLimits/updated` is remembered per driver; a `RateLimited` failure
   (`usageLimitExceeded`/`rateLimitExceeded`) carries `resetsAt` from the exhausted window
-  (`secondary` when only it is at 100%, otherwise `primary`).
+  (`secondary` when only it is at 100%, otherwise `primary`). `account/rateLimits/read` returns the same
+  shape as `rateLimits` and per limit in `rateLimitsByLimitId`; observed on 0.170.0 with the driver argv in 0.7 s
+  after the handshake, without a turn (`G:provider_auth_usage.rs`).
 
 - Task list: Codex registers its `update_plan` tool only when `tools.update_plan.enabled` is
   true (default false in 0.172.0), so the launch argv enables it. Accepted with clean stderr on

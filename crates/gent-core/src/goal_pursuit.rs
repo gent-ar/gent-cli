@@ -110,12 +110,9 @@ pub fn next_pursuit_step(
         }
         return GoalPursuitStep::Wait;
     }
-    let answered_a_continuation = current.turns_without_progress > 0;
     match activity {
         GoalConversationActivity::Working => return GoalPursuitStep::Wait,
-        GoalConversationActivity::AwaitingCommand if answered_a_continuation => {
-            return GoalPursuitStep::Wait;
-        }
+        _ if waits_for_command(current, activity) => return GoalPursuitStep::Wait,
         GoalConversationActivity::AwaitingAnswer {
             ended_at_unix_seconds: ended_at,
         } if (ended_at..ended_at + PROVIDER_ANSWER_SECONDS).contains(&now) => {
@@ -142,6 +139,13 @@ pub fn next_pursuit_step(
         ));
     }
     GoalPursuitStep::Admit
+}
+
+#[must_use]
+pub fn waits_for_command(goal: &GoalRecord, activity: GoalConversationActivity) -> bool {
+    goal.status == GoalStatus::Active
+        && goal.turns_without_progress > 0
+        && activity == GoalConversationActivity::AwaitingCommand
 }
 
 #[must_use]

@@ -122,6 +122,8 @@ pub struct LinkedConversations {
     pub children: Vec<LinkedConversationSummary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspace_peers: Vec<WorkspacePeer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_from: Option<crate::ConversationReference>,
 }
 
 #[must_use]

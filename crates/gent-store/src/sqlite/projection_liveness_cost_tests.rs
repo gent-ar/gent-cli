@@ -12,7 +12,7 @@ use gent_types::{
 };
 use rusqlite::{StatementStatus, params};
 
-use super::super::epoch::{FENCE, report_fenced_turns};
+use super::super::epoch::{FENCE, report_fenced_work};
 use super::super::run_live_status::WORK_FACTS;
 use super::super::{liveness::latest_turn_phase, provider_turn::NEXT_SEQUENCE};
 use super::{RECENT_ACTIVITY, live_turn_query};
@@ -183,7 +183,7 @@ fn costs(ledger: &SqliteLedger) -> Vec<(&'static str, i32)> {
     };
     vec![
         ("fence", write(FENCE, &[3])),
-        ("fencedTurns", write(&report_fenced_turns(), &[])),
+        ("fencedWork", write(&report_fenced_work(), &[])),
         ("liveTurn", steps(ledger, &live_turn_query(), [TARGET])),
         ("noLiveTurn", steps(ledger, &live_turn_query(), [IDLE])),
         (

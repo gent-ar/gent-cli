@@ -1,7 +1,7 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    DurableTurnPhase, GoalConversationActivity, GoalDispatchState, GoalTurnObservation,
-    ProviderFailureClassification,
+    AgentChatConversationGoal, DurableTurnPhase, GoalConversationActivity, GoalDispatchState,
+    GoalStatus, GoalTurnObservation, ProviderFailureClassification,
 };
 use rusqlite::{Connection, params};
 
@@ -108,6 +108,26 @@ pub(super) fn observe(
         .collect()
 }
 
+pub(in crate::sqlite) fn summary(
+    connection: &Connection,
+    conversation_id: &str,
+) -> Result<Option<AgentChatConversationGoal>, LedgerError> {
+    let Some(goal) = super::current(connection, conversation_id)?
+        .filter(|goal| goal.status != GoalStatus::Cleared)
+    else {
+        return Ok(None);
+    };
+    let waits_for_command = goal.status == GoalStatus::Active
+        && goal.turns_without_progress > 0
+        && !liveness::conversation_has_open_turn(connection, conversation_id)?
+        && gent_core::waits_for_command(&goal, activity(connection, conversation_id)?);
+    Ok(Some(AgentChatConversationGoal {
+        status: goal.status,
+        note: goal.note,
+        waits_for_command,
+    }))
+}
+
 pub(super) fn activity(
     connection: &Connection,
     conversation_id: &str,
@@ -119,7 +139,7 @@ pub(super) fn activity(
         .map(Option::unwrap_or_default)
     };
     if projection_liveness::live_turn(connection, conversation_id)?.is_some()
-        || projection_liveness::live_child(connection, conversation_id)?
+        || background_tools::any_child_open(connection, conversation_id)?
         || holds(&other_chats_working())?
     {
         return Ok(GoalConversationActivity::Working);

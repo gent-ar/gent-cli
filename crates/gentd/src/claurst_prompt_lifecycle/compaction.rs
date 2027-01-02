@@ -246,14 +246,9 @@ where
             .map_err(DriveFailure::from)?;
         let Some(mut request) = compaction.request else {
             return match fact {
-                ContextCompactionFact::Compacted { .. } => {
-                    self.settle(saved, DurableTurnPhase::Completed)?;
-                    self.runtime
-                        .after_prompt_settled(&saved.message.conversation_id)
-                        .await
-                        .map(|()| true)
-                        .map_err(DriveFailure::from)
-                }
+                ContextCompactionFact::Compacted { .. } => self
+                    .settle(saved, DurableTurnPhase::Completed)
+                    .map(|()| true),
                 ContextCompactionFact::Failed { .. } => {
                     self.settle(saved, DurableTurnPhase::Failed).map(|()| true)
                 }

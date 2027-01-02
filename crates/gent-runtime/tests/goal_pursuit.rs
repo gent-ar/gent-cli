@@ -6,7 +6,7 @@ use gent_core::{
     MAX_CONTINUATIONS_WITHOUT_PROGRESS, MAX_STALLED_CONTINUATIONS, PROVIDER_ANSWER_SECONDS,
 };
 use gent_ports::{
-    AgentChatPromptDispatchLedger, ConversationDelegationLedger, GoalLedger,
+    AgentChatPromptDispatchLedger, AgentChatReadLedger, ConversationDelegationLedger, GoalLedger,
     NormalizedSessionBatchLedger,
 };
 use gent_runtime::GoalControl;
@@ -174,6 +174,37 @@ fn goal_c1_a_running_server_never_holds_back_a_goal_that_works() {
     }
 }
 
+#[test]
+fn the_summary_tells_a_goal_that_waits_for_a_command_from_one_about_to_continue() {
+    let goal = |harness: &Harness| {
+        harness
+            .ledger
+            .read_agent_chat_summary(&harness.conversation.0)
+            .unwrap()
+            .goal
+            .unwrap()
+    };
+    let summaries = |harness: &Harness| {
+        harness
+            .ledger
+            .agent_chat_summary_changes(0, 100)
+            .unwrap()
+            .through_cursor
+    };
+    let (mut harness, launch) = waiting_for_commands(&["server"]);
+    assert_eq!(goal(&harness).status, GoalStatus::Active);
+    assert!(goal(&harness).waits_for_command);
+    let before = summaries(&harness);
+    harness.tool(&launch, "server", ToolPhase::Completed);
+    assert!(summaries(&harness) > before);
+    assert!(!goal(&harness).waits_for_command);
+    assert_eq!(harness.tick(105).admitted.len(), 1);
+    assert!(!goal(&harness).waits_for_command);
+    harness.complete(10);
+    assert_eq!(goal(&harness).status, GoalStatus::Active);
+    assert!(!goal(&harness).waits_for_command);
+}
+
 fn unix_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -201,6 +232,58 @@ fn goal_c1_the_turn_a_provider_takes_for_an_ended_command_is_its_continuation() 
     assert!(waits(&harness, ended));
     harness.provider_turn(&launch);
     assert_eq!(harness.tick(ended).admitted.len(), 1);
+}
+
+fn running_sub_agents(harness: &Harness) -> u32 {
+    harness
+        .ledger
+        .read_agent_chat_summary(&harness.conversation.0)
+        .unwrap()
+        .background_work
+        .map_or(0, |work| work.sub_agents)
+}
+
+#[test]
+fn goal_c1_a_sub_agent_that_outlives_its_parent_turn_holds_the_goal_until_it_ends() {
+    let mut harness = Harness::new();
+    harness.set("Ship", None, 100);
+    harness.tick(101);
+    let launch = harness.start_next();
+    harness.child(&launch, "helper", None);
+    harness.settle(&launch, DurableTurnPhase::Completed);
+    assert_eq!(running_sub_agents(&harness), 1);
+    for now in [102, 103] {
+        assert!(harness.tick(now).admitted.is_empty());
+    }
+
+    harness.child(&launch, "helper", Some(WorkPhase::Done));
+
+    assert_eq!(running_sub_agents(&harness), 0);
+    let late = unix_seconds() + PROVIDER_ANSWER_SECONDS;
+    assert_eq!(harness.tick(late).admitted.len(), 1);
+}
+
+#[test]
+fn goal_c1_a_background_agent_that_has_called_no_tool_yet_holds_the_goal_as_a_sub_agent() {
+    for name in ["Agent", "Task"] {
+        let mut harness = Harness::new();
+        harness.set("Ship", None, 100);
+        harness.tick(101);
+        let launch = harness.start_next();
+        harness.named_tool(&launch, "agent-helper", name, ToolPhase::Background);
+        harness.settle(&launch, DurableTurnPhase::Completed);
+        assert_eq!(running_sub_agents(&harness), 1, "{name}");
+        assert!(harness.tick(102).admitted.is_empty(), "{name}");
+
+        harness.child(&launch, "helper", None);
+        assert_eq!(running_sub_agents(&harness), 1, "{name}");
+        harness.child(&launch, "helper", Some(WorkPhase::Done));
+        harness.named_tool(&launch, "agent-helper", name, ToolPhase::Completed);
+
+        assert_eq!(running_sub_agents(&harness), 0, "{name}");
+        let late = unix_seconds() + PROVIDER_ANSWER_SECONDS;
+        assert_eq!(harness.tick(late).admitted.len(), 1, "{name}");
+    }
 }
 
 #[test]

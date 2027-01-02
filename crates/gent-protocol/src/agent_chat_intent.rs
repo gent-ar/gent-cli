@@ -113,6 +113,8 @@ pub enum AgentChatIntentFrame {
     ConversationDiscarded(crate::AgentChatDiscard),
     RenameConversation(crate::AgentChatRename),
     ConversationRenamed(crate::AgentChatRenamed),
+    CarryOverOpenTasks(crate::AgentChatCarryOver),
+    OpenTasksCarriedOver(crate::AgentChatCarriedOver),
     RunUserCommand(crate::AgentChatRunUserCommand),
     UserCommandStarted(crate::AgentChatUserCommandStarted),
     StopUserCommand(crate::AgentChatStopUserCommand),

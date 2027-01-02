@@ -76,20 +76,20 @@ pub(super) fn waiting_frame(
             supports(capabilities) && links_enabled(capabilities)
         }
         AgentChatIntentFrame::WarmProvider(_) => warm_enabled(capabilities),
-        AgentChatIntentFrame::DiscardConversation(_) => [
-            AGENT_CHAT_INTENTS_CAPABILITY,
-            gent_protocol::AGENT_CHAT_TEMPORARY_CONVERSATIONS_CAPABILITY,
-        ]
-        .iter()
-        .all(|required| {
-            capabilities
-                .0
-                .iter()
-                .any(|capability| capability == required)
-        }),
+        AgentChatIntentFrame::DiscardConversation(_)
+        | AgentChatIntentFrame::CarryOverOpenTasks(_) => {
+            negotiated(capabilities, AGENT_CHAT_INTENTS_CAPABILITY)
+                && negotiated_requirements(&frame)
+                    .iter()
+                    .all(|(required, _)| negotiated(capabilities, required))
+        }
         _ => false,
     };
     off_thread.then_some(frame)
+}
+
+fn negotiated(capabilities: &CapabilitySet, required: &str) -> bool {
+    capabilities.0.iter().any(|name| name == required)
 }
 
 fn warm_enabled(capabilities: &CapabilitySet) -> bool {
@@ -232,6 +232,10 @@ fn negotiated_requirements(
             gent_protocol::AGENT_CHAT_RENAME_CAPABILITY,
             "conversation rename was not negotiated",
         )],
+        AgentChatIntentFrame::CarryOverOpenTasks(_) => &[(
+            gent_protocol::AGENT_CHAT_CARRY_OVER_CAPABILITY,
+            "task carry-over was not negotiated",
+        )],
         AgentChatIntentFrame::RunUserCommand(_) | AgentChatIntentFrame::StopUserCommand(_) => &[(
             gent_protocol::AGENT_CHAT_USER_COMMAND_CAPABILITY,
             "user commands were not negotiated",
@@ -262,6 +266,7 @@ fn is_client_request(frame: &AgentChatIntentFrame) -> bool {
             | AgentChatIntentFrame::ArchiveConversation { .. }
             | AgentChatIntentFrame::DiscardConversation(_)
             | AgentChatIntentFrame::RenameConversation(_)
+            | AgentChatIntentFrame::CarryOverOpenTasks(_)
             | AgentChatIntentFrame::RunUserCommand(_)
             | AgentChatIntentFrame::StopUserCommand(_)
             | AgentChatIntentFrame::SteerQueuedPrompt { .. }

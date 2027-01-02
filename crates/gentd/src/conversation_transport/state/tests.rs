@@ -51,6 +51,34 @@ fn a_snooze_answers_with_the_new_state_and_a_past_one_with_its_code() {
 }
 
 #[test]
+fn the_summary_switches_start_on_and_change_one_at_a_time() {
+    let ledger = ledger();
+    let settings = |titles, recaps| ConversationStateFrame::ConversationSummarySettings {
+        request_id: "settings".into(),
+        titles,
+        recaps,
+    };
+    let change = |titles, recaps| ConversationStateFrame::ChangeConversationSummarySettings {
+        request_id: "settings".into(),
+        titles,
+        recaps,
+    };
+    let read = ConversationStateFrame::ReadConversationSummarySettings {
+        request_id: "settings".into(),
+    };
+    for (request, reply) in [
+        (read.clone(), settings(true, true)),
+        (change(None, Some(false)), settings(true, false)),
+        (change(Some(false), None), settings(false, false)),
+        (change(Some(true), None), settings(true, false)),
+        (read, settings(true, false)),
+    ] {
+        assert_eq!(exchange(&ledger, HostEpoch(1), request).unwrap(), reply);
+    }
+    assert!(exchange(&ledger, HostEpoch(1), settings(true, true)).is_err());
+}
+
+#[test]
 fn the_meter_reads_the_latest_recorded_limits() {
     let ledger = ledger();
     let limit = ProviderRateLimit {

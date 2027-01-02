@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use gent_ports::ClaurstPromptAttachment;
-use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
+use gent_runtime::conversation_summary_scheduler::CompletedTurn;
 use gent_store::SqliteLedger;
 use gent_types::{AgentChatPromptSaved, AttachmentMetadata};
 use sha2::{Digest, Sha256};
@@ -11,7 +11,6 @@ use crate::{
     claurst_acp_bridge::ClaurstBridgeHandle,
     claurst_local_readiness::ClaurstLocalReadinessService,
     claurst_local_runtime::ClaurstLocalRuntimeRequest,
-    claurst_metadata_summary::ClaurstMetadataSummaryRunner,
     claurst_runtime_factory::{ClaurstRuntimeFactory, ContextSummarizer},
     claurst_sandbox_stdio::ClaurstOwnedAcpStdio,
     claurst_standalone_owner::ClaurstStandaloneRuntime,
@@ -68,6 +67,7 @@ pub(crate) struct StandaloneClaurstRuntimeFactory {
     config: Option<StandaloneClaurstRuntimeConfig>,
     mcp_control: Option<crate::ordinary_lifecycle_control::OrdinaryLifecycleControl>,
     launching: tokio::sync::Mutex<()>,
+    summarizing: tokio::sync::Mutex<()>,
     active: tokio::sync::Mutex<std::collections::BTreeMap<String, ActiveRuntime>>,
 }
 
@@ -95,7 +95,7 @@ impl StandaloneClaurstRuntimeFactory {
         conversation_id: &str,
         background: gent_types::ToolPhase,
     ) -> Result<(), String> {
-        gent_ports::RunLifecycleFactLedger::end_background_tools(
+        gent_ports::RunLifecycleFactLedger::end_background_work(
             &self.ledger,
             conversation_id,
             background,
@@ -115,6 +115,7 @@ impl StandaloneClaurstRuntimeFactory {
             config,
             mcp_control: None,
             launching: tokio::sync::Mutex::new(()),
+            summarizing: tokio::sync::Mutex::new(()),
             active: tokio::sync::Mutex::new(std::collections::BTreeMap::new()),
         }
     }
@@ -164,14 +165,16 @@ impl ClaurstRuntimeFactory for Arc<StandaloneClaurstRuntimeFactory> {
             .await
     }
 
-    async fn after_prompt_settled(&self, conversation_id: &str) -> Result<(), String> {
-        crate::conversation_summary_log::log_failures(
-            "claurst",
-            conversation_id,
-            ConversationSummaryScheduler::new(self.ledger.clone(), ClaurstMetadataSummaryRunner)
-                .schedule(conversation_id),
-        );
-        Ok(())
+    fn after_prompt_completed(&self, turn: CompletedTurn) {
+        let factory = Self::clone(self);
+        tokio::spawn(async move {
+            let _one_at_a_time = factory.summarizing.lock().await;
+            crate::conversation_summary_log::log_failure(
+                "claurst",
+                &turn.conversation_id,
+                crate::claurst_conversation_summary::update(&factory.ledger, &factory, &turn).await,
+            );
+        });
     }
 
     async fn reap_idle(&self, now: std::time::Instant, busy: &[String]) -> Result<(), String> {

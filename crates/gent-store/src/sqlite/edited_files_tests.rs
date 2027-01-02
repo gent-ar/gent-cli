@@ -1,4 +1,4 @@
-use gent_ports::AgentChatReadLedger;
+use gent_ports::{AgentChatReadLedger, ConversationSummaryLedger};
 use gent_types::{
     ConversationActivityFact, ConversationActivityScope, HostEpoch, ToolActivity, ToolPhase,
 };
@@ -198,4 +198,24 @@ fn edits_of_turns_a_restore_hid_leave_the_list_and_a_later_edit_brings_the_file_
     );
     assert!(summaries(&ledger) > before);
     assert_eq!(edited(), ["undone.rs", "kept.rs"]);
+}
+
+#[test]
+fn a_summary_counts_each_file_a_turn_read_or_edited_once() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let turn = prepare(&ledger);
+    for (number, name, path) in [
+        (1, "Read", "/w/a"),
+        (2, "Read", "/w/a"),
+        (3, "Edit", "/w/a"),
+        (4, "Read", "/w/b"),
+        (5, "Write", "/w/c"),
+        (6, "Grep", "/w/d"),
+    ] {
+        let input = json!({"file_path": path});
+        call(&ledger, &turn, number, name, input, ToolPhase::Completed);
+    }
+    let files = |turns: &[String]| ledger.summary_files("conversation-a", turns).unwrap();
+    assert_eq!(files(std::slice::from_ref(&turn)), 3);
+    assert_eq!(files(&["another".into()]), 0);
 }

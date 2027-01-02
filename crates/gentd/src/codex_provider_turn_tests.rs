@@ -14,6 +14,9 @@ use gent_types::{
 
 use super::codex_warm_pool_tests::Pool;
 
+#[path = "codex_provider_turn_summary_tests.rs"]
+mod summaries;
+
 fn emit(pool: &mut Pool, run_id: &str, effects: Vec<CodexRunnerEffect>) {
     pool.runner
         .state

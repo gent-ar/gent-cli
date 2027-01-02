@@ -41,7 +41,7 @@ pub(super) const fn disposition(value: AgentChatPromptDisposition) -> &'static s
     }
 }
 
-pub(super) fn user_origin(prompt: &AgentChatPromptCreate) -> AgentChatPromptOrigin {
+pub(in crate::sqlite) fn user_origin(prompt: &AgentChatPromptCreate) -> AgentChatPromptOrigin {
     AgentChatPromptOrigin::User {
         client_request_id: Some(prompt.request_id.0.clone()),
     }

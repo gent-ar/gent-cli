@@ -61,6 +61,7 @@ fn require_workspace(summary: &AgentChatConversationSummary) -> Result<(), Agent
 pub(crate) fn admitted_conversation(frame: &AgentChatIntentFrame) -> Option<&str> {
     match frame {
         AgentChatIntentFrame::WarmProvider(warm) => Some(&warm.conversation_id.0),
+        AgentChatIntentFrame::CarryOverOpenTasks(carry) => Some(&carry.source_conversation_id.0),
         AgentChatIntentFrame::CreateLinkedConversation(create) => {
             Some(&create.parent_conversation_id.0)
         }

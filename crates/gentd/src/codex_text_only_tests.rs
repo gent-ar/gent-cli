@@ -13,7 +13,7 @@ use gent_ports::{
     ConversationSummaryRunner, PortError, PublicProviderResolver, PublicProviderRunError,
     SummaryText, TranscriptLedger,
 };
-use gent_runtime::conversation_summary_scheduler::ConversationSummaryScheduler;
+use gent_runtime::conversation_summary_scheduler::{CompletedTurn, ConversationSummaryScheduler};
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
@@ -266,7 +266,7 @@ fn a_codex_title_is_stored_when_its_answer_streams_and_then_arrives_whole() {
             &conversation,
             &NormalizedTranscriptAppend {
                 event_id: "answer".into(),
-                turn_id: saved.message.turn_id,
+                turn_id: saved.message.turn_id.clone(),
                 run_id: saved.run_id.0,
                 kind: NormalizedTranscriptKind::AssistantMessage,
                 text: "added".into(),
@@ -274,14 +274,17 @@ fn a_codex_title_is_stored_when_its_answer_streams_and_then_arrives_whole() {
             },
         )
         .unwrap();
+    let turn = CompletedTurn {
+        conversation_id: conversation.0.clone(),
+        turn_id: saved.message.turn_id.clone(),
+    };
     let codex = Codex::default();
-    let answer = r#"{"title":"Add a login","recap":""}"#;
+    let answer = r#"{"title":"Add a login"}"#;
     codex.0.lock().unwrap().turn = vec![delta(answer), message(answer), ended()];
     let root = tempfile::tempdir().unwrap();
-    let failures = ConversationSummaryScheduler::new(ledger.clone(), runner(&codex, root.path()))
-        .schedule("chat")
+    ConversationSummaryScheduler::new(ledger.clone())
+        .update(&turn, &runner(&codex, root.path()))
         .unwrap();
-    assert!(failures.is_empty(), "{failures:?}");
     let artifacts = ledger.list_conversation_artifacts("chat").unwrap();
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].text.as_deref(), Some("Add a login"));

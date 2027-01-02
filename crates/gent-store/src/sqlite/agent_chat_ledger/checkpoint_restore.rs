@@ -10,8 +10,8 @@ use serde_json::json;
 use super::super::super::agent_chat_runs::{self, NewRun, SelectionColumns};
 use super::super::super::queries::{find_receipt, insert_receipt, storage_error};
 use super::super::super::{
-    SqliteLedger, agent_chat_projection_ledger, agent_chat_queue_activity,
-    conversation_delegation_ledger, hidden_turns, liveness, usage_limit_resume,
+    SqliteLedger, agent_chat_projection_ledger, agent_chat_queue_activity, conversation_artifacts,
+    conversation_delegation_ledger, hidden_turns, liveness, task_facts, usage_limit_resume,
 };
 use super::super::fork::current_selection;
 use super::super::prompt_dispatch::require_open;
@@ -138,7 +138,9 @@ fn rewind(
         &restore.checkpoint_id,
         ordinal,
     )?;
+    conversation_artifacts::summaries::drop_undone_recap(transaction, conversation_id)?;
     conversation_delegation_ledger::forget_hidden(transaction, conversation_id)?;
+    task_facts::carry_overs::rematch(transaction, conversation_id)?;
     agent_chat_queue_activity::append_activity(
         transaction,
         format!("agent-chat-checkpoint-restored:{idempotency_key}"),

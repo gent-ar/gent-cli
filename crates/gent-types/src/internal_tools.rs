@@ -68,7 +68,8 @@ name is this conversation's own. A chat without a title yet has no name. workspa
 other recent chats of this workspace so you can recognize them, and nothing more: they are not \
 linked to this conversation, so do not message them, wait for them or read them. It also lists every \
 provider a new chat can run on, whether that provider is ready, and the model ids it offers, which \
-are the values gent_chat_create accepts for provider and model.";
+are the values gent_chat_create accepts for provider and model. carriedFrom names the conversation \
+whose open tasks were carried into this one; gent_chat_history can read it.";
 
 const RUN_DESCRIPTION: &str = "Delegate work to sub-agents on any provider and model and get \
 their answers back in this tool result, or, with mode async, in the background. Each task starts its own Gent chat, shown under this one, \
@@ -86,7 +87,7 @@ const HISTORY_DESCRIPTION: &str = "Read this conversation's stored history, newe
 earlier history was omitted from your context after a provider switch or a compaction. Entries in \
 a page are oldest first. To go further back, call again with beforeOrdinal set to the page's \
 earlierBeforeOrdinal; a page without it reaches the beginning. It reads this conversation and the \
-chats above it that led to its creation, and nothing else.";
+chats above it that led to its creation or whose tasks it carries on, and nothing else.";
 
 const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
@@ -287,7 +288,12 @@ mod tests {
         }
         for tool in tools(Some("goal")) {
             let loaded = tool["_meta"][ALWAYS_LOAD] == true;
-            assert_eq!(loaded, tool["name"] == "gent_goal_update", "{}", tool["name"]);
+            assert_eq!(
+                loaded,
+                tool["name"] == "gent_goal_update",
+                "{}",
+                tool["name"]
+            );
         }
     }
 }

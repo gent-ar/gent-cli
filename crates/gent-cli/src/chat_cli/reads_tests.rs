@@ -60,9 +60,8 @@ async fn summary_sends_only_a_typed_read_after_negotiation() {
     assert_eq!(
         summary(Some(directory.path().into()), true, "c1".into())
             .await
-            .unwrap()
-            .conversation_id,
-        "c1"
+            .unwrap(),
+        test_summary("c1")
     );
 }
 
@@ -178,6 +177,15 @@ fn test_summary(conversation_id: &str) -> AgentChatConversationSummary {
     AgentChatConversationSummary {
         account_id: None,
         open_tasks: None,
+        carried_to: None,
+        carried_from: None,
+        asks_user: false,
+        last_turn_cause: None,
+        last_turn_ended: None,
+        background_work: Some(gent_types::AgentChatBackgroundWork {
+            commands: 1,
+            sub_agents: 2,
+        }),
         goal: None,
         edited_files: Vec::new(),
         conversation_id: conversation_id.into(),

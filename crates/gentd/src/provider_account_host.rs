@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::Instant,
 };
 
 use gent_ports::Ledger;
@@ -17,11 +18,14 @@ use crate::{
 mod default_auth;
 #[path = "provider_account_removal.rs"]
 mod removal;
+#[path = "provider_account_usage.rs"]
+mod usage;
 
 pub(crate) struct ProviderAccountHost {
     accounts: ProviderAccounts,
     auth: StandaloneProviderAuthPort,
     ports: Mutex<HashMap<String, StandaloneProviderAuthPort>>,
+    usage_read_at: Mutex<Option<Instant>>,
     stop_idle: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -49,6 +53,7 @@ impl ProviderAccountHost {
             accounts,
             auth,
             ports: Mutex::default(),
+            usage_read_at: Mutex::default(),
             stop_idle: Box::new(stop_idle),
         }
     }
@@ -98,6 +103,9 @@ impl ProviderAccountHost {
                             .default_provider_accounts()
                             .map_err(ProviderAccountError::from)?,
                     ),
+                    standard_labels: ledger
+                        .standard_provider_labels()
+                        .map_err(ProviderAccountError::from)?,
                 }
             }
             ProviderAccountsFrame::SetDefaultProviderAccount {
@@ -131,11 +139,12 @@ impl ProviderAccountHost {
             ProviderAccountsFrame::RenameProviderAccount {
                 request_id,
                 receipt_id,
+                provider,
                 account_id,
                 label,
             } => {
                 let (receipt, account) = ledger
-                    .rename_provider_account(&receipt_id, host_epoch, &account_id, &label)
+                    .rename_provider_account(&receipt_id, host_epoch, provider, &account_id, &label)
                     .map_err(ProviderAccountError::from)?;
                 ProviderAccountsFrame::ProviderAccountSaved {
                     request_id,

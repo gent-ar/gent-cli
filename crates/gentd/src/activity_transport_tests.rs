@@ -129,15 +129,28 @@ impl RuntimeApi for ActivityRuntime {
         _: u64,
     ) -> Result<ConversationActivityRead, String> {
         Ok(ConversationActivityRead::Page(ConversationActivityPage {
-            facts: vec![ConversationActivityFact::TurnStarted {
-                scope: ConversationActivityScope {
-                    conversation_id: conversation_id.into(),
-                    run_id: run_id.into(),
-                    turn_id: "turn-1".into(),
-                    host_epoch: HostEpoch(4),
-                    cursor: 8,
+            facts: vec![
+                ConversationActivityFact::TurnStarted {
+                    scope: ConversationActivityScope {
+                        conversation_id: conversation_id.into(),
+                        run_id: run_id.into(),
+                        turn_id: "turn-1".into(),
+                        host_epoch: HostEpoch(4),
+                        cursor: 8,
+                    },
                 },
-            }],
+                ConversationActivityFact::Terminal {
+                    scope: ConversationActivityScope {
+                        conversation_id: conversation_id.into(),
+                        run_id: run_id.into(),
+                        turn_id: "turn-1".into(),
+                        host_epoch: HostEpoch(4),
+                        cursor: 9,
+                    },
+                    phase: gent_types::TurnPhase::Interrupted,
+                    cause: Some(gent_types::TurnTerminalCause::StorageFull),
+                },
+            ],
             next_after_cursor: None,
         }))
     }
@@ -291,4 +304,42 @@ async fn maintenance_report_requires_the_negotiated_authority_capability() {
     ));
     drop(client);
     assert!(task.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn a_client_of_the_released_version_gets_no_cause_it_cannot_read() {
+    let runtime = ActivityRuntime {
+        update_checks: false,
+        maintenance: false,
+    };
+    let request = serde_json::json!({
+        "type": "request",
+        "body": { "conversationId": "conversation-1", "runId": "run-1", "afterCursor": 0 }
+    });
+    for (capabilities, expected) in [
+        (vec![CONVERSATION_ACTIVITY_CAPABILITY], None),
+        (
+            vec![
+                CONVERSATION_ACTIVITY_CAPABILITY,
+                gent_protocol::CONVERSATION_BACKGROUND_WORK_CAPABILITY,
+            ],
+            Some(gent_types::TurnTerminalCause::StorageFull),
+        ),
+    ] {
+        let (mut reader, mut writer) = duplex(4096);
+        let capabilities = CapabilitySet(capabilities.into_iter().map(Into::into).collect());
+        assert!(
+            super::dispatch(&mut writer, &runtime, &capabilities, &request)
+                .await
+                .unwrap()
+        );
+        let ConversationActivityFrame::Facts(page) = read_json_frame(&mut reader).await.unwrap()
+        else {
+            panic!("expected the facts");
+        };
+        assert!(matches!(
+            &page.facts[1],
+            ConversationActivityFact::Terminal { cause, .. } if *cause == expected
+        ));
+    }
 }

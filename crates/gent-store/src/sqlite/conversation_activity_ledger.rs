@@ -9,6 +9,9 @@ use super::conversations::conversation_id_for_run;
 use super::hidden_turns::HiddenTurns;
 use super::queries::{find_run, storage_error};
 
+#[path = "stored_activity.rs"]
+pub(super) mod stored;
+
 const UNLIMITED: i64 = -1;
 
 impl ConversationActivityLedger for SqliteLedger {
@@ -42,7 +45,7 @@ pub(super) fn append(
 ) -> Result<(), LedgerError> {
     validate(connection, fact)?;
     let scope = activity_scope(fact);
-    let payload = encode(fact)?;
+    let payload = stored::text(fact).map_err(storage_error)?;
     let existing = first_row(
         connection,
         "SELECT payload FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND cursor = ?3",
@@ -149,7 +152,7 @@ fn page(
             Some(source) => historical
                 .remove(source)
                 .ok_or_else(|| LedgerError::Invariant("historical output source is absent".into())),
-            None => decode(payload).map_err(storage_error),
+            None => stored::fact(payload).map_err(storage_error),
         })
         .collect::<Result<Vec<_>, _>>()?;
     let next_after_cursor = (facts.len() > limit)
@@ -162,14 +165,4 @@ fn page(
         facts,
         next_after_cursor,
     })
-}
-
-fn decode(payload: &str) -> rusqlite::Result<ConversationActivityFact> {
-    serde_json::from_str(payload).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
-    })
-}
-
-fn encode(fact: &ConversationActivityFact) -> Result<String, LedgerError> {
-    serde_json::to_string(fact).map_err(storage_error)
 }

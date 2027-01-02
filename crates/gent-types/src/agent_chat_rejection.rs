@@ -66,6 +66,10 @@ pub enum AgentChatRejection {
     ProviderAccountInsideWorkspace,
     #[error("a workspace cannot be inside the added accounts")]
     WorkspaceInsideProviderAccounts,
+    #[error("the conversation is still running; carry its tasks over once it stops")]
+    CarryOverSourceRunning,
+    #[error("the conversation has no open tasks left to carry over")]
+    CarryOverNoOpenTasks,
 }
 
 impl AgentChatRejection {
@@ -106,6 +110,8 @@ impl AgentChatRejection {
             Self::ProviderAccountUnsupported => "providerAccountUnsupported",
             Self::ProviderAccountInsideWorkspace => "providerAccountInsideWorkspace",
             Self::WorkspaceInsideProviderAccounts => "workspaceInsideProviderAccounts",
+            Self::CarryOverSourceRunning => "carryOverSourceRunning",
+            Self::CarryOverNoOpenTasks => "carryOverNoOpenTasks",
         }
     }
 }

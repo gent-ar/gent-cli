@@ -30,7 +30,7 @@ END;
 DROP TRIGGER IF EXISTS agent_chat_live_turn_begun;
 CREATE TRIGGER agent_chat_live_turn_begun
 AFTER INSERT ON turns
-WHEN NEW.host_epoch IS NOT NULL
+WHEN NEW.host_epoch IS NOT NULL OR NEW.phase NOT IN ('completed', 'interrupted', 'cancelled', 'failed')
 BEGIN
     INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);
 END;
@@ -83,6 +83,33 @@ WHEN json_extract(NEW.payload, '$.type') = 'rootPhase'
           AND json_extract(f.payload, '$.turnId') = json_extract(NEW.payload, '$.turnId')
           AND json_extract(f.payload, '$.type') = 'rootPhase' AND f.cursor < NEW.cursor
         ORDER BY f.cursor DESC LIMIT 1
+    )
+BEGIN
+    INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);
+END;
+DROP TRIGGER IF EXISTS agent_chat_answer_after_turn;
+CREATE TRIGGER agent_chat_answer_after_turn
+AFTER INSERT ON agent_chat_transcript_events
+WHEN NEW.kind = 'assistantMessage' AND EXISTS (SELECT 1 FROM turns WHERE turn_id = NEW.turn_id AND phase = 'completed' AND host_epoch IS NOT NULL)
+BEGIN
+    INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);
+END;
+DROP TRIGGER IF EXISTS agent_chat_background_work_changed;
+CREATE TRIGGER agent_chat_background_work_changed
+AFTER INSERT ON conversation_activity_facts
+WHEN json_extract(NEW.payload, '$.type') IN ('subagentStarted', 'userCommand')
+    OR json_extract(NEW.payload, '$.type') = 'workPhase'
+        AND json_extract(NEW.payload, '$.kind') = 'subagent'
+        AND json_extract(NEW.payload, '$.phase') IN ('done', 'failed', 'interrupted')
+    OR json_extract(NEW.payload, '$.type') = 'toolActivity' AND (
+        json_extract(NEW.payload, '$.activity.phase') = 'background'
+        OR EXISTS (
+            SELECT 1 FROM conversation_activity_facts f
+            WHERE f.conversation_id = NEW.conversation_id AND f.cursor < NEW.cursor
+              AND json_extract(f.payload, '$.type') = 'toolActivity'
+              AND json_extract(f.payload, '$.activity.toolUseId') = json_extract(NEW.payload, '$.activity.toolUseId')
+              AND json_extract(f.payload, '$.activity.phase') = 'background'
+        )
     )
 BEGIN
     INSERT INTO agent_chat_summary_states (conversation_id) VALUES (NEW.conversation_id);

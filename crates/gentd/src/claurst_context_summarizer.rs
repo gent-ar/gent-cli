@@ -1,11 +1,12 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use gent_drivers::conversation_context_summary::{SummaryRequest, summary_text};
+use gent_drivers::conversation_context_summary::{
+    SUMMARY_MAX_TOKENS, SummaryRequest, summary_text,
+};
 use gent_types::ContextCompactionFailure;
 use serde_json::{Value, json};
 
-const SUMMARY_MAX_TOKENS: u32 = 1_024;
 const SUMMARY_PROMPT_RESERVE_TOKENS: u32 = 512;
 const BYTES_PER_TOKEN: usize = 3;
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(300);
@@ -25,6 +26,10 @@ pub(crate) struct ContextSummary {
 #[async_trait]
 pub(crate) trait ContextSummarizer: Send + Sync + std::fmt::Debug {
     fn window(&self) -> LocalContextWindow;
+
+    fn stops_when_dropped(&self) -> bool {
+        true
+    }
 
     async fn summarize(
         &self,
@@ -81,6 +86,10 @@ impl ContextSummarizer for LlamaContextSummarizer {
         }
     }
 
+    fn stops_when_dropped(&self) -> bool {
+        self.contained_model.is_none()
+    }
+
     async fn summarize(
         &self,
         request: SummaryRequest,
@@ -122,7 +131,7 @@ pub(crate) fn completion_body(model: &str, request: &SummaryRequest) -> Value {
             {"role": "system", "content": request.instructions},
             {"role": "user", "content": request.content},
         ],
-        "max_tokens": SUMMARY_MAX_TOKENS,
+        "max_tokens": request.max_tokens,
         "temperature": 0.2,
         "stream": false,
         "chat_template_kwargs": {"gent_instructions": "", "enable_thinking": false},

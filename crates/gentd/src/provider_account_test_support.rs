@@ -112,10 +112,14 @@ impl FakeProviders {
 }
 
 fn script(directory: &Path, provider: &str, variable: &str) -> PathBuf {
-    let (signed_in, signed_out) = if provider == "claude" {
-        (r#"{"loggedIn":true}"#, r#"{"loggedIn":false}"#)
+    let (signed_in, signed_out, usage) = if provider == "claude" {
+        (
+            r#"{"loggedIn":true}"#,
+            r#"{"loggedIn":false}"#,
+            "--input-format",
+        )
     } else {
-        ("Logged in using ChatGPT", "Not logged in")
+        ("Logged in using ChatGPT", "Not logged in", "app-server")
     };
     #[cfg(windows)]
     let (name, source) = (
@@ -126,6 +130,9 @@ fn script(directory: &Path, provider: &str, variable: &str) -> PathBuf {
              if \"%1\"==\"--version\" echo provider 1.2.3& exit /b 0\r\n\
              if \"%2\"==\"status\" if exist \"%{variable}%\\signed-in\" echo {signed_in}& exit /b 0\r\n\
              if \"%2\"==\"status\" echo {signed_out}& exit /b 1\r\n\
+             set usage=%{variable}%\\usage.json\r\n\
+             if \"%{variable}%\"==\"\" set usage=%~dp0{provider}-usage.json\r\n\
+             if \"%1\"==\"{usage}\" if exist \"%usage%\" type \"%usage%\"& findstr x >nul& exit /b 0\r\n\
              if exist \"%~dp0logout-fails\" if \"%1\"==\"logout\" exit /b 1\r\n\
              if exist \"%~dp0logout-fails\" if \"%2\"==\"logout\" exit /b 1\r\n\
              :wait\r\n\
@@ -145,6 +152,9 @@ fn script(directory: &Path, provider: &str, variable: &str) -> PathBuf {
              if [ \"$2\" = status ]; then\n\
              [ -f \"${variable}/signed-in\" ] && echo '{signed_in}' && exit 0\n\
              echo '{signed_out}'; exit 1; fi\n\
+             usage=\"$(dirname \"$0\")/{provider}-usage.json\"\n\
+             [ -n \"${variable}\" ] && usage=\"${variable}/usage.json\"\n\
+             if [ \"$1\" = \"{usage}\" ] && [ -f \"$usage\" ]; then cat \"$usage\"; cat > /dev/null; exit 0; fi\n\
              if [ -f \"$(dirname \"$0\")/logout-fails\" ]; then exit 1; fi\n\
              while [ -f \"$(dirname \"$0\")/logout-waits\" ]; do sleep 0.05; done\n\
              if [ \"$1\" = logout ] || [ \"$2\" = logout ]; then rm -f \"${variable}/signed-in\"; exit 0; fi\n\

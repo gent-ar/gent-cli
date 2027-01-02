@@ -154,8 +154,8 @@ fn settling_a_turn_looks_up_each_tool_and_each_subagent_directly() {
         (
             OPEN_CHILDREN,
             vec![
-                "s USING INDEX conversation_activity_facts_by_type",
-                "g USING INDEX conversation_activity_facts_by_type",
+                "s USING INDEX conversation_activity_facts_by_child",
+                "g USING INDEX conversation_activity_facts_by_child_work",
             ],
         ),
     ] {

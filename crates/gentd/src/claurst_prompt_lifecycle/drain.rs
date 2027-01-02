@@ -161,9 +161,12 @@ where
                     .map_err(DriveFailure::from);
                 self.remember_storage_failure(saved.clone(), settled)?;
                 if terminal_phase == DurableTurnPhase::Completed {
-                    self.runtime
-                        .after_prompt_settled(&saved.message.conversation_id)
-                        .await?;
+                    self.runtime.after_prompt_completed(
+                        gent_runtime::conversation_summary_scheduler::CompletedTurn {
+                            conversation_id: saved.message.conversation_id.clone(),
+                            turn_id: saved.message.turn_id.clone(),
+                        },
+                    );
                     self.follow_background(source_id, saved).await;
                 } else {
                     self.runtime

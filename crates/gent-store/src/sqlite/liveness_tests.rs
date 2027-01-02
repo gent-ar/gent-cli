@@ -15,6 +15,7 @@ const SEED: &str = "PRAGMA foreign_keys = OFF;
     DELETE FROM agent_chat_projection_turns;
     DROP TRIGGER agent_chat_live_turn_begun;
     DROP TRIGGER agent_chat_live_turn_changed;
+    DROP TRIGGER agent_chat_answer_after_turn;
     ALTER TABLE turns DROP COLUMN host_epoch;
     ALTER TABLE host_state DROP COLUMN epoch_floor;
     UPDATE gent_schema SET identity = 'gent-fresh-schema-v36';";

@@ -15,7 +15,8 @@ pub use selection_update::{
     AgentChatSelectionSettlement,
 };
 pub use summary_facts::{
-    AgentChatConversationGoal, AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks,
+    AgentChatBackgroundWork, AgentChatConversationGoal, AgentChatOpenTask, AgentChatOpenTaskState,
+    AgentChatOpenTasks, AgentChatRunState, AgentChatTurnEnd,
 };
 
 /// A public provider choice supported by the agent-chat surface.
@@ -171,6 +172,18 @@ pub struct AgentChatConversationSummary {
     pub goal: Option<AgentChatConversationGoal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edited_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_to: Option<crate::CarriedTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_from: Option<crate::ConversationReference>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks_user: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_turn_cause: Option<crate::TurnTerminalCause>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_turn_ended: Option<AgentChatTurnEnd>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_work: Option<AgentChatBackgroundWork>,
 }
 
 /// A run visible to a chat client without exposing a provider-native session.
@@ -183,18 +196,6 @@ pub struct AgentChatRun {
     pub state: AgentChatRunState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
-}
-
-/// A normalized run state for an agent-chat client.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub enum AgentChatRunState {
-    Idle,
-    Running,
-    WaitingForUser,
-    Completed,
-    Interrupted,
-    Failed,
 }
 
 /// The complete read model for one selected conversation.

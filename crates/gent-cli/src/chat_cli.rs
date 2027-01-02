@@ -8,6 +8,7 @@ use serde_json::Value;
 mod archive;
 mod arguments;
 mod attachments;
+mod carry_over;
 pub(crate) mod containment;
 pub(crate) mod continuation;
 mod exchange;
@@ -58,6 +59,8 @@ pub(crate) enum ChatCommand {
     Archive(archive::ArchiveArgs),
     #[command(about = "Name a conversation, or return it to its automatic title")]
     Rename(rename::RenameArgs),
+    #[command(about = "Carry a stopped conversation's open tasks into a new conversation")]
+    CarryOver(carry_over::CarryOverArgs),
     #[command(
         about = "Send a turn again from Gent's saved history after its provider session was lost"
     )]

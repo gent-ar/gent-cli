@@ -1,6 +1,6 @@
 //! Capability-gated IPC for durable, provider-neutral `/goal` operations.
 
-use gent_protocol::{GOAL_CAPABILITY, GoalFrame, write_json_frame};
+use gent_protocol::{GOAL_CAPABILITY, GoalFrame, reads_only_released_values, write_json_frame};
 use gent_types::CapabilitySet;
 use serde_json::Value;
 use tokio::io::AsyncWrite;
@@ -31,7 +31,15 @@ where
         write_error(stream, "invalidGoal", "goal request is invalid").await?;
         return Ok(true);
     }
-    let reply = off_runtime(runtime, move |runtime| runtime.goal(frame)).await?;
+    let mut reply = off_runtime(runtime, move |runtime| runtime.goal(frame)).await?;
+    if let GoalFrame::Goal {
+        goal: Some(goal), ..
+    } = &mut reply
+        && reads_only_released_values(capabilities)
+        && let Some(released) = goal.released()
+    {
+        *goal = released;
+    }
     write_json_frame(stream, &reply).await?;
     Ok(true)
 }

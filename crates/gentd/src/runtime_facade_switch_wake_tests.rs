@@ -11,7 +11,7 @@ use super::{facade_with_hosts, root};
 use crate::{api::RuntimeApi, ordinary_lifecycle_router::OrdinaryLifecycleHost};
 
 #[derive(Debug)]
-struct Claude(mpsc::Sender<()>);
+pub(super) struct Claude(pub(super) mpsc::Sender<()>);
 
 impl OrdinaryLifecycleHost for Claude {
     fn provider(&self) -> AgentChatProvider {

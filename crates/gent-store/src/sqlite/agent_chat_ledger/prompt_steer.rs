@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use super::super::super::SqliteLedger;
 use super::super::super::agent_chat_queue_activity::{append, release};
 use super::super::super::queries::storage_error;
-use super::super::super::turn_terminal::steered;
+use super::super::super::turn_terminal::cause::steered;
 use super::helpers::{saved, valid_owner};
 use super::require_open;
 use super::steer_waiting::{joining_in_order, waiting_in_order};

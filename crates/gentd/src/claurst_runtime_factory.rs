@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use gent_runtime::conversation_summary_scheduler::CompletedTurn;
 use gent_types::{AgentChatPromptSaved, AttachmentMetadata};
 
 #[path = "claurst_context_summarizer.rs"]
@@ -28,9 +29,7 @@ pub(crate) trait ClaurstRuntimeFactory: Send + Sync + std::fmt::Debug + 'static 
     ) -> Result<(), String> {
         Ok(())
     }
-    async fn after_prompt_settled(&self, _: &str) -> Result<(), String> {
-        Ok(())
-    }
+    fn after_prompt_completed(&self, _: CompletedTurn) {}
     async fn reap_idle(&self, _now: std::time::Instant, _busy: &[String]) -> Result<(), String> {
         Ok(())
     }

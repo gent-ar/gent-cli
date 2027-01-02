@@ -41,6 +41,17 @@ pub fn normalize_public_frame(provider: PublicProvider, frame: &Value) -> Vec<Pu
 }
 
 #[must_use]
+pub fn account_rate_limits(
+    provider: PublicProvider,
+    response: &Value,
+) -> Option<Vec<gent_types::ProviderRateLimit>> {
+    match provider {
+        PublicProvider::Claude => claude_protocol::account_rate_limits(response),
+        PublicProvider::Codex => codex_protocol::rate_limits::account_rate_limits(response),
+    }
+}
+
+#[must_use]
 pub fn replay_public_frames(provider: PublicProvider, frames: &[Value]) -> Vec<PublicWireFact> {
     frames
         .iter()

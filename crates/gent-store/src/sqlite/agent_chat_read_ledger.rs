@@ -10,6 +10,7 @@ use rusqlite::{Connection, Row};
 
 use super::{
     SqliteLedger, cached_statements::first_row, queries::storage_error, transcript_ledger,
+    transcript_settlement::last_turn,
 };
 
 const CURRENT_RUN: &str = "SELECT r.run_id, s.provider, s.model, s.effort, s.mode FROM runs r JOIN agent_chat_run_selections s ON s.run_id = r.run_id WHERE r.conversation_id = ?1 ORDER BY r.rowid DESC LIMIT 1";
@@ -121,12 +122,23 @@ fn summary(
             .map(|worktree| worktree.path.as_str())
             .or(workspace_path.as_deref()),
     )?;
-    let goal = super::goal_ledger::current(&connection, conversation_id)?
-        .filter(|goal| goal.status != gent_types::GoalStatus::Cleared)
-        .map(|goal| gent_types::AgentChatConversationGoal {
-            status: goal.status,
-            note: goal.note,
-        });
+    let goal = super::goal_ledger::turns::summary(&connection, conversation_id)?;
+    let last = last_turn::ended(&connection, conversation_id)?;
+    let last_turn_cause = match &last {
+        Some(last) => last_turn::cause(&connection, conversation_id, last)?,
+        None => None,
+    };
+    let asks_user = match &last {
+        Some(last)
+            if goal.as_ref().is_none_or(|goal| {
+                goal.status != gent_types::GoalStatus::Active || goal.waits_for_command
+            }) =>
+        {
+            last_turn::asks_user(&connection, conversation_id, last)?
+        }
+        _ => false,
+    };
+    let tasks = super::task_facts::carry_overs::read(&connection, conversation_id)?;
     Ok(AgentChatConversationSummary {
         conversation_id: conversation_id.into(),
         title,
@@ -149,12 +161,15 @@ fn summary(
         worktree,
         account_id: super::agent_chat_runs::account(&connection, &current_run_id)?,
         state: super::conversation_state::read(&connection, conversation_id)?,
-        open_tasks: gent_core::open_tasks(&super::task_facts::current(
-            &connection,
-            conversation_id,
-        )?),
+        open_tasks: tasks.open,
         goal,
         edited_files,
+        carried_to: tasks.carried_to,
+        carried_from: tasks.carried_from,
+        asks_user,
+        last_turn_cause,
+        last_turn_ended: last.as_ref().and_then(last_turn::LastTurn::end),
+        background_work: super::background_tools::running(&connection, conversation_id)?,
     })
 }
 

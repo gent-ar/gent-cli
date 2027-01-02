@@ -16,13 +16,13 @@ pub trait RunLifecycleFactLedger: Send + Sync {
 
     fn run_live_status(&self, run_id: &str) -> Result<Option<RunLiveStatus>, LedgerError>;
 
-    fn end_background_tools(
+    fn end_background_work(
         &self,
         conversation_id: &str,
         phase: gent_types::ToolPhase,
     ) -> Result<(), LedgerError>;
 
-    fn end_run_background_tools(
+    fn end_run_background_work(
         &self,
         run_id: &str,
         phase: gent_types::ToolPhase,

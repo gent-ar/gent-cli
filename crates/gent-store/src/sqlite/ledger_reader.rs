@@ -48,13 +48,17 @@ impl ReaderPool {
         let idle = self.idle().pop();
         let connection = match idle {
             Some(connection) => connection,
-            None => open_reader(&self.0.path)?,
+            None => self.open_one()?,
         };
         connection.execute_batch("BEGIN").map_err(storage_error)?;
         Ok(LedgerSnapshot::Reader {
             connection: Some(connection),
             pool: self,
         })
+    }
+
+    pub(super) fn open_one(&self) -> Result<Connection, LedgerError> {
+        open_reader(&self.0.path)
     }
 
     pub(super) fn bound_log(&self, writer: &Connection) -> Result<(), LedgerError> {

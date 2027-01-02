@@ -175,7 +175,7 @@ impl RuntimeFacade {
 
     fn settle_idle_run(&self, run_id: &AgentChatRunId) -> Result<(), String> {
         self.transcript_import_ledger
-            .end_run_background_tools(&run_id.0, ToolPhase::Interrupted)
+            .end_run_background_work(&run_id.0, ToolPhase::Interrupted)
             .map_err(|error| error.to_string())
     }
 

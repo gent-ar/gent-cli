@@ -39,6 +39,10 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
             }
             _ => Err("a conversation rename requires one matching durable result"),
         },
+        Frame::CarryOverOpenTasks(carry) => match replies {
+            [Frame::OpenTasksCarriedOver(carried)] if carried.answers(carry) => Ok(()),
+            _ => Err("a task carry-over requires one matching durable result"),
+        },
         Frame::RunUserCommand(run) => match replies {
             [Frame::UserCommandStarted(started)]
                 if started.request_id == run.request_id
@@ -106,6 +110,7 @@ pub(super) fn validate_replies(request: &Frame, replies: &[Frame]) -> Result<(),
         | Frame::ConversationArchived { .. }
         | Frame::ConversationDiscarded(_)
         | Frame::ConversationRenamed(_)
+        | Frame::OpenTasksCarriedOver(_)
         | Frame::UserCommandStarted(_)
         | Frame::UserCommandStopRequested(_)
         | Frame::QueuedPromptSteered { .. }

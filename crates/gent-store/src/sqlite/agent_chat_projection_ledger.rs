@@ -5,7 +5,10 @@ use gent_types::{
 };
 use rusqlite::{Connection, Row, params};
 
-use super::{SqliteLedger, hidden_turns::HiddenTurns, queries::storage_error};
+use super::{
+    SqliteLedger, conversation_activity_ledger::stored, hidden_turns::HiddenTurns,
+    queries::storage_error,
+};
 use tail::latest;
 
 #[path = "projection_tail.rs"]
@@ -187,13 +190,7 @@ pub(super) fn event(row: &Row<'_>) -> rusqlite::Result<AgentChatProjectionEvent>
         cursor: row.get(0)?,
         source_event_id: row.get(1)?,
         kind: row.get(2)?,
-        payload: serde_json::from_str(&row.get::<_, String>(3)?).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                3,
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            )
-        })?,
+        payload: stored::payload(&row.get::<_, String>(3)?)?,
     })
 }
 

@@ -19,7 +19,7 @@ pub(super) fn append(
     let (Some(event_id), Some(activity)) = (&batch.activity_event_id, &batch.activity) else {
         return Ok(None);
     };
-    let activity = &super::turn_terminal::with_steer_cause(transaction, activity)?;
+    let activity = &super::turn_terminal::cause::with_interruption_cause(transaction, activity)?;
     let activity = &with_recorded_parent(transaction, activity)?;
     let detached_end = detached_end(transaction, activity)?;
     let activity = detached_end.as_ref().unwrap_or(activity);
@@ -56,7 +56,7 @@ pub(super) fn append(
                 "conversationId": batch.conversation_id,
                 "runId": scope(activity).run_id,
                 "turnId": scope(activity).turn_id,
-                "activity": activity,
+                "activity": conversation_activity_ledger::stored::value(activity).map_err(storage_error)?,
             }),
         },
     )?

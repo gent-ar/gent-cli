@@ -5,6 +5,9 @@ use gent_types::{ConversationActivityFact, HostEpoch, LiveWorkKind, ToolPhase, T
 #[path = "restart_settlement/support.rs"]
 mod support;
 
+#[path = "restart_settlement/background_work.rs"]
+mod background_work;
+
 #[path = "restart_settlement/lifecycle_work.rs"]
 mod lifecycle_work;
 
@@ -16,8 +19,8 @@ use support::{
 };
 
 #[test]
-fn restart_writes_only_the_idle_summary_and_derives_the_end_of_the_work_a_previous_gentd_left_open()
-{
+fn restart_writes_only_the_idle_summaries_and_derives_the_end_of_the_work_a_previous_gentd_left_open()
+ {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("gent.db");
     let ledger = SqliteLedger::open(&path).unwrap();
@@ -94,7 +97,7 @@ fn restart_writes_only_the_idle_summary_and_derives_the_end_of_the_work_a_previo
     ledger.fence_and_open(HostEpoch(1)).unwrap();
 
     let (events, facts, projected) = before;
-    assert_eq!(written(&path), (events, facts, projected + 1));
+    assert_eq!(written(&path), (events, facts, projected + 2));
     assert_eq!(latest(&ledger, "ended"), open);
     assert_eq!(
         ended(&ledger, "ended"),

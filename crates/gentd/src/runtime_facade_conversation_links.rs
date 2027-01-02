@@ -173,6 +173,9 @@ impl RuntimeFacade {
                         .map(|peer| (peer.conversation_id.as_str(), &mut peer.name)),
                 ),
         );
+        let carried_from = links
+            .carried_from(&conversation_id.0)
+            .map_err(ledger_error)?;
         Ok(vec![AgentChatIntentFrame::ConversationLinks {
             request_id: request_id.clone(),
             conversation_id: conversation_id.clone(),
@@ -181,6 +184,7 @@ impl RuntimeFacade {
                 parent,
                 children,
                 workspace_peers,
+                carried_from,
             },
         }])
     }

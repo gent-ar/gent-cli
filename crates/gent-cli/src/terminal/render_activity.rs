@@ -191,6 +191,17 @@ fn fact_line(fact: &ConversationActivityFact) -> Line<'static> {
             "Turn failed · provider session lost · /continue resends it from saved history".into(),
             Color::Red,
         ),
+        ConversationActivityFact::Terminal {
+            cause: Some(gent_types::TurnTerminalCause::StorageFull),
+            ..
+        } => ("Turn ended · the disk is full".into(), Color::Red),
+        ConversationActivityFact::Terminal {
+            cause: Some(gent_types::TurnTerminalCause::ProviderInterrupted),
+            ..
+        } => (
+            "Turn ended · interrupted by the provider".into(),
+            Color::Yellow,
+        ),
         ConversationActivityFact::Terminal { phase, .. } => {
             (format!("Turn ended · {phase:?}"), turn_color(phase))
         }

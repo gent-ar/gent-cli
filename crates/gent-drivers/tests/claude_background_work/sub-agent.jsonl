@@ -1,0 +1,25 @@
+{"seconds": 2.2, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 2.6, "frame": {"type": "system", "subtype": "init", "session_id": "session-1"}}
+{"seconds": 4.1, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Agent", "input": {"run_in_background": true, "subagent_type": "general-purpose"}}]}, "parent_tool_use_id": null}}
+{"seconds": 4.1, "frame": {"type": "system", "subtype": "session_state_changed", "state": "requires_action"}}
+{"seconds": 4.2, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 4.2, "frame": {"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "task_1", "task_type": "local_agent"}]}}
+{"seconds": 4.2, "frame": {"type": "system", "subtype": "task_started", "is_backgrounded": true, "spawn_depth": 1, "task_type": "local_agent", "subagent_type": "general-purpose", "task_id": "task_1", "tool_use_id": "toolu_1"}}
+{"seconds": 4.2, "frame": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "redacted", "is_error": false}]}, "parent_tool_use_id": null}}
+{"seconds": 5.2, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "redacted"}]}, "parent_tool_use_id": null}}
+{"seconds": 5.3, "frame": {"type": "result", "subtype": "success", "is_error": false}}
+{"seconds": 5.4, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": "sleep 30"}}]}, "parent_tool_use_id": "toolu_1"}}
+{"seconds": 5.4, "frame": {"type": "system", "subtype": "task_progress", "subagent_type": "general-purpose", "task_id": "task_1", "tool_use_id": "toolu_1"}}
+{"seconds": 5.4, "frame": {"type": "system", "subtype": "session_state_changed", "state": "requires_action"}}
+{"seconds": 5.5, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 13.2, "frame": {"type": "system", "subtype": "task_started", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true, "task_id": "task_2", "parent_task_id": "task_1", "tool_use_id": "toolu_2"}}
+{"seconds": 41.3, "frame": {"type": "system", "subtype": "task_notification", "owned_by_subagent": true, "status": "completed", "task_id": "task_2", "tool_use_id": "toolu_2"}}
+{"seconds": 41.3, "frame": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_2", "content": "redacted", "is_error": false}]}, "parent_tool_use_id": "toolu_1"}}
+{"seconds": 42.1, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "redacted"}]}, "parent_tool_use_id": "toolu_1"}}
+{"seconds": 42.2, "frame": {"type": "system", "subtype": "task_updated", "task_id": "task_1", "patch": {"status": "completed"}}}
+{"seconds": 42.2, "frame": {"type": "system", "subtype": "task_notification", "status": "completed", "task_id": "task_1", "tool_use_id": "toolu_1"}}
+{"seconds": 42.2, "frame": {"type": "system", "subtype": "background_tasks_changed", "tasks": []}}
+{"seconds": 42.3, "frame": {"type": "system", "subtype": "init", "session_id": "session-1"}}
+{"seconds": 43.2, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "redacted"}]}, "parent_tool_use_id": null}}
+{"seconds": 43.2, "frame": {"type": "result", "subtype": "success", "is_error": false, "origin": {"kind": "task-notification"}}}
+{"seconds": 43.3, "frame": {"type": "system", "subtype": "session_state_changed", "state": "idle"}}

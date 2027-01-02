@@ -9,6 +9,9 @@ use super::{
     cached_statements::first_row, conversation_activity_ledger, pending_permission_ledger, queries,
 };
 
+#[path = "turn_terminal_cause.rs"]
+pub(super) mod cause;
+
 pub(super) const UNFINISHED_TERMINAL: &str = "SELECT cursor FROM conversation_activity_facts WHERE conversation_id = ?1 AND run_id = ?2 AND json_extract(payload, '$.type') = 'terminal' AND json_extract(payload, '$.turnId') = ?3 AND json_extract(payload, '$.phase') <> 'ready' LIMIT 1";
 
 pub(crate) fn settle(
@@ -16,6 +19,22 @@ pub(crate) fn settle(
     turn_id: &str,
     host_epoch: HostEpoch,
     requested: DurableTurnPhase,
+) -> Result<bool, LedgerError> {
+    settle_cut_by(
+        transaction,
+        turn_id,
+        host_epoch,
+        requested,
+        TurnTerminalCause::ProviderInterrupted,
+    )
+}
+
+pub(crate) fn settle_cut_by(
+    transaction: &Transaction<'_>,
+    turn_id: &str,
+    host_epoch: HostEpoch,
+    requested: DurableTurnPhase,
+    cut_by: TurnTerminalCause,
 ) -> Result<bool, LedgerError> {
     activity_phase(requested)?;
     let (conversation_id, run_id) = scope(transaction, turn_id)?;
@@ -41,7 +60,7 @@ pub(crate) fn settle(
         &run_id,
         turn_id,
         host_epoch,
-        phase,
+        (phase, cause::derive(transaction, turn_id, phase, cut_by)?),
     )?;
     Ok(true)
 }
@@ -148,7 +167,7 @@ fn append(
     run_id: &str,
     turn_id: &str,
     host_epoch: HostEpoch,
-    phase: DurableTurnPhase,
+    (phase, cause): (DurableTurnPhase, Option<TurnTerminalCause>),
 ) -> Result<(), LedgerError> {
     let fact = ConversationActivityFact::Terminal {
         scope: ConversationActivityScope {
@@ -159,7 +178,7 @@ fn append(
             cursor: 0,
         },
         phase: activity_phase(phase)?,
-        cause: cause(transaction, turn_id, phase)?,
+        cause,
     };
     let event = queries::append_event(
         transaction,
@@ -173,7 +192,7 @@ fn append(
                 "conversationId": conversation_id,
                 "runId": run_id,
                 "turnId": turn_id,
-                "activity": fact,
+                "activity": conversation_activity_ledger::stored::value(&fact).map_err(queries::storage_error)?,
             }),
         },
     )?;
@@ -181,76 +200,6 @@ fn append(
         transaction,
         &gent_core::with_activity_cursor(fact, event.cursor),
     )
-}
-
-pub(crate) const STEER_INTERRUPT_KEY_PREFIX: &str = "agent-chat-steer-interrupt:";
-
-fn cause(
-    transaction: &Transaction<'_>,
-    turn_id: &str,
-    phase: DurableTurnPhase,
-) -> Result<Option<TurnTerminalCause>, LedgerError> {
-    if super::liveness::interrupted_by_restart(transaction, turn_id)? {
-        return Ok(Some(TurnTerminalCause::GentdRestarted));
-    }
-    if phase == DurableTurnPhase::Failed && provider_session_unavailable(transaction, turn_id)? {
-        return Ok(Some(TurnTerminalCause::ProviderSessionUnavailable));
-    }
-    if phase == DurableTurnPhase::Failed {
-        return transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM conversation_messages m JOIN agent_chat_prompt_dispatches d ON d.message_id = m.message_id WHERE m.turn_id = ?1 AND d.state IN ('launching', 'unprovable'))",
-                [turn_id],
-                |row| row.get::<_, bool>(0),
-            )
-            .map(|unprovable| unprovable.then_some(TurnTerminalCause::DeliveryUnprovable))
-            .map_err(queries::storage_error);
-    }
-    if phase != DurableTurnPhase::Interrupted {
-        return Ok(None);
-    }
-    Ok(steered(transaction, turn_id)?.then_some(TurnTerminalCause::Steered))
-}
-
-pub(super) fn steered(connection: &Connection, turn_id: &str) -> Result<bool, LedgerError> {
-    connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM receipts WHERE idempotency_key = ?1)",
-            [format!("{STEER_INTERRUPT_KEY_PREFIX}{turn_id}")],
-            |row| row.get::<_, bool>(0),
-        )
-        .map_err(queries::storage_error)
-}
-
-pub(super) fn with_steer_cause(
-    connection: &Connection,
-    fact: &ConversationActivityFact,
-) -> Result<ConversationActivityFact, LedgerError> {
-    match fact {
-        ConversationActivityFact::Terminal {
-            scope,
-            phase: TurnPhase::Interrupted,
-            cause: None,
-        } if steered(connection, &scope.turn_id)? => Ok(ConversationActivityFact::Terminal {
-            scope: scope.clone(),
-            phase: TurnPhase::Interrupted,
-            cause: Some(TurnTerminalCause::Steered),
-        }),
-        fact => Ok(fact.clone()),
-    }
-}
-
-fn provider_session_unavailable(
-    transaction: &Transaction<'_>,
-    turn_id: &str,
-) -> Result<bool, LedgerError> {
-    transaction
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_chat_projection_events WHERE conversation_id = (SELECT conversation_id FROM turns WHERE turn_id = ?1) AND kind = 'lifecycle' AND json_extract(payload, '$.turnId') = ?1 AND json_extract(payload, '$.lifecycle.event.type') = 'providerFailure' AND json_extract(payload, '$.lifecycle.event.classification') = 'sessionUnavailable')",
-            [turn_id],
-            |row| row.get::<_, bool>(0),
-        )
-        .map_err(queries::storage_error)
 }
 
 fn activity_phase(phase: DurableTurnPhase) -> Result<TurnPhase, LedgerError> {

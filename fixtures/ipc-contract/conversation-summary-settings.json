@@ -1,0 +1,48 @@
+{
+  "capability": "conversation-summary-settings-v1",
+  "frames": [
+    {
+      "frame": {
+        "body": {
+          "requestId": "settings-1"
+        },
+        "type": "readConversationSummarySettings"
+      },
+      "wireHex": "0000004c7b2274797065223a2272656164436f6e766572736174696f6e53756d6d61727953657474696e6773222c22626f6479223a7b22726571756573744964223a2273657474696e67732d31227d7d"
+    },
+    {
+      "frame": {
+        "body": {
+          "recaps": true,
+          "requestId": "settings-1",
+          "titles": true
+        },
+        "type": "conversationSummarySettings"
+      },
+      "wireHex": "000000647b2274797065223a22636f6e766572736174696f6e53756d6d61727953657474696e6773222c22626f6479223a7b22726571756573744964223a2273657474696e67732d31222c227469746c6573223a747275652c22726563617073223a747275657d7d"
+    },
+    {
+      "frame": {
+        "body": {
+          "recaps": false,
+          "requestId": "settings-2"
+        },
+        "type": "changeConversationSummarySettings"
+      },
+      "wireHex": "0000005d7b2274797065223a226368616e6765436f6e766572736174696f6e53756d6d61727953657474696e6773222c22626f6479223a7b22726571756573744964223a2273657474696e67732d32222c22726563617073223a66616c73657d7d"
+    },
+    {
+      "frame": {
+        "body": {
+          "recaps": false,
+          "requestId": "settings-2",
+          "titles": true
+        },
+        "type": "conversationSummarySettings"
+      },
+      "wireHex": "000000657b2274797065223a22636f6e766572736174696f6e53756d6d61727953657474696e6773222c22626f6479223a7b22726571756573744964223a2273657474696e67732d32222c227469746c6573223a747275652c22726563617073223a66616c73657d7d"
+    }
+  ],
+  "schemaVersion": 1,
+  "state": "reserved"
+}

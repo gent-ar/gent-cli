@@ -56,7 +56,7 @@ where
         coordinator_id: String,
         host_epoch: HostEpoch,
         max_active: usize,
-        summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
+        summaries: Option<crate::conversation_summary_log::SummaryQueue>,
     ) -> Self {
         Self {
             lifecycle: {

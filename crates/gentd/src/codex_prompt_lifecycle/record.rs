@@ -127,7 +127,7 @@ where
             },
         )?;
         self.runtime
-            .end_background_commands(run_id, gent_types::ToolPhase::Failed)
+            .end_background_work(run_id, gent_types::ToolPhase::Failed)
     }
 
     pub(super) fn next_event_id(

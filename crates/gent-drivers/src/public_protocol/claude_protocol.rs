@@ -15,7 +15,7 @@ pub(crate) use failure::{
 };
 #[path = "claude_protocol/rate_limit.rs"]
 mod rate_limit;
-pub(super) use rate_limit::rate_limit;
+pub(super) use rate_limit::{account_rate_limits, rate_limit};
 #[path = "claude_protocol/usage.rs"]
 mod usage;
 pub(super) use usage::{context_usage, turn_usage};

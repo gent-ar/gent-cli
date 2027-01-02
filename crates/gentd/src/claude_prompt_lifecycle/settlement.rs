@@ -67,14 +67,15 @@ where
         phase: DurableTurnPhase,
     ) -> Result<(), RuntimeError> {
         let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
-        let settled = binding.turns.settle_open(&TurnSettlement {
+        let prompt_open = binding.turns.prompt_open();
+        binding.turns.settle_open(&TurnSettlement {
             runtime: &self.runtime,
             coordinator_id: &self.coordinator_id,
             message_id: &binding.prompt.message.message_id,
             host_epoch,
             phase,
         })?;
-        self.summarize_settled(settled, run_id, phase)
+        self.summarize_settled(prompt_open, run_id, phase)
     }
 
     pub(super) fn settle_continuation(
@@ -85,13 +86,10 @@ where
     ) -> Result<(), RuntimeError> {
         let ledger = self.runtime.ledger();
         let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
-        if !binding
+        binding
             .turns
-            .settle_provider_turn(&ledger, host_epoch, phase)?
-        {
-            return Ok(());
-        }
-        self.summarize_settled(true, run_id, phase)
+            .settle_provider_turn(&ledger, host_epoch, phase)?;
+        Ok(())
     }
 
     pub(super) fn settle_prompt(
@@ -113,16 +111,16 @@ where
 
     fn summarize_settled(
         &self,
-        settled: bool,
+        prompt_settled: bool,
         run_id: &str,
         phase: DurableTurnPhase,
     ) -> Result<(), RuntimeError> {
         let binding = self.active.get(run_id).ok_or_else(missing_binding)?;
-        if settled
+        if prompt_settled
             && phase == DurableTurnPhase::Completed
             && let Some(summaries) = &self.summaries
         {
-            summaries.add(binding.prompt.message.conversation_id.clone());
+            summaries.completed(&binding.prompt.message);
         }
         Ok(())
     }

@@ -26,6 +26,7 @@ mod permission_control;
 mod permission_control_tests;
 mod permission_policy;
 mod provider_auth;
+mod question;
 mod reviewed_plan;
 mod runtime_update;
 mod runtime_update_schedule;
@@ -60,7 +61,7 @@ pub use goal_note::{goal_concerns_user_prompt, prompt_with_goal_note};
 pub use goal_pursuit::{
     GoalPursuitStep, MAX_CONTINUATIONS_WITHOUT_PROGRESS, MAX_STALLED_CONTINUATIONS,
     PROVIDER_ANSWER_SECONDS, accounted_goal, blocked_admission, continuation_prompt,
-    continuation_request_id, next_pursuit_step,
+    continuation_request_id, next_pursuit_step, waits_for_command,
 };
 pub use lifecycle_projection::{
     LifecycleProjection, ProjectionUpdate, project_normalized_event, projected_live_status,
@@ -80,6 +81,7 @@ pub use provider_auth::{
     ProviderAuthEffect, ProviderAuthEvent, ProviderAuthRejection, ProviderAuthState,
     reduce_provider_auth,
 };
+pub use question::asks_question;
 pub use reviewed_plan::{
     ReviewedPlanEffect, ReviewedPlanEvent, ReviewedPlanRejection, ReviewedPlanState,
     reduce_reviewed_plan,
@@ -92,7 +94,7 @@ pub use runtime_update_schedule::{
     RuntimeUpdateCheckOutcome, RuntimeUpdateSchedule, RuntimeUpdateScheduleDecision,
     RuntimeUpdateScheduleState, record_runtime_update_check, schedule_runtime_update_check,
 };
-pub use task_list::{open_task_list, open_tasks};
+pub use task_list::{TaskList, carry_over_prompt, open_task_list};
 pub use tool_classification::ToolCatalog;
 pub use turn_lifecycle::permits_turn_transition;
 pub use usage_limit_resume::{

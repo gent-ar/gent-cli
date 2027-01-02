@@ -251,6 +251,35 @@
     {
       "frame": {
         "body": {
+          "receiptId": "receipt-carry-over-1",
+          "requestId": "carry-over-1",
+          "sourceConversationId": "conversation-1"
+        },
+        "type": "carryOverOpenTasks"
+      },
+      "wireHex": "0000008c7b2274797065223a2263617272794f7665724f70656e5461736b73222c22626f6479223a7b22726571756573744964223a2263617272792d6f7665722d31222c22726563656970744964223a22726563656970742d63617272792d6f7665722d31222c22736f75726365436f6e766572736174696f6e4964223a22636f6e766572736174696f6e2d31227d7d"
+    },
+    {
+      "frame": {
+        "body": {
+          "conversationId": "conversation-2",
+          "receipt": {
+            "hostEpoch": 1,
+            "idempotencyKey": "agent-chat-carry-over:receipt-carry-over-1",
+            "receiptId": "receipt-carry-over-1",
+            "status": "settled"
+          },
+          "requestId": "carry-over-1",
+          "runId": "run-2",
+          "sourceConversationId": "conversation-1"
+        },
+        "type": "openTasksCarriedOver"
+      },
+      "wireHex": "0000012b7b2274797065223a226f70656e5461736b73436172726965644f766572222c22626f6479223a7b22726571756573744964223a2263617272792d6f7665722d31222c2272656365697074223a7b22726563656970744964223a22726563656970742d63617272792d6f7665722d31222c226964656d706f74656e63794b6579223a226167656e742d636861742d63617272792d6f7665723a726563656970742d63617272792d6f7665722d31222c22737461747573223a22736574746c6564222c22686f737445706f6368223a317d2c22736f75726365436f6e766572736174696f6e4964223a22636f6e766572736174696f6e2d31222c22636f6e766572736174696f6e4964223a22636f6e766572736174696f6e2d32222c2272756e4964223a2272756e2d32227d7d"
+    },
+    {
+      "frame": {
+        "body": {
           "command": "git status --short",
           "conversationId": "conversation-1",
           "receiptId": "receipt-user-command-1",

@@ -1,13 +1,14 @@
 use gent_types::{
-    AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks, ConversationActivityFact,
-    TaskChange, TaskState, created_task_id,
+    AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks, CarriedTask,
+    ConversationActivityFact, TaskChange, TaskState, created_task_id,
 };
 
 const MAX_TASKS: usize = 64;
 const MAX_SUBJECT_BYTES: usize = 160;
 
+#[derive(Debug)]
 struct Task {
-    call: String,
+    call: Option<String>,
     id: Option<String>,
     subject: String,
     state: TaskState,
@@ -28,33 +29,111 @@ pub fn open_task_list<'a>(
     Some(tasks.iter().map(line).collect::<Vec<_>>().join("\n"))
 }
 
-#[must_use]
-pub fn open_tasks<'a>(
-    facts: impl IntoIterator<Item = &'a ConversationActivityFact>,
-) -> Option<AgentChatOpenTasks> {
-    let tasks = current(facts)?;
-    let count = |predicate: fn(&Task) -> bool| {
-        u32::try_from(tasks.iter().filter(|task| predicate(task)).count()).unwrap_or(u32::MAX)
-    };
-    Some(AgentChatOpenTasks {
-        done: count(|task| task.state == TaskState::Completed),
-        total: count(|_| true),
-        items: tasks
+#[derive(Debug, Default)]
+pub struct TaskList(Vec<Task>);
+
+impl TaskList {
+    #[must_use]
+    pub fn current<'a>(facts: impl IntoIterator<Item = &'a ConversationActivityFact>) -> Self {
+        Self(current(facts).unwrap_or_default())
+    }
+
+    #[must_use]
+    pub fn inherited(tasks: Vec<CarriedTask>) -> Self {
+        let pending = |task: CarriedTask| Task {
+            call: None,
+            id: None,
+            subject: task.subject,
+            state: TaskState::Pending,
+        };
+        Self(tasks.into_iter().map(pending).collect())
+    }
+
+    #[must_use]
+    pub fn open(&self) -> Vec<CarriedTask> {
+        self.0
             .iter()
-            .filter_map(|task| {
-                let state = match task.state {
-                    TaskState::Pending => AgentChatOpenTaskState::Pending,
-                    TaskState::InProgress => AgentChatOpenTaskState::InProgress,
-                    TaskState::Completed | TaskState::Deleted => return None,
-                };
-                Some(AgentChatOpenTask {
-                    subject: subject(task),
-                    state,
-                })
+            .filter(|task| is_open(task))
+            .map(|task| CarriedTask {
+                subject: task.subject.clone(),
+                tool_use_id: task.call.clone(),
             })
-            .take(MAX_TASKS)
-            .collect(),
-    })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn without(mut self, carried: &[CarriedTask]) -> Self {
+        for task in carried {
+            if let Some(index) = self.0.iter().position(|open| matches(open, task)) {
+                self.0.remove(index);
+            }
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn still_carried(&mut self, carried: Vec<CarriedTask>) -> Vec<CarriedTask> {
+        carried
+            .into_iter()
+            .filter(|task| {
+                let found = self.0.iter().position(|open| matches(open, task));
+                if let Some(index) = found {
+                    self.0.remove(index);
+                }
+                found.is_some() || task.tool_use_id.is_some()
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn summary(&self) -> Option<AgentChatOpenTasks> {
+        let count = |tasks: usize| u32::try_from(tasks).unwrap_or(u32::MAX);
+        let done = |task: &&Task| task.state == TaskState::Completed;
+        (!self.0.is_empty()).then(|| AgentChatOpenTasks {
+            done: count(self.0.iter().filter(done).count()),
+            total: count(self.0.len()),
+            items: self
+                .0
+                .iter()
+                .filter_map(|task| {
+                    let state = match task.state {
+                        TaskState::Pending => AgentChatOpenTaskState::Pending,
+                        TaskState::InProgress => AgentChatOpenTaskState::InProgress,
+                        TaskState::Completed | TaskState::Deleted => return None,
+                    };
+                    Some(AgentChatOpenTask {
+                        subject: subject(task),
+                        state,
+                    })
+                })
+                .take(MAX_TASKS)
+                .collect(),
+        })
+    }
+}
+
+#[must_use]
+pub fn carry_over_prompt(title: Option<&str>, tasks: &[CarriedTask]) -> String {
+    let source = title.map_or_else(
+        || "an earlier conversation".to_owned(),
+        |title| format!("\"{title}\""),
+    );
+    let tasks = tasks
+        .iter()
+        .map(|task| format!("- {}", single_line(&task.subject)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Continue the open tasks carried over from {source}:\n{tasks}\n\nKeep them in your task list."
+    )
+}
+
+fn is_open(task: &Task) -> bool {
+    matches!(task.state, TaskState::Pending | TaskState::InProgress)
+}
+
+fn matches(open: &Task, carried: &CarriedTask) -> bool {
+    is_open(open) && open.call == carried.tool_use_id && open.subject == carried.subject
 }
 
 fn current<'a>(facts: impl IntoIterator<Item = &'a ConversationActivityFact>) -> Option<Vec<Task>> {
@@ -77,8 +156,8 @@ fn current<'a>(facts: impl IntoIterator<Item = &'a ConversationActivityFact>) ->
 }
 
 fn apply(tasks: &mut Vec<Task>, tool_use_id: &str, change: TaskChange<'_>) {
-    let task = |subject: &str, state| Task {
-        call: tool_use_id.to_owned(),
+    let task = |call: Option<&str>, subject: &str, state| Task {
+        call: call.map(str::to_owned),
         id: None,
         subject: subject.to_owned(),
         state,
@@ -87,12 +166,13 @@ fn apply(tasks: &mut Vec<Task>, tool_use_id: &str, change: TaskChange<'_>) {
         TaskChange::Snapshot(items) => {
             *tasks = items
                 .into_iter()
-                .map(|(subject, state)| task(subject, state))
+                .map(|(subject, state)| task(None, subject, state))
                 .collect();
         }
         TaskChange::Create { subject } => {
-            if !tasks.iter().any(|task| task.call == tool_use_id) {
-                tasks.push(task(subject, TaskState::Pending));
+            let call = Some(tool_use_id);
+            if !tasks.iter().any(|task| task.call.as_deref() == call) {
+                tasks.push(task(call, subject, TaskState::Pending));
             }
         }
         TaskChange::Update {
@@ -117,9 +197,10 @@ fn identify(tasks: &mut Vec<Task>, tool_use_id: &str, output: &str) {
     let Some(id) = created_task_id(output) else {
         return;
     };
-    if tasks.iter().any(|task| task.call == tool_use_id) {
-        tasks.retain(|task| task.call == tool_use_id || task.id.as_deref() != Some(id));
-        for task in tasks.iter_mut().filter(|task| task.call == tool_use_id) {
+    let made = |task: &Task| task.call.as_deref() == Some(tool_use_id);
+    if tasks.iter().any(made) {
+        tasks.retain(|task| made(task) || task.id.as_deref() != Some(id));
+        for task in tasks.iter_mut().filter(|task| made(task)) {
             task.id = Some(id.to_owned());
         }
     }
@@ -135,8 +216,9 @@ fn line(task: &Task) -> String {
 }
 
 fn subject(task: &Task) -> String {
-    gent_types::bounded_text(&task.subject, MAX_SUBJECT_BYTES)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    single_line(gent_types::bounded_text(&task.subject, MAX_SUBJECT_BYTES).as_ref())
+}
+
+fn single_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

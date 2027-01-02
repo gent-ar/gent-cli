@@ -1,4 +1,5 @@
 use super::*;
+use crate::claurst_runtime_factory::ContextSummarizer;
 use gent_ports::{AgentChatWorkspaceLedger, PolicyLedger};
 use gent_types::*;
 use std::path::PathBuf;
@@ -97,6 +98,7 @@ fn actual_catalog_caller_model_readiness_summary_and_gateway() {
     let summarizer =
         crate::claurst_runtime_factory::LlamaContextSummarizer::new(plan.summary_endpoint)
             .with_contained_model(Some(model.clone()));
+    assert!(!summarizer.stops_when_dropped());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -108,6 +110,7 @@ fn actual_catalog_caller_model_readiness_summary_and_gateway() {
                 gent_drivers::conversation_context_summary::SummaryRequest {
                     instructions: "Return a short summary.",
                     content: "Owned test: one model actor with no network listener.".into(),
+                    max_tokens: 1_024,
                 },
             ),
         )

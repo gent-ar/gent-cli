@@ -8,6 +8,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 mod agent_chat;
+mod agent_chat_carry_over;
 mod agent_chat_checkpoint;
 pub mod agent_chat_commands;
 mod agent_chat_conversation_config;

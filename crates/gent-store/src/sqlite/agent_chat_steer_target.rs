@@ -25,7 +25,7 @@ pub(super) fn queue_delivery(
     Ok(
         match (
             delivery_into(db, conversation, &run, provider)?,
-            turn_terminal::steered(db, &turn)?,
+            turn_terminal::cause::steered(db, &turn)?,
         ) {
             (AgentChatQueueDelivery::JoinTurn, false) => (
                 AgentChatQueueDelivery::JoinTurn,
@@ -79,7 +79,7 @@ pub(super) fn reject(db: &Connection, message: &str, epoch: HostEpoch) -> Result
     let Some((receipt, run, turn, state)) = target(db, message)? else {
         return Ok(());
     };
-    if turn_terminal::steered(db, &turn)? {
+    if turn_terminal::cause::steered(db, &turn)? {
         return release(db, message);
     }
     if !matches!(state.as_str(), "requested" | "claimed") {

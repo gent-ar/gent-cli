@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AgentChatConversationId, DurableTurnPhase, ProviderFailureClassification};
 
+#[path = "released.rs"]
+mod released;
+
 const MAX_ID_BYTES: usize = 128;
 pub const MAX_GOAL_OBJECTIVE_BYTES: usize = 4_096;
 pub const MAX_GOAL_NOTE_BYTES: usize = 1_024;

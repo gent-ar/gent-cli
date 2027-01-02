@@ -18,9 +18,8 @@ mod identity;
 mod prompt_attachments;
 #[path = "prompt_retry.rs"]
 mod retry;
-use identity::{
-    command_for, digest, disposition, idempotency_key, stable_identity, user_origin, validate,
-};
+pub(super) use identity::user_origin;
+use identity::{command_for, digest, disposition, idempotency_key, stable_identity, validate};
 use prompt_attachments::attach_available;
 use retry::{existing, reject_receipt_id_collision};
 

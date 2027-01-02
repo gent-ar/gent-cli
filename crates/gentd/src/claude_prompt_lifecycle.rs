@@ -77,7 +77,7 @@ pub(crate) struct ClaudePromptLifecycle<L, D, R> {
     claimed_last: bool,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
-    summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
+    summaries: Option<crate::conversation_summary_log::SummaryQueue>,
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
@@ -131,7 +131,7 @@ where
 
     pub(crate) fn with_summaries(
         mut self,
-        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+        summaries: crate::conversation_summary_log::SummaryQueue,
     ) -> Self {
         self.summaries = Some(summaries);
         self
@@ -246,7 +246,7 @@ where
             ),
         )?;
         self.runtime
-            .end_background_commands(run_id, gent_types::ToolPhase::Failed)
+            .end_background_work(run_id, gent_types::ToolPhase::Failed)
     }
 
     fn record_terminal(

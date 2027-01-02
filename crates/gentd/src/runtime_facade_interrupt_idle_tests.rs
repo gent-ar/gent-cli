@@ -1,5 +1,6 @@
 use gent_ports::{
-    AgentChatPromptDispatchLedger, ConversationActivityLedger, Ledger, RunLifecycleFactLedger,
+    AgentChatPromptDispatchLedger, AgentChatReadLedger, ConversationActivityLedger, Ledger,
+    RunLifecycleFactLedger,
 };
 use gent_protocol::AgentChatIntentFrame;
 use gent_types::{
@@ -116,6 +117,16 @@ fn command_work(runtime: &RuntimeFacade, run_id: &str) -> ConversationWorkStatus
         .command_work
 }
 
+fn background_commands(runtime: &RuntimeFacade, conversation: &AgentChatConversationId) -> u32 {
+    runtime
+        .conversation_links()
+        .unwrap()
+        .read_agent_chat_summary(&conversation.0)
+        .unwrap()
+        .background_work
+        .map_or(0, |work| work.commands)
+}
+
 fn command_phases(
     runtime: &RuntimeFacade,
     conversation: &AgentChatConversationId,
@@ -183,7 +194,11 @@ async fn stopping_a_conversation_with_nothing_running_ends_its_open_commands_and
         ConversationWorkStatus::Waiting
     );
 
+    assert_eq!(background_commands(&runtime, &conversation), 1);
+
     let answer = stop_wire(&runtime, &conversation, &run_id, "idle").await;
+
+    assert_eq!(background_commands(&runtime, &conversation), 0);
 
     assert_eq!(
         answer,

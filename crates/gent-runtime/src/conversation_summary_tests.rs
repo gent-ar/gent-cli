@@ -1,156 +1,164 @@
+use gent_ports::SummarySettings;
+use gent_types::{AgentChatEffort, AgentChatMode, AgentChatProvider, AgentChatSelection};
+
 use super::*;
 
-fn event(kind: NormalizedTranscriptKind, text: &str) -> NormalizedTranscriptEvent {
-    NormalizedTranscriptEvent {
-        cursor: 1,
-        event_id: "event-1".into(),
-        turn_id: "turn-1".into(),
-        run_id: "run-1".into(),
-        kind,
+fn message(cursor: u64, from_user: bool, text: &str) -> SummaryMessage {
+    SummaryMessage {
+        cursor,
+        turn_id: format!("turn-{cursor}"),
+        from_user,
         text: text.into(),
-        is_partial: false,
-        failure_code: None,
-        resets_at: None,
-        recorded_at_unix_ms: None,
-        origin: None,
-        attachments: Vec::new(),
+    }
+}
+
+fn request(title: bool, recap: bool, messages: Vec<SummaryMessage>) -> ConversationSummaryRequest {
+    let material = SummaryMaterial {
+        selection: AgentChatSelection {
+            provider: AgentChatProvider::Claurst,
+            model: "local".into(),
+            effort: AgentChatEffort::Medium,
+            mode: AgentChatMode::Agent,
+        },
+        account_id: None,
+        settings: SummarySettings {
+            titles: true,
+            recaps: true,
+        },
+        title: CurrentSummary::default(),
+        recap: CurrentSummary::default(),
+        point: SummaryPoint::default(),
+        new_user_turns: 1,
+        messages,
+    };
+    let wanted = WantedSummaries { title, recap };
+    ConversationSummaryRequest {
+        conversation_id: "chat".into(),
+        provider: "claurst".into(),
+        model: "local".into(),
+        account_id: None,
+        wanted,
+        prompt: prompt(&material, wanted),
+        material,
+    }
+}
+
+fn hello(title: bool, recap: bool) -> ConversationSummaryRequest {
+    request(title, recap, vec![message(1, true, "hello")])
+}
+
+#[test]
+fn the_prompt_holds_the_current_texts_and_the_new_messages_in_order() {
+    let mut material = request(
+        true,
+        true,
+        vec![
+            message(2, false, "added\n\n  a form"),
+            message(1, true, "add a login"),
+        ],
+    )
+    .material;
+    material.title.text = Some("Login page".into());
+    material.recap.text = Some("Planned the page.".into());
+    let prompt = prompt(
+        &material,
+        WantedSummaries {
+            title: true,
+            recap: true,
+        },
+    );
+    assert!(prompt.contains("Write in the language of the user's messages below"));
+    assert!(prompt.contains("Current title: Login page\nCurrent recap: Planned the page.\n"));
+    assert!(prompt.ends_with("New messages:\nuser: add a login\nassistant: added a form\n"));
+}
+
+#[test]
+fn only_the_wanted_keys_are_asked_for_and_read() {
+    let title = hello(true, false);
+    assert!(title.prompt.contains("\"title\": ") && !title.prompt.contains("\"recap\": "));
+    let recap = hello(false, true);
+    assert!(recap.prompt.contains("\"recap\": ") && !recap.prompt.contains("\"title\": "));
+    let written = title
+        .read(r#"{"title":"A useful title","recap":"not asked","other":1}"#)
+        .unwrap();
+    assert_eq!(
+        (written.title.as_deref(), written.recap),
+        (Some("A useful title"), None)
+    );
+}
+
+#[test]
+fn the_prompt_stays_within_its_bound_and_keeps_the_latest_request_of_the_user() {
+    let messages = (1..=200)
+        .rev()
+        .map(|cursor| {
+            message(
+                cursor,
+                cursor % 10 == 0,
+                &format!("{cursor} {}", "é".repeat(2_000)),
+            )
+        })
+        .collect();
+    let prompt = request(true, true, messages).prompt;
+    assert!(prompt.len() <= MAX_SUMMARY_PROMPT_BYTES, "{}", prompt.len());
+    assert!(prompt.len() > MAX_SUMMARY_PROMPT_BYTES / 2);
+    assert!(prompt.contains("user: 200 ") && prompt.contains("assistant: 199 "));
+    assert!(!prompt.contains("assistant: 101 "));
+}
+
+#[test]
+fn an_answer_without_a_usable_text_is_refused() {
+    let request = hello(true, true);
+    for (answer, error) in [
+        ("not json", ConversationSummaryError::InvalidResponse),
+        ("} {", ConversationSummaryError::InvalidResponse),
+        (r#"{"title":"  "}"#, ConversationSummaryError::EmptyResponse),
+    ] {
+        assert_eq!(request.read(answer), Err(error), "{answer}");
     }
 }
 
 #[test]
-fn scheduler_retries_missing_titles_and_creates_recaps_at_native_cadence() {
-    let events = (1..=6)
-        .map(|turn| NormalizedTranscriptEvent {
-            cursor: turn,
-            event_id: format!("event-{turn}"),
-            turn_id: format!("turn-{turn}"),
-            run_id: "run".into(),
-            kind: NormalizedTranscriptKind::AssistantMessage,
-            text: "done".into(),
-            is_partial: false,
-            failure_code: None,
-            resets_at: None,
-            recorded_at_unix_ms: None,
-            origin: None,
-            attachments: Vec::new(),
-        })
-        .collect::<Vec<_>>();
-    let first = scheduled_requests("conversation", "claude", "haiku", &events[..1], &[]).unwrap();
-    assert_eq!(
-        first.iter().map(|request| request.kind).collect::<Vec<_>>(),
-        vec![ConversationSummaryKind::Title]
-    );
-    let retry = scheduled_requests("conversation", "claude", "haiku", &events[..2], &[]).unwrap();
-    assert_eq!(
-        retry.iter().map(|request| request.kind).collect::<Vec<_>>(),
-        vec![ConversationSummaryKind::Title]
-    );
-    let recap = scheduled_requests("conversation", "claude", "haiku", &events, &[]).unwrap();
-    assert_eq!(
-        recap.iter().map(|request| request.kind).collect::<Vec<_>>(),
-        vec![
-            ConversationSummaryKind::Title,
-            ConversationSummaryKind::Recap
-        ]
-    );
-}
-
-#[test]
-fn request_has_stable_digest_and_excludes_partial_thinking() {
-    let events = vec![
-        event(NormalizedTranscriptKind::UserMessage, "build it"),
-        event(NormalizedTranscriptKind::Thinking, "private"),
-        NormalizedTranscriptEvent {
-            is_partial: true,
-            failure_code: None,
-            ..event(NormalizedTranscriptKind::AssistantMessage, "partial")
-        },
-        event(NormalizedTranscriptKind::AssistantMessage, "done"),
-    ];
-    let result = request(
-        "conversation-1",
-        ConversationSummaryKind::Title,
-        vec!["turn-1".into()],
-        "claude",
-        "haiku",
-        &events,
-    )
-    .unwrap();
-    assert!(result.prompt.contains("user: build it"));
-    assert!(result.prompt.contains("assistant: done"));
-    assert!(!result.prompt.contains("private"));
-    assert!(!result.prompt.contains("partial"));
-    assert_eq!(result.input_digest.len(), 64);
-}
-
-#[test]
-fn request_compacts_unicode_transcript_without_splitting_characters() {
-    let text = "é".repeat(20_000);
-    let request = request(
-        "conversation-1",
-        ConversationSummaryKind::Title,
-        vec!["turn-1".into()],
-        "claude",
-        "haiku",
-        &[event(NormalizedTranscriptKind::UserMessage, &text)],
-    )
-    .unwrap();
+fn long_texts_are_clipped_at_a_word_with_an_ellipsis() {
+    let recap = |text: &str| {
+        hello(false, true)
+            .read(&format!("```json\n{{\"recap\":\"{text}\"}}\n```"))
+            .unwrap()
+            .recap
+            .unwrap()
+    };
+    let clipped = recap(&"x ".repeat(3_000));
+    assert!(clipped.len() <= MAX_RECAP_BYTES);
+    assert!(clipped.ends_with("x…"), "{clipped}");
+    let unbroken = recap(&"é".repeat(300));
+    assert!(unbroken.len() <= MAX_RECAP_BYTES);
+    assert!(unbroken.ends_with("é…"), "{unbroken}");
+    let whole = "x".repeat(MAX_RECAP_BYTES);
+    assert_eq!(recap(&whole), whole);
+    let title = hello(true, false)
+        .read(&format!(r#"{{"title":"{}"}}"#, "word ".repeat(40)))
+        .unwrap()
+        .title
+        .unwrap();
     assert!(
-        request
-            .prompt
-            .contains("Earlier conversation content omitted")
+        title.len() <= MAX_TITLE_BYTES && title.ends_with("word…"),
+        "{title}"
     );
-    assert!(request.prompt.is_char_boundary(request.prompt.len()));
 }
 
 #[test]
-fn complete_persists_provenance_and_selected_field() {
-    let request = request(
-        "conversation-1",
-        ConversationSummaryKind::Title,
-        vec!["turn-1".into()],
-        "codex",
-        "gpt-5",
-        &[event(NormalizedTranscriptKind::UserMessage, "hello")],
-    )
-    .unwrap();
-    let artifact = complete(
-        &request,
-        "artifact-1".into(),
-        r#"{"title":"A useful title","recap":"ignored"}"#,
-        None,
-    )
-    .unwrap();
-    assert_eq!(artifact.text.as_deref(), Some("A useful title"));
-    assert_eq!(artifact.provider, "codex");
-    assert_eq!(artifact.status, ConversationArtifactStatus::Completed);
-}
-
-#[test]
-fn malformed_output_is_rejected_and_fenced_metadata_is_clipped() {
-    let request = request(
-        "conversation-1",
-        ConversationSummaryKind::Recap,
-        vec!["turn-1".into()],
-        "claude",
-        "haiku",
-        &[event(NormalizedTranscriptKind::UserMessage, "hello")],
-    )
-    .unwrap();
-    assert_eq!(
-        complete(&request, "artifact-1".into(), "not json", None),
-        Err(ConversationSummaryError::InvalidResponse)
-    );
-    let response = format!(
-        "```json\n{{\"title\":\"\",\"recap\":\"{}\"}}\n```",
-        "x ".repeat(3_000)
-    );
-    assert_eq!(
-        complete(&request, "artifact-2".into(), &response, None)
-            .unwrap()
-            .text
-            .unwrap()
-            .len(),
-        MAX_RECAP_BYTES - 1
-    );
+fn the_simple_version_fills_only_texts_that_are_missing() {
+    let messages = vec![
+        message(4, false, "four"),
+        message(3, true, "three"),
+        message(2, false, "two"),
+        message(1, true, "one"),
+    ];
+    let mut request = request(true, true, messages);
+    let simple = request.simple();
+    assert_eq!(simple.title.as_deref(), Some("one"));
+    assert_eq!(simple.recap.as_deref(), Some("two three four"));
+    request.material.title.text = Some("Kept".into());
+    request.material.recap.text = Some("Kept".into());
+    assert_eq!(request.simple(), WrittenSummaries::default());
 }

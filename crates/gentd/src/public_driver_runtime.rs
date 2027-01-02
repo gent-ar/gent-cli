@@ -95,12 +95,12 @@ where
         self.ledger.clone()
     }
 
-    pub(crate) fn end_background_commands(
+    pub(crate) fn end_background_work(
         &self,
         run_id: &str,
         phase: gent_types::ToolPhase,
     ) -> Result<(), RuntimeError> {
-        gent_ports::RunLifecycleFactLedger::end_run_background_tools(&self.ledger, run_id, phase)
+        gent_ports::RunLifecycleFactLedger::end_run_background_work(&self.ledger, run_id, phase)
             .map_err(RuntimeError::from)
     }
 

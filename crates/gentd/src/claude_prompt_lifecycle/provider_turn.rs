@@ -79,6 +79,10 @@ where
         {
             self.settle_continuation(run_id, host_epoch, DurableTurnPhase::Completed)?;
         }
+        if idle {
+            self.runtime
+                .end_background_work(run_id, gent_types::ToolPhase::Interrupted)?;
+        }
         Ok(())
     }
 }

@@ -138,13 +138,6 @@ where
         if let Some(phase) = terminal {
             self.release_steers(run_id, host_epoch)?;
             self.settle_if_open(run_id, host_epoch, phase)?;
-            if phase == DurableTurnPhase::Completed {
-                if let Some(binding) = self.active.get(run_id) {
-                    if let Some(summaries) = &self.summaries {
-                        summaries.add(binding.prompt.message.conversation_id.clone());
-                    }
-                }
-            }
             if phase != DurableTurnPhase::Completed {
                 self.release_failed_session(run_id)?;
             }

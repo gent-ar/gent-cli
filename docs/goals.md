@@ -11,7 +11,9 @@ and admits; `gentd` `goal_pursuit_host.rs` ticks after each ledger commit.
 - GOAL-C1: A continuation is admitted only when the goal is `active` and nothing the agent waits for
   is running. The goal waits while:
   - a prompt-backed turn is open, pending, held or awaiting readiness, a turn the provider started
-    itself is live, or a background child agent is live.
+    itself is live, or a background child agent is live, also after the turn that started it. A Gent
+    local agent is live from the moment its `Agent` tool runs in the background: Claurst names it as a
+    child only when it calls its first tool. `backgroundWork.subAgents` counts the same agents.
   - a background child agent or command ended less than 10 seconds ago
     (`PROVIDER_ANSWER_SECONDS`) and no later turn has started, for every provider. Claude answers
     such an end with a turn of its own, observed 0.1 to 0.2 seconds later; that turn replaces the
@@ -101,6 +103,10 @@ conversation that moved on.
 - GOAL-D3: The agent completes any unfinished goal. It resumes only a `setAside` goal (reason
   `modelResumed`), so it never overrides a pause, and never restarts a goal without a newer user
   message. A spent token budget refuses the resume with `goalBudgetExhausted`.
+- GOAL-D4: `setAside` and the reasons `userContinued`, `userCompleted` and `modelResumed` reach a client's
+  goal, summary and activity reads only when it offers `conversation-background-work-v1`. Without it they
+  name the nearest value 0.7.20 knows
+  ([Work that runs in the background](conversation-state.md#work-that-runs-in-the-background)).
 
 ## Agent tools (`gent-goal` MCP server)
 

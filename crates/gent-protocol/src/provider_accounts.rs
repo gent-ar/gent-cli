@@ -7,6 +7,7 @@ use crate::ProviderAuthFrame;
 
 pub const PROVIDER_ACCOUNTS_CAPABILITY: &str = "provider-accounts-v1";
 pub const PROVIDER_DEFAULT_ACCOUNT_CAPABILITY: &str = "provider-default-account-v1";
+pub const PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY: &str = "provider-standard-account-label-v1";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -25,6 +26,8 @@ pub enum ProviderAccountsFrame {
         accounts: Vec<ProviderAccount>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         defaults: Option<BTreeMap<AgentChatProvider, String>>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        standard_labels: BTreeMap<AgentChatProvider, String>,
     },
     SetDefaultProviderAccount {
         request_id: String,
@@ -47,6 +50,8 @@ pub enum ProviderAccountsFrame {
     RenameProviderAccount {
         request_id: String,
         receipt_id: ReceiptId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<AgentChatProvider>,
         account_id: String,
         label: String,
     },
@@ -137,6 +142,7 @@ mod tests {
             request_id: "request".into(),
             accounts: Vec::new(),
             defaults,
+            standard_labels: BTreeMap::new(),
         };
         wire(
             &list(None),
@@ -149,6 +155,37 @@ mod tests {
             )]))),
             json!({"type":"providerAccounts","body":{"requestId":"request","accounts":[],
                 "defaults":{"claude":"account-1"}}}),
+        );
+    }
+
+    #[test]
+    fn the_original_login_has_a_label_and_is_renamed_by_its_provider() {
+        let rename = |provider, account_id: &str| ProviderAccountsFrame::RenameProviderAccount {
+            request_id: "request".into(),
+            receipt_id: ReceiptId("receipt".into()),
+            provider,
+            account_id: account_id.into(),
+            label: "Personal".into(),
+        };
+        wire(
+            &rename(None, "account-1"),
+            json!({"type":"renameProviderAccount","body":{"requestId":"request",
+                "receiptId":"receipt","accountId":"account-1","label":"Personal"}}),
+        );
+        wire(
+            &rename(Some(AgentChatProvider::Codex), "default"),
+            json!({"type":"renameProviderAccount","body":{"requestId":"request",
+                "receiptId":"receipt","provider":"codex","accountId":"default","label":"Personal"}}),
+        );
+        wire(
+            &ProviderAccountsFrame::ProviderAccounts {
+                request_id: "request".into(),
+                accounts: Vec::new(),
+                defaults: None,
+                standard_labels: BTreeMap::from([(AgentChatProvider::Codex, "Personal".into())]),
+            },
+            json!({"type":"providerAccounts","body":{"requestId":"request","accounts":[],
+                "standardLabels":{"codex":"Personal"}}}),
         );
     }
 

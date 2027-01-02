@@ -48,9 +48,8 @@ child's ordinary completed title artifact — the same durable record and the sa
 `ConversationArtifactLedger` write the LLM summarizer uses — so every client reads it through the
 `title` it already reads, with no client-side rule about link notices. Only the child is titled, and
 only then; the parent's own title is never touched. The existing title precedence applies unchanged:
-`scheduled_requests` asks for a title only while a conversation has no completed title artifact, so
-a labelled child is never later retitled from its content, exactly as a summarized conversation is
-never retitled once its first title lands.
+a title taken from a label counts like one the user chose, so a labelled child is never retitled from
+its content (`docs/conversation-state.md`, "Titles and recaps").
 
 ## The facts
 

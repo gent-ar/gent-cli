@@ -3,6 +3,9 @@ use crate::sqlite::queries::storage_error;
 use gent_ports::LedgerError;
 use rusqlite::{Connection, OptionalExtension};
 
+#[path = "fresh_schema_conversation_states.rs"]
+mod conversation_states;
+
 pub(super) fn has_column(
     connection: &Connection,
     table: &str,
@@ -181,33 +184,7 @@ fn add_current_tables(transaction: &rusqlite::Transaction<'_>) -> Result<(), Led
             include_str!("fresh_schema_temporary_conversations.sql")
         ))
         .map_err(storage_error)?;
-    add_conversation_states(transaction)
-}
-
-fn add_conversation_states(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {
-    if !has_tables(
-        transaction,
-        &[
-            "agent_chat_conversations",
-            "agent_chat_projection_events",
-            "agent_chat_prompt_dispatches",
-            "agent_chat_steer_targets",
-            "agent_chat_transcript_events",
-            "conversation_activity_facts",
-            "pending_provider_permissions",
-            "turns",
-        ],
-    )? {
-        return Ok(());
-    }
-    if !has_table(transaction, "agent_chat_conversation_states")? {
-        transaction
-            .execute_batch(include_str!("fresh_schema_conversation_states.sql"))
-            .map_err(storage_error)?;
-    }
-    transaction
-        .execute_batch(include_str!("fresh_schema_summary_states.sql"))
-        .map_err(storage_error)
+    conversation_states::add(transaction)
 }
 
 fn add_turn_checkpoints(transaction: &rusqlite::Transaction<'_>) -> Result<(), LedgerError> {

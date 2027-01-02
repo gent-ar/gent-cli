@@ -1,7 +1,7 @@
 use std::{sync::Arc, thread};
 
 use async_trait::async_trait;
-use gent_drivers::conversation_context_summary::SummaryRequest;
+use gent_drivers::conversation_context_summary::{SUMMARY_MAX_TOKENS, SummaryRequest};
 use gent_ports::{ConversationSummaryRunner, PortError, SummaryText};
 use gent_types::ContextCompactionFailure;
 
@@ -78,6 +78,7 @@ impl ConversationSummaryRunner for ClaurstSideQuestionRunner {
                             .summarize(SummaryRequest {
                                 instructions: INSTRUCTIONS,
                                 content,
+                                max_tokens: SUMMARY_MAX_TOKENS,
                             })
                             .await
                             .map(|answer| answer.text.into())

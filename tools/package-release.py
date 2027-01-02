@@ -212,6 +212,8 @@ def write_metadata(out_dir: Path, name: str, version: str, target: str, files: l
             "agent-chat-steer-enqueue-v1",
             "agent-chat-archive-v1",
             "agent-chat-rename-v1",
+            "agent-chat-carry-over-v1",
+            "conversation-background-work-v1",
             "agent-chat-user-command-v1",
             "runtime-owner-control-v1",
             "provider-auth-handoff-v1",

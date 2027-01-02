@@ -99,6 +99,8 @@ pub(super) fn validate_chat_intents(records: &[FixtureFrame]) -> Result<(), Stri
             AgentChatIntentFrame::ConversationArchived { .. },
             AgentChatIntentFrame::RenameConversation(_),
             AgentChatIntentFrame::ConversationRenamed(_),
+            AgentChatIntentFrame::CarryOverOpenTasks(_),
+            AgentChatIntentFrame::OpenTasksCarriedOver(_),
             AgentChatIntentFrame::RunUserCommand(_),
             AgentChatIntentFrame::UserCommandStarted(_),
             AgentChatIntentFrame::StopUserCommand(_),
@@ -225,6 +227,22 @@ pub(super) fn validate_speech_catalog(records: &[FixtureFrame]) -> Result<(), St
         ))
     .then_some(())
     .ok_or_else(|| "must contain a valid read frame and a revision-matched catalog frame".into())
+}
+
+pub(super) fn validate_summary_settings(records: &[FixtureFrame]) -> Result<(), String> {
+    use gent_protocol::ConversationStateFrame;
+    let frames: Vec<ConversationStateFrame> = canonical(records)?;
+    matches!(
+        frames.as_slice(),
+        [
+            ConversationStateFrame::ReadConversationSummarySettings { .. },
+            ConversationStateFrame::ConversationSummarySettings { .. },
+            ConversationStateFrame::ChangeConversationSummarySettings { .. },
+            ConversationStateFrame::ConversationSummarySettings { .. }
+        ]
+    )
+    .then_some(())
+    .ok_or_else(|| "must contain read, settings, change, settings".into())
 }
 
 pub(super) fn validate_goal(records: &[FixtureFrame]) -> Result<(), String> {

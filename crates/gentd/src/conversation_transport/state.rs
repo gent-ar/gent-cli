@@ -1,11 +1,16 @@
-use gent_ports::{ConversationStateLedger, LedgerError, ProviderUsageLedger};
+use gent_ports::{
+    ConversationStateLedger, ConversationSummaryLedger, LedgerError, ProviderUsageLedger,
+    SummarySettings,
+};
 use gent_protocol::{ConversationStateFrame, write_json_frame};
 use gent_store::SqliteLedger;
 use gent_types::{CapabilitySet, HostEpoch};
 use serde_json::Value;
 use tokio::io::AsyncWrite;
 
-use crate::{agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi};
+use crate::{
+    agent_chat_intent_error::AgentChatIntentError, api::RuntimeApi, transport::off_runtime,
+};
 
 pub(crate) mod clock;
 
@@ -30,7 +35,16 @@ where
     if !negotiated {
         return Ok(false);
     }
-    match runtime.conversation_state(frame) {
+    let reply = off_runtime(runtime, move |runtime| {
+        if let (ConversationStateFrame::ReadProviderUsage { .. }, Some(accounts)) =
+            (&frame, runtime.provider_accounts_port())
+        {
+            accounts.refresh_usage();
+        }
+        runtime.conversation_state(frame)
+    })
+    .await?;
+    match reply {
         Ok(reply) => write_json_frame(stream, &reply).await?,
         Err(error) => error.write(stream).await?,
     }
@@ -93,10 +107,27 @@ fn reply(
                 providers: ledger.provider_usage()?,
             }
         }
+        ConversationStateFrame::ReadConversationSummarySettings { request_id } => {
+            summary_settings(request_id, ledger.summary_settings()?)
+        }
+        ConversationStateFrame::ChangeConversationSummarySettings {
+            request_id,
+            titles,
+            recaps,
+        } => summary_settings(request_id, ledger.change_summary_settings(titles, recaps)?),
         ConversationStateFrame::ConversationStateChanged { .. }
         | ConversationStateFrame::ConversationVisited { .. }
-        | ConversationStateFrame::ProviderUsage { .. } => return Ok(None),
+        | ConversationStateFrame::ProviderUsage { .. }
+        | ConversationStateFrame::ConversationSummarySettings { .. } => return Ok(None),
     }))
+}
+
+const fn summary_settings(request_id: String, settings: SummarySettings) -> ConversationStateFrame {
+    ConversationStateFrame::ConversationSummarySettings {
+        request_id,
+        titles: settings.titles,
+        recaps: settings.recaps,
+    }
 }
 
 #[cfg(test)]

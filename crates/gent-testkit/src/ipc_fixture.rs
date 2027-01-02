@@ -8,7 +8,7 @@ use frames::{
     validate_chat_commands, validate_chat_conversations, validate_chat_intents,
     validate_chat_transcript, validate_core, validate_event_stream, validate_goal,
     validate_handshake, validate_model_catalog, validate_permission_policy, validate_provider_auth,
-    validate_speech_catalog,
+    validate_speech_catalog, validate_summary_settings,
 };
 use gent_protocol::{
     AGENT_CHAT_CONVERSATIONS_CAPABILITY, AGENT_CHAT_INTENTS_CAPABILITY,
@@ -45,6 +45,26 @@ pub(super) struct FixtureFrame {
     wire_hex: String,
 }
 
+type Validator = fn(&[FixtureFrame]) -> Result<(), String>;
+
+const VALIDATORS: [(&str, Validator); 15] = [
+    ("handshake", validate_handshake),
+    ("core", validate_core),
+    ("event-stream", validate_event_stream),
+    ("agent-chat-conversations", validate_chat_conversations),
+    ("agent-chat-transcript", validate_chat_transcript),
+    ("agent-chat-intents", validate_chat_intents),
+    ("permission-policy", validate_permission_policy),
+    ("model-catalog", validate_model_catalog),
+    ("goal", validate_goal),
+    ("agent-chat-projection", validate_chat_projection),
+    ("agent-chat-rejections", validate_chat_rejections),
+    ("provider-auth", validate_provider_auth),
+    ("agent-chat-commands", validate_chat_commands),
+    ("speech-catalog", validate_speech_catalog),
+    ("conversation-summary-settings", validate_summary_settings),
+];
+
 struct FixtureSpec {
     path: &'static str,
     capability: Option<&'static str>,
@@ -61,50 +81,9 @@ pub fn validate_ipc_fixture_manifest(path: &Path) -> Result<(), String> {
     }
     let entries = manifest_entries(&manifest.fixtures)?;
     let root = path.parent().unwrap_or_else(|| Path::new("."));
-    validate_fixture(root, &entries, "handshake", validate_handshake)?;
-    validate_fixture(root, &entries, "core", validate_core)?;
-    validate_fixture(root, &entries, "event-stream", validate_event_stream)?;
-    validate_fixture(
-        root,
-        &entries,
-        "agent-chat-conversations",
-        validate_chat_conversations,
-    )?;
-    validate_fixture(
-        root,
-        &entries,
-        "agent-chat-transcript",
-        validate_chat_transcript,
-    )?;
-    validate_fixture(root, &entries, "agent-chat-intents", validate_chat_intents)?;
-    validate_fixture(
-        root,
-        &entries,
-        "permission-policy",
-        validate_permission_policy,
-    )?;
-    validate_fixture(root, &entries, "model-catalog", validate_model_catalog)?;
-    validate_fixture(root, &entries, "goal", validate_goal)?;
-    validate_fixture(
-        root,
-        &entries,
-        "agent-chat-projection",
-        validate_chat_projection,
-    )?;
-    validate_fixture(
-        root,
-        &entries,
-        "agent-chat-rejections",
-        validate_chat_rejections,
-    )?;
-    validate_fixture(root, &entries, "provider-auth", validate_provider_auth)?;
-    validate_fixture(
-        root,
-        &entries,
-        "agent-chat-commands",
-        validate_chat_commands,
-    )?;
-    validate_fixture(root, &entries, "speech-catalog", validate_speech_catalog)
+    VALIDATORS
+        .iter()
+        .try_for_each(|(name, validate)| validate_fixture(root, &entries, name, *validate))
 }
 
 fn manifest_entries(entries: &[FixtureEntry]) -> Result<BTreeMap<String, PathBuf>, String> {
@@ -229,6 +208,13 @@ fn specs() -> BTreeMap<&'static str, FixtureSpec> {
                 capability: Some(gent_protocol::speech_catalog::SPEECH_CATALOG_CAPABILITY),
             },
         ),
+        (
+            "conversation-summary-settings",
+            FixtureSpec {
+                path: "conversation-summary-settings.json",
+                capability: Some(gent_protocol::CONVERSATION_SUMMARY_SETTINGS_CAPABILITY),
+            },
+        ),
     ]
     .into_iter()
     .collect()
@@ -238,7 +224,7 @@ fn validate_fixture(
     root: &Path,
     entries: &BTreeMap<String, PathBuf>,
     name: &str,
-    validate: fn(&[FixtureFrame]) -> Result<(), String>,
+    validate: Validator,
 ) -> Result<(), String> {
     let relative = entries
         .get(name)

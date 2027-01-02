@@ -1,5 +1,5 @@
 use gent_ports::{LedgerError, OpenTurnConversation, OpenTurnLedger};
-use gent_types::{AgentChatConversationId, comparable_path, path_within};
+use gent_types::{AgentChatConversationId, AgentChatProvider, comparable_path, path_within};
 
 use super::SqliteLedger;
 use super::queries::storage_error;
@@ -31,6 +31,19 @@ impl OpenTurnLedger for SqliteLedger {
 }
 
 impl SqliteLedger {
+    pub fn provider_has_open_turn(&self, provider: AgentChatProvider) -> Result<bool, LedgerError> {
+        self.read()?
+            .query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM turns t JOIN runs r ON r.run_id = t.run_id WHERE r.provider = ?1 AND {})",
+                    super::liveness::turn_open("t")
+                ),
+                [super::reviewed_plan_values::provider(provider)],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)
+    }
+
     fn execution_paths(&self) -> Result<Vec<(String, String)>, LedgerError> {
         let connection = self.read()?;
         let mut statement = connection.prepare(EXECUTION_PATHS).map_err(storage_error)?;

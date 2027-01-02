@@ -1,148 +1,105 @@
-use std::{
-    collections::HashMap,
-    sync::{Mutex, PoisonError},
+use gent_ports::{ConversationSummaryLedger, ConversationSummaryRunner};
+use gent_types::{AgentChatProvider, AgentChatSelection, ReceiptId};
+
+use crate::{
+    RuntimeError,
+    conversation_summary::{ConversationSummaryRequest, WrittenSummaries, prompt},
+    conversation_summary_due::wanted,
 };
 
-use gent_ports::{AgentChatReadLedger, ConversationArtifactLedger, ConversationSummaryRunner};
-use gent_types::{ConversationArtifact, ReceiptId};
-
-use crate::{AgentChatReadService, RuntimeError};
-
-use super::{
-    conversation_summary::{ConversationSummaryKind, scheduled_requests},
-    conversation_summary_service::ConversationSummaryService,
-};
-
-const RECAP_RETRY_TURNS: usize = 3;
-
-#[derive(Debug)]
-pub struct SummaryFailure {
-    pub kind: ConversationSummaryKind,
-    pub error: RuntimeError,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompletedTurn {
+    pub conversation_id: String,
+    pub turn_id: String,
 }
 
-#[derive(Debug)]
-pub struct ConversationSummaryScheduler<L, R> {
+#[derive(Clone, Debug)]
+pub struct ConversationSummaryScheduler<L> {
     ledger: L,
-    runner: R,
-    failed_recaps: Mutex<HashMap<String, usize>>,
 }
 
-impl<L, R> ConversationSummaryScheduler<L, R>
-where
-    L: Clone + AgentChatReadLedger + ConversationArtifactLedger,
-    R: Clone + ConversationSummaryRunner,
-{
+impl<L: ConversationSummaryLedger> ConversationSummaryScheduler<L> {
     #[must_use]
-    pub fn new(ledger: L, runner: R) -> Self {
-        Self {
-            ledger,
-            runner,
-            failed_recaps: Mutex::new(HashMap::new()),
-        }
+    pub const fn new(ledger: L) -> Self {
+        Self { ledger }
     }
 
-    pub fn schedule(&self, conversation_id: &str) -> Result<Vec<SummaryFailure>, RuntimeError> {
-        if self
+    pub fn due(
+        &self,
+        turn: &CompletedTurn,
+    ) -> Result<Option<ConversationSummaryRequest>, RuntimeError> {
+        let Some(material) = self
             .ledger
-            .agent_chat_conversation_temporary(conversation_id)?
-        {
-            return Ok(Vec::new());
-        }
-        let reads = AgentChatReadService::new(self.ledger.clone());
-        let detail = reads.detail(conversation_id)?;
-        let events = transcript(&reads, conversation_id)?;
-        let artifacts = self.ledger.list_conversation_artifacts(conversation_id)?;
-        let requests = scheduled_requests(
-            conversation_id,
-            provider_name(detail.summary.selection.provider),
-            summary_model(&detail.summary.selection),
-            &events,
-            &artifacts,
-        )?;
-        let service = ConversationSummaryService::new(self.ledger.clone(), self.runner.clone());
-        let mut failures = Vec::new();
-        for request in requests {
-            let is_recap = request.kind == ConversationSummaryKind::Recap;
-            let turns = request.source_turn_ids.len();
-            if is_recap && self.failed_recently(conversation_id, turns) {
-                continue;
-            }
-            let supersedes =
-                latest(&artifacts, request.kind).map(|value| value.artifact_id.clone());
-            if let Err(error) = service.generate(
-                &request,
-                detail.summary.account_id.as_deref(),
-                format!("summary:{}", ReceiptId::new().0),
-                supersedes,
-            ) {
-                if is_recap {
-                    self.failed_recaps().insert(conversation_id.into(), turns);
-                }
-                failures.push(SummaryFailure {
-                    kind: request.kind,
-                    error,
-                });
-            } else if is_recap {
-                self.failed_recaps().remove(conversation_id);
-            }
-        }
-        Ok(failures)
-    }
-
-    fn failed_recently(&self, conversation_id: &str, turns: usize) -> bool {
-        self.failed_recaps()
-            .get(conversation_id)
-            .is_some_and(|failed| failed.abs_diff(turns) < RECAP_RETRY_TURNS)
-    }
-
-    fn failed_recaps(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
-        self.failed_recaps
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-fn transcript<L: AgentChatReadLedger>(
-    reads: &AgentChatReadService<L>,
-    conversation_id: &str,
-) -> Result<Vec<gent_types::NormalizedTranscriptEvent>, RuntimeError> {
-    let mut after = None;
-    let mut events = Vec::new();
-    loop {
-        let page = reads.transcript(conversation_id, after, 100)?;
-        events.extend(page.events);
-        let Some(cursor) = page.next_after_cursor else {
-            return Ok(events);
+            .summary_material(&turn.conversation_id, &turn.turn_id)?
+        else {
+            return Ok(None);
         };
-        after = Some(cursor);
+        let wanted = wanted(&material, |turn_ids| {
+            self.ledger.summary_files(&turn.conversation_id, turn_ids)
+        })?;
+        if !wanted.title && !wanted.recap {
+            return Ok(None);
+        }
+        Ok(Some(ConversationSummaryRequest {
+            conversation_id: turn.conversation_id.clone(),
+            provider: provider_name(material.selection.provider).into(),
+            model: summary_model(&material.selection).into(),
+            account_id: material.account_id.clone(),
+            wanted,
+            prompt: prompt(&material, wanted),
+            material,
+        }))
+    }
+
+    pub fn settle(
+        &self,
+        request: &ConversationSummaryRequest,
+        written: WrittenSummaries,
+    ) -> Result<(), RuntimeError> {
+        let settlement = request.settlement(written, || format!("summary:{}", ReceiptId::new().0));
+        Ok(self.ledger.settle_summary(&settlement)?)
+    }
+
+    pub fn update(
+        &self,
+        turn: &CompletedTurn,
+        runner: &impl ConversationSummaryRunner,
+    ) -> Result<(), RuntimeError> {
+        let Some(request) = self.due(turn)? else {
+            return Ok(());
+        };
+        let written = runner
+            .run_summary(
+                &request.provider,
+                request.account_id.as_deref(),
+                &request.model,
+                &request.prompt,
+            )
+            .map_err(RuntimeError::Port)
+            .and_then(|response| Ok(request.read(&response.text)?));
+        match written {
+            Ok(written) => self.settle(&request, written),
+            Err(error) => {
+                self.settle(&request, WrittenSummaries::default())?;
+                Err(error)
+            }
+        }
     }
 }
 
-fn provider_name(provider: gent_types::AgentChatProvider) -> &'static str {
+const fn provider_name(provider: AgentChatProvider) -> &'static str {
     match provider {
-        gent_types::AgentChatProvider::Claude => "claude",
-        gent_types::AgentChatProvider::Codex => "codex",
-        gent_types::AgentChatProvider::Claurst => "claurst",
+        AgentChatProvider::Claude => "claude",
+        AgentChatProvider::Codex => "codex",
+        AgentChatProvider::Claurst => "claurst",
     }
 }
 
 #[must_use]
-pub fn summary_model(selection: &gent_types::AgentChatSelection) -> &str {
+pub fn summary_model(selection: &AgentChatSelection) -> &str {
     match selection.provider {
-        gent_types::AgentChatProvider::Claude => "haiku",
-        gent_types::AgentChatProvider::Codex => "gpt-6-luna",
-        gent_types::AgentChatProvider::Claurst => &selection.model,
+        AgentChatProvider::Claude => "haiku",
+        AgentChatProvider::Codex => "gpt-6-luna",
+        AgentChatProvider::Claurst => &selection.model,
     }
-}
-
-fn latest(
-    artifacts: &[ConversationArtifact],
-    kind: ConversationSummaryKind,
-) -> Option<&ConversationArtifact> {
-    let kind = kind.artifact_kind();
-    artifacts
-        .iter()
-        .rev()
-        .find(|artifact| artifact.kind == kind)
 }

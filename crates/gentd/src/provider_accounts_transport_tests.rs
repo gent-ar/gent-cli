@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use gent_protocol::{
     PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_AUTH_LOGOUT_CAPABILITY,
-    PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, read_json_frame,
+    PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY,
+    read_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::{Value, json};
@@ -110,6 +111,39 @@ async fn the_default_account_is_set_and_listed_only_with_its_capability() {
     assert_eq!(listed["body"]["defaults"], json!({"claude": id}));
     let listed = ask(&runtime, NEGOTIATED, list).await.unwrap();
     assert!(listed["body"].get("defaults").is_none(), "{listed}");
+}
+
+#[tokio::test]
+async fn the_original_login_is_renamed_and_listed_only_with_its_capability() {
+    let data = tempfile::tempdir().unwrap();
+    let runtime = runtime(data.path());
+    let rename = json!({"type":"renameProviderAccount","body":{"requestId":"rename",
+        "receiptId":"rename","provider":"codex","accountId":"default","label":"Personal"}});
+    let list = json!({"type":"listProviderAccounts","body":{"requestId":"list"}});
+    let allowed = &[
+        PROVIDER_ACCOUNTS_CAPABILITY,
+        PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY,
+    ];
+    let empty = json!({"type":"providerAccounts","body":{"requestId":"list","accounts":[]}});
+    assert_eq!(ask(&runtime, NEGOTIATED, rename.clone()).await, None);
+    assert_eq!(
+        ask(&runtime, allowed, list.clone()).await,
+        Some(empty.clone())
+    );
+    let reply = ask(&runtime, allowed, rename).await.unwrap();
+    assert_eq!(
+        (&reply["type"], &reply["body"]["account"]),
+        (
+            &json!("providerAccountSaved"),
+            &json!({"accountId":"default","provider":"codex","label":"Personal","createdAtUnixMs":0})
+        )
+    );
+    let listed = ask(&runtime, allowed, list.clone()).await.unwrap();
+    assert_eq!(
+        listed["body"],
+        json!({"requestId":"list","accounts":[],"standardLabels":{"codex":"Personal"}})
+    );
+    assert_eq!(ask(&runtime, NEGOTIATED, list).await, Some(empty));
 }
 
 #[tokio::test]

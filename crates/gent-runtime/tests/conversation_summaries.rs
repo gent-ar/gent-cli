@@ -1,226 +1,197 @@
-use std::sync::{Arc, Mutex};
+mod conversation_summary_support;
 
+use std::collections::BTreeSet;
+
+use conversation_summary_support::{CHAT, Chat, EPOCH};
 use gent_ports::{
-    AgentChatArchiveLedger, AgentChatPromptLedger, AgentChatWorkspaceLedger,
-    ConversationArtifactLedger, ConversationSummaryRunner, PortError, SummaryText,
-    TranscriptLedger,
+    AgentChatArchiveLedger, ConversationArtifactLedger, ConversationSummaryLedger,
+    NormalizedSessionBatchLedger,
 };
-use gent_runtime::conversation_summary_scheduler::{ConversationSummaryScheduler, summary_model};
-use gent_store::SqliteLedger;
+use gent_runtime::{
+    conversation_label_title::label_title,
+    conversation_summary::MAX_SUMMARY_PROMPT_BYTES,
+    conversation_summary_scheduler::{CompletedTurn, summary_model},
+};
 use gent_types::{
-    AgentChatConversationCreate, AgentChatConversationId, AgentChatEffort, AgentChatMode,
-    AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatProvider, AgentChatRequestId,
-    AgentChatRunId, AgentChatSelection, ConversationArtifactKind, ConversationArtifactStatus,
-    HostEpoch, NormalizedTranscriptAppend, NormalizedTranscriptKind, ReceiptId, WorkspaceRecord,
+    AgentChatConversationId, AgentChatEffort, AgentChatMode, AgentChatPromptOrigin,
+    AgentChatProvider, AgentChatSelection, ConversationArtifactKind, ReceiptId,
 };
 
-#[derive(Clone, Default)]
-struct Writer {
-    failing: Arc<Mutex<bool>>,
-    asked: Arc<Mutex<Vec<&'static str>>>,
-    written: Arc<Mutex<usize>>,
-    renames: Arc<Mutex<Option<SqliteLedger>>>,
-    models: Arc<Mutex<Vec<String>>>,
-}
+const TITLE: ConversationArtifactKind = ConversationArtifactKind::Title;
+const RECAP: ConversationArtifactKind = ConversationArtifactKind::Recap;
 
-impl ConversationSummaryRunner for Writer {
-    fn run_summary(
-        &self,
-        _: &str,
-        _: Option<&str>,
-        model: &str,
-        prompt: &str,
-    ) -> Result<SummaryText, PortError> {
-        self.models.lock().unwrap().push(model.into());
-        let mut asked = self.asked.lock().unwrap();
-        asked.push(if prompt.contains("empty `title`") {
-            "recap"
-        } else {
-            "title"
-        });
-        if *self.failing.lock().unwrap() {
-            return Err(PortError::Provider("no answer".into()));
-        }
-        if let Some(ledger) = self.renames.lock().unwrap().take() {
-            ledger
-                .rename_agent_chat_conversation(
-                    &ReceiptId("rename".into()),
-                    HostEpoch(1),
-                    &AgentChatConversationId("chat".into()),
-                    Some("Chosen by the user"),
-                )
-                .unwrap();
-        }
-        let mut written = self.written.lock().unwrap();
-        *written += 1;
-        Ok(format!(r#"{{"title":"Title {written}","recap":"Recap {written}"}}"#).into())
-    }
-}
-
-struct Chat {
-    ledger: SqliteLedger,
-    scheduler: ConversationSummaryScheduler<SqliteLedger, Writer>,
-    writer: Writer,
-    turns: usize,
-}
-
-impl Chat {
-    fn new() -> Self {
-        let ledger = SqliteLedger::in_memory().unwrap();
-        ledger
-            .create_agent_chat_conversation_in_workspace(
-                &AgentChatConversationCreate {
-                    receipt_id: ReceiptId("create".into()),
-                    idempotency_key: "create".into(),
-                    host_epoch: HostEpoch(1),
-                    conversation_id: AgentChatConversationId("chat".into()),
-                    run_id: AgentChatRunId("run".into()),
-                    selection: AgentChatSelection {
-                        provider: AgentChatProvider::Claude,
-                        model: "opus[1m]".into(),
-                        effort: AgentChatEffort::Medium,
-                        mode: AgentChatMode::Agent,
-                    },
-                },
-                &WorkspaceRecord {
-                    workspace_id: "workspace".into(),
-                    canonical_path: "/workspace".into(),
-                },
-            )
-            .unwrap();
-        let writer = Writer::default();
-        Self {
-            scheduler: ConversationSummaryScheduler::new(ledger.clone(), writer.clone()),
-            ledger,
-            writer,
-            turns: 0,
-        }
-    }
-
-    fn answer(&mut self) {
-        self.turns += 1;
-        let saved = self
-            .ledger
-            .save_agent_chat_prompt(&AgentChatPromptCreate {
-                request_id: AgentChatRequestId(format!("ask-{}", self.turns)),
-                receipt_id: ReceiptId(format!("ask-{}", self.turns)),
-                host_epoch: HostEpoch(1),
-                conversation_id: AgentChatConversationId("chat".into()),
-                disposition: AgentChatPromptDisposition::Queue,
-                text: format!("ask {}", self.turns),
-                attachment_ids: vec![],
-                tool_source_ids: vec![],
-            })
-            .unwrap();
-        self.ledger
-            .append_normalized_transcript(
-                &AgentChatConversationId("chat".into()),
-                &NormalizedTranscriptAppend {
-                    event_id: format!("event-{}", self.turns),
-                    turn_id: saved.message.turn_id,
-                    run_id: saved.run_id.0,
-                    kind: NormalizedTranscriptKind::AssistantMessage,
-                    text: format!("answer {}", self.turns),
-                    is_partial: false,
-                },
-            )
-            .unwrap();
-    }
-
-    fn settle(&mut self) -> Vec<&'static str> {
-        self.answer();
-        let _ = self.scheduler.schedule("chat");
-        std::mem::take(&mut *self.writer.asked.lock().unwrap())
-    }
-
-    fn fail(&self, failing: bool) {
-        *self.writer.failing.lock().unwrap() = failing;
-    }
-
-    fn shown(&self, kind: ConversationArtifactKind) -> Option<String> {
-        self.ledger
-            .list_conversation_artifacts("chat")
-            .unwrap()
-            .into_iter()
-            .rfind(|artifact| {
-                artifact.kind == kind && artifact.status == ConversationArtifactStatus::Completed
-            })
-            .and_then(|artifact| artifact.text)
-    }
-}
+const NOTHING: [&str; 0] = [];
 
 #[test]
-fn a_chat_is_titled_after_its_first_turn_and_recapped_every_six() {
+fn a_chat_is_titled_after_its_first_turn_and_recapped_by_its_sixth_in_one_call() {
     let mut chat = Chat::new();
-    let asked = (0..12).map(|_| chat.settle()).collect::<Vec<_>>();
-    let nothing: Vec<&str> = Vec::new();
-    for (turn, asked) in asked.iter().enumerate() {
-        let expected = match turn + 1 {
-            1 => vec!["title"],
-            6 | 12 => vec!["recap"],
-            _ => nothing.clone(),
-        };
-        assert_eq!(asked, &expected, "turn {}", turn + 1);
+    let asked = (0..7)
+        .map(|_| chat.turn("ask", "answer"))
+        .collect::<Vec<_>>();
+    assert_eq!(asked[0], ["title"]);
+    assert_eq!(asked[5], ["title recap"]);
+    for quiet in [1, 2, 3, 4, 6] {
+        assert!(asked[quiet].is_empty(), "turn {}", quiet + 1);
     }
-    assert!(chat.shown(ConversationArtifactKind::Title).is_some());
-    assert!(chat.shown(ConversationArtifactKind::Recap).is_some());
+    assert_eq!(chat.shown(TITLE).as_deref(), Some("Title 2"));
+    assert_eq!(chat.shown(RECAP).as_deref(), Some("Recap 2"));
 }
 
 #[test]
-fn a_recap_whose_turn_was_never_summarized_comes_with_the_next_turn() {
+fn a_long_first_answer_brings_both_texts_at_once() {
     let mut chat = Chat::new();
-    for _ in 0..5 {
-        chat.settle();
-    }
-    chat.answer();
-    assert_eq!(chat.settle(), ["recap"]);
-    assert!(chat.settle().is_empty());
+    assert_eq!(chat.turn("ask", &"word ".repeat(700)), ["title recap"]);
 }
 
 #[test]
-fn a_failed_recap_waits_for_more_turns_and_leaves_the_previous_one_in_place() {
+fn small_talk_never_refreshes_and_real_progress_does() {
     let mut chat = Chat::new();
     for _ in 0..6 {
-        chat.settle();
+        chat.turn("ask", "answer");
     }
-    let first = chat.shown(ConversationArtifactKind::Recap).unwrap();
-    for _ in 0..5 {
-        chat.settle();
+    for turn in 0..40 {
+        assert!(chat.turn("thanks", "welcome").is_empty(), "turn {turn}");
     }
-    chat.fail(true);
-    assert_eq!(chat.settle(), ["recap"]);
-    assert_eq!(
-        chat.shown(ConversationArtifactKind::Recap),
-        Some(first.clone())
-    );
-    assert!(chat.settle().is_empty());
-    assert!(chat.settle().is_empty());
-    assert_eq!(chat.settle(), ["recap"]);
-    chat.fail(false);
-    assert!(chat.settle().is_empty());
-    assert!(chat.settle().is_empty());
-    assert_eq!(chat.settle(), ["recap"]);
-    assert_ne!(chat.shown(ConversationArtifactKind::Recap), Some(first));
+    assert_eq!(chat.turn("go on", &"word ".repeat(700)), ["title recap"]);
 }
 
 #[test]
-fn a_title_that_comes_late_does_not_replace_the_one_the_user_chose_meanwhile() {
+fn a_refresh_gets_the_current_texts_and_only_the_new_messages() {
     let mut chat = Chat::new();
-    *chat.writer.renames.lock().unwrap() = Some(chat.ledger.clone());
-    chat.settle();
-    assert_eq!(
-        chat.shown(ConversationArtifactKind::Title).as_deref(),
-        Some("Chosen by the user")
-    );
-}
-
-#[test]
-fn titles_and_recaps_use_the_smallest_model_of_the_provider() {
-    let mut chat = Chat::new();
+    chat.turn("the very first request", &"word ".repeat(700));
     for _ in 0..6 {
-        chat.settle();
+        chat.turn("second wave", &"more ".repeat(200));
     }
-    assert_eq!(*chat.writer.models.lock().unwrap(), ["haiku", "haiku"]);
+    let prompt = chat.prompts().pop().unwrap();
+    assert!(prompt.contains("Current title: Title 1\nCurrent recap: Recap 1\n"));
+    assert!(prompt.contains("user: second wave") && !prompt.contains("first request"));
+    assert!(prompt.len() <= MAX_SUMMARY_PROMPT_BYTES);
+}
+
+#[test]
+fn only_a_turn_the_user_started_is_evaluated() {
+    let mut chat = Chat::new();
+    let continuation = AgentChatPromptOrigin::GoalContinuation {
+        goal_id: "goal".into(),
+        continues_after_ordinal: 1,
+    };
+    let goal = chat.say_from(&continuation, "continue", "done");
+    assert_eq!(chat.complete(&goal), NOTHING);
+    let provider_turn = chat.ledger.start_provider_turn(CHAT, "run", EPOCH).unwrap();
+    assert_eq!(chat.complete(&provider_turn), NOTHING);
+    let delegated = AgentChatPromptOrigin::User {
+        client_request_id: Some("linked-send-1".into()),
+    };
+    let delegated = chat.say_from(&delegated, "from another agent", "done");
+    assert_eq!(chat.complete(&delegated), NOTHING);
+    let asked = chat.say("ask", "answer");
+    assert_eq!(chat.complete(&asked), ["title"]);
+    assert_eq!(chat.complete(&asked), NOTHING);
+}
+
+#[test]
+fn a_temporary_or_deleted_chat_is_never_summarized() {
+    let mut chat = Chat::temporary();
+    assert_eq!(chat.turn("ask", "answer"), NOTHING);
+    let mut chat = Chat::new();
+    let turn = chat.say("ask", "answer");
+    chat.ledger
+        .archive_agent_chat_conversation(
+            &ReceiptId("delete".into()),
+            EPOCH,
+            &AgentChatConversationId(CHAT.into()),
+        )
+        .unwrap();
+    assert_eq!(chat.complete(&turn), NOTHING);
+}
+
+#[test]
+fn a_failure_keeps_the_previous_text_and_is_not_repeated_before_the_next_due_point() {
+    let mut chat = Chat::new();
+    let answer = "word ".repeat(700);
+    chat.turn("ask", &answer);
+    for _ in 0..5 {
+        assert_eq!(chat.turn("ask", &answer), NOTHING);
+    }
+    chat.writer.answer("no json here");
+    assert_eq!(chat.turn("ask", &answer), ["title recap"]);
+    assert_eq!(chat.shown(TITLE).as_deref(), Some("Title 1"));
+    assert_eq!(chat.shown(RECAP).as_deref(), Some("Recap 1"));
+    chat.writer.recover();
+    for turn in 0..5 {
+        assert!(chat.turn("ask", &answer).is_empty(), "turn {turn}");
+    }
+    assert_eq!(chat.turn("ask", &answer), ["title recap"]);
+    assert_eq!(chat.shown(RECAP).as_deref(), Some("Recap 3"));
+}
+
+#[test]
+fn a_title_the_user_chose_is_neither_asked_for_nor_replaced() {
+    let mut chat = Chat::new();
+    chat.turn("ask", "answer");
+    chat.rename(Some("Mine"));
+    for _ in 0..4 {
+        chat.turn("ask", "answer");
+    }
+    assert_eq!(chat.turn("ask", "answer"), ["recap"]);
+    assert_eq!(chat.shown(TITLE).as_deref(), Some("Mine"));
+    chat.rename(None);
+    assert_eq!(chat.turn("ask", "answer"), ["title"]);
+}
+
+#[test]
+fn a_title_the_user_chooses_while_the_model_writes_stays_and_the_recap_still_arrives() {
+    let mut chat = Chat::new();
+    chat.writer.rename_meanwhile(&chat.ledger);
+    assert_eq!(chat.turn("ask", &"word ".repeat(700)), ["title recap"]);
+    assert_eq!(chat.shown(TITLE).as_deref(), Some("Chosen meanwhile"));
+    assert_eq!(chat.shown(RECAP).as_deref(), Some("Recap 1"));
+}
+
+#[test]
+fn a_chat_named_after_its_label_gets_only_a_recap() {
+    let mut chat = Chat::new();
+    let first = chat.say("ask", &"word ".repeat(700));
+    let label = label_title(CHAT, "Bounds audit", vec![first.clone()], "label".into()).unwrap();
+    chat.ledger.create_conversation_artifact(&label).unwrap();
+    assert_eq!(chat.complete(&first), ["recap"]);
+}
+
+#[test]
+fn a_switch_that_is_off_makes_no_call_for_its_text() {
+    let mut chat = Chat::new();
+    chat.switch(Some(false), None);
+    assert_eq!(chat.turn("ask", &"word ".repeat(700)), ["recap"]);
+    chat.switch(None, Some(false));
+    for _ in 0..10 {
+        assert_eq!(chat.turn("ask", &"word ".repeat(700)), NOTHING);
+    }
+    let settings = chat.switch(Some(true), None);
+    assert!(settings.titles && !settings.recaps);
+    assert_eq!(chat.turn("ask", "answer"), ["title"]);
+    assert_eq!(chat.ledger.summary_settings().unwrap(), settings);
+}
+
+#[test]
+fn an_unchanged_text_is_not_written_again() {
+    let mut chat = Chat::new();
+    chat.writer.answer(r#"{"title":"Same","recap":"Same"}"#);
+    let answer = "word ".repeat(700);
+    for _ in 0..7 {
+        chat.turn("ask", &answer);
+    }
+    assert_eq!(chat.prompts().len(), 2);
+    let artifacts = chat.ledger.list_conversation_artifacts(CHAT).unwrap();
+    assert_eq!(artifacts.len(), 2);
+}
+
+#[test]
+fn every_call_uses_the_smallest_model_of_the_provider() {
+    let mut chat = Chat::new();
+    for _ in 0..7 {
+        chat.turn("ask", &"word ".repeat(700));
+    }
+    assert_eq!(chat.writer.models(), BTreeSet::from(["haiku".to_owned()]));
     let selection = |provider, model: &str| AgentChatSelection {
         provider,
         model: model.into(),
@@ -233,5 +204,44 @@ fn titles_and_recaps_use_the_smallest_model_of_the_provider() {
             summary_model(&selection(AgentChatProvider::Claurst, "local-model")),
         ],
         ["gpt-6-luna", "local-model"]
+    );
+}
+
+#[test]
+fn a_turn_of_another_chat_is_refused() {
+    let mut chat = Chat::new();
+    let turn = chat.say("ask", "answer");
+    let elsewhere = CompletedTurn {
+        conversation_id: "other".into(),
+        turn_id: turn,
+    };
+    assert!(chat.scheduler.due(&elsewhere).unwrap().is_none());
+}
+
+#[test]
+fn the_new_rules_ask_less_often_and_send_far_less_than_the_old_ones() {
+    let costs = [10, 50, 200].map(|turns| {
+        let mut chat = Chat::new();
+        let (mut old_calls, mut old_bytes, mut transcript) = (0, 0, 0);
+        for turn in 1..=turns {
+            let (ask, answer) = (format!("request {turn} ").repeat(15), "answer ".repeat(200));
+            transcript += ask.len() + answer.len() + "user: \nassistant: \n".len();
+            if turn == 1 || turn % 6 == 0 {
+                old_calls += 1;
+                old_bytes += transcript.min(24_000);
+            }
+            chat.turn(&ask, &answer);
+        }
+        let prompts = chat.prompts();
+        let bytes = prompts.iter().map(String::len).sum::<usize>();
+        (turns, old_calls, old_bytes, prompts.len(), bytes)
+    });
+    assert_eq!(
+        costs,
+        [
+            (10, 2, 10_983, 3, 10_220),
+            (50, 9, 173_856, 8, 38_546),
+            (200, 34, 773_856, 13, 65_186),
+        ]
     );
 }

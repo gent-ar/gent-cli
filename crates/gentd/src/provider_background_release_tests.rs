@@ -2,14 +2,14 @@ use gent_drivers::claude_runner::ClaudeRunnerEffect;
 use gent_drivers::codex_runner::CodexRunnerEffect;
 use gent_drivers::public_protocol::PublicWireFact;
 use gent_ports::{
-    ConversationActivityLedger, MAX_CONVERSATION_ACTIVITY_PAGE_FACTS, PolicyLedger,
-    RunLifecycleFactLedger,
+    AgentChatReadLedger, ConversationActivityLedger, MAX_CONVERSATION_ACTIVITY_PAGE_FACTS,
+    PolicyLedger, RunLifecycleFactLedger,
 };
 use gent_store::SqliteLedger;
 use gent_types::{
     AgentChatConversationId, Containment, ConversationActivityFact, ConversationWorkStatus,
-    NormalizedLifecycleSignal, PermissionMode, PolicyRecord, PolicyScope, ToolActivity, ToolPhase,
-    TurnPhase,
+    NormalizedLifecycleSignal, NormalizedProviderEvent, PermissionMode, PolicyRecord, PolicyScope,
+    ToolActivity, ToolPhase, TurnPhase,
 };
 
 use super::claude_warm_pool_tests::Pool as ClaudePool;
@@ -232,4 +232,106 @@ fn a_codex_process_that_exits_settles_the_background_command_it_was_running() {
         command_work(&pool.ledger, &run_id),
         ConversationWorkStatus::None
     );
+}
+
+fn launched_beside_a_sub_agent(run_id: &str) -> Vec<PublicWireFact> {
+    let mut facts = launched_in_background(run_id);
+    facts.insert(
+        facts.len() - 1,
+        PublicWireFact::Event(NormalizedProviderEvent::ChildStarted {
+            child_id: "helper".into(),
+            parent_tool_use_id: "toolu_helper".into(),
+        }),
+    );
+    facts
+}
+
+fn background_work(
+    ledger: &SqliteLedger,
+    conversation: &AgentChatConversationId,
+) -> Option<(u32, u32)> {
+    ledger
+        .read_agent_chat_summary(&conversation.0)
+        .unwrap()
+        .background_work
+        .map(|work| (work.commands, work.sub_agents))
+}
+
+#[test]
+fn a_claude_process_that_exits_leaves_no_background_work_in_the_summary() {
+    let mut pool = ClaudePool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    let effects = launched_beside_a_sub_agent(&run_id)
+        .into_iter()
+        .map(ClaudeRunnerEffect::Fact)
+        .collect();
+    claude_emit(&mut pool, &run_id, effects);
+    assert_eq!(background_work(&pool.ledger, &conversation), Some((1, 1)));
+
+    claude_emit(
+        &mut pool,
+        &run_id,
+        vec![ClaudeRunnerEffect::Exited { code: None }],
+    );
+
+    assert_eq!(background_work(&pool.ledger, &conversation), None);
+}
+
+#[test]
+fn a_codex_process_that_exits_leaves_no_background_work_in_the_summary() {
+    let mut pool = CodexPool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    let effects = launched_beside_a_sub_agent(&run_id)
+        .into_iter()
+        .map(CodexRunnerEffect::Fact)
+        .collect();
+    codex_emit(&mut pool, &run_id, effects);
+    assert_eq!(background_work(&pool.ledger, &conversation), Some((1, 1)));
+
+    codex_emit(
+        &mut pool,
+        &run_id,
+        vec![CodexRunnerEffect::Exited { code: None }],
+    );
+
+    assert_eq!(background_work(&pool.ledger, &conversation), None);
+}
+
+#[test]
+fn a_sub_agent_that_never_reported_its_end_stops_counting_once_claude_is_idle() {
+    let mut pool = ClaudePool::new(4);
+    let conversation = pool.conversation("a");
+    let run_id = pool.send(&conversation, "a1");
+    claude_emit(
+        &mut pool,
+        &run_id,
+        vec![
+            ClaudeRunnerEffect::Fact(PublicWireFact::SessionStarted {
+                provider_session_id: format!("session-{run_id}"),
+            }),
+            ClaudeRunnerEffect::SessionState { idle: false },
+            ClaudeRunnerEffect::Fact(PublicWireFact::Event(
+                NormalizedProviderEvent::ChildStarted {
+                    child_id: "helper".into(),
+                    parent_tool_use_id: "toolu_helper".into(),
+                },
+            )),
+            ClaudeRunnerEffect::Fact(PublicWireFact::Lifecycle(
+                NormalizedLifecycleSignal::RootPhase {
+                    phase: TurnPhase::Ready,
+                },
+            )),
+        ],
+    );
+    assert_eq!(background_work(&pool.ledger, &conversation), Some((0, 1)));
+
+    claude_emit(
+        &mut pool,
+        &run_id,
+        vec![ClaudeRunnerEffect::SessionState { idle: true }],
+    );
+
+    assert_eq!(background_work(&pool.ledger, &conversation), None);
 }

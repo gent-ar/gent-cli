@@ -1,7 +1,8 @@
 //! Capability-gated activity endpoint; the observer daemon does not advertise it.
 
 use gent_protocol::{
-    CONVERSATION_ACTIVITY_CAPABILITY, ConversationActivityFrame, write_json_frame,
+    CONVERSATION_ACTIVITY_CAPABILITY, ConversationActivityFrame, reads_only_released_values,
+    write_json_frame,
 };
 use gent_runtime::ConversationActivityRead;
 use gent_types::CapabilitySet;
@@ -36,7 +37,14 @@ where
         return Ok(false);
     };
     match runtime.conversation_activity(&conversation_id, &run_id, after_cursor) {
-        Ok(ConversationActivityRead::Page(page)) => {
+        Ok(ConversationActivityRead::Page(mut page)) => {
+            if reads_only_released_values(capabilities) {
+                for fact in &mut page.facts {
+                    if let Some(released) = fact.released() {
+                        *fact = released;
+                    }
+                }
+            }
             write_json_frame(stream, &ConversationActivityFrame::Facts(page)).await?;
         }
         Ok(ConversationActivityRead::DeniedObserver) => {

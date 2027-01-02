@@ -9,6 +9,8 @@ pub enum TurnTerminalCause {
     DeliveryUnprovable,
     ProviderSessionUnavailable,
     GentdRestarted,
+    StorageFull,
+    ProviderInterrupted,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

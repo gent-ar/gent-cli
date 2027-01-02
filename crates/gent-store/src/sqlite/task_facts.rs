@@ -10,6 +10,8 @@ use super::agent_chat_projection_ledger::{COLUMNS, event};
 use super::hidden_turns::visible_turn;
 use super::queries::storage_error;
 
+#[path = "carry_overs.rs"]
+pub(super) mod carry_overs;
 #[path = "edited_files.rs"]
 pub(super) mod edited_files;
 
@@ -75,6 +77,7 @@ pub(super) fn record(
     if recorded.map_err(storage_error)? == 0 {
         return Ok(());
     }
+    carry_overs::release(transaction, &fact.scope().conversation_id)?;
     super::agent_chat_projection_ledger::append_summary(
         transaction,
         &fact.scope().conversation_id,
@@ -172,7 +175,15 @@ pub(super) fn current(
     connection: &Connection,
     conversation_id: &str,
 ) -> Result<Vec<ConversationActivityFact>, LedgerError> {
-    carried(connection, conversation_id, i64::MAX.unsigned_abs())?
+    before(connection, conversation_id, i64::MAX.unsigned_abs())
+}
+
+fn before(
+    connection: &Connection,
+    conversation_id: &str,
+    cursor: u64,
+) -> Result<Vec<ConversationActivityFact>, LedgerError> {
+    carried(connection, conversation_id, cursor)?
         .into_iter()
         .map(|mut event| serde_json::from_value(event.payload["activity"].take()))
         .collect::<Result<Vec<_>, _>>()

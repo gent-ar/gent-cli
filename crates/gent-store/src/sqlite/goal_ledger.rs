@@ -3,20 +3,21 @@
 use gent_ports::{GoalLedger, GoalWrite, IngressMode, LedgerError};
 use gent_types::{
     ConversationActivityFact, ConversationActivityScope, Event, GoalConversationActivity,
-    GoalRecord, GoalStatus, GoalTurnObservation, HostEpoch, ReceiptId,
+    GoalRecord, GoalTurnObservation, HostEpoch, ReceiptId,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::epoch::require_epoch;
 use super::queries::{append_event, host_ingress, storage_error};
 use super::{SqliteLedger, conversation_activity_ledger};
+use records::{COLUMNS, decode, encode, status_name};
 
 #[path = "goal_follow_up.rs"]
 pub(super) mod follow_up;
+#[path = "goal_records.rs"]
+mod records;
 #[path = "goal_turns.rs"]
 pub(super) mod turns;
-
-const COLUMNS: &str = "SELECT record_json FROM conversation_goals";
 
 impl GoalLedger for SqliteLedger {
     fn current_goal(&self, conversation_id: &str) -> Result<Option<GoalRecord>, LedgerError> {
@@ -25,9 +26,11 @@ impl GoalLedger for SqliteLedger {
 
     fn find_goal(&self, goal_id: &str) -> Result<Option<GoalRecord>, LedgerError> {
         self.read()?
-            .query_row(&format!("{COLUMNS} WHERE goal_id = ?1"), [goal_id], |row| {
-                row.get::<_, String>(0)
-            })
+            .query_row(
+                &format!("{COLUMNS} WHERE g.goal_id = ?1"),
+                [goal_id],
+                |row| row.get::<_, String>(0),
+            )
             .optional()
             .map_err(storage_error)?
             .map(|json| decode(&json))
@@ -38,7 +41,7 @@ impl GoalLedger for SqliteLedger {
         let connection = self.read()?;
         let mut statement = connection
             .prepare(&format!(
-                "{COLUMNS} WHERE status = 'active' ORDER BY creation_order ASC LIMIT 256"
+                "{COLUMNS} WHERE g.status = 'active' ORDER BY g.creation_order ASC LIMIT 256"
             ))
             .map_err(storage_error)?;
         let rows = statement
@@ -68,7 +71,7 @@ impl GoalLedger for SqliteLedger {
         }
         tx.execute(
             "INSERT INTO conversation_goals (goal_id, conversation_id, revision, status, record_json) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![goal.binding.goal_id, goal.binding.conversation_id.0, goal.revision, status_name(goal.status), encode(goal)?],
+            params![goal.binding.goal_id, goal.binding.conversation_id.0, goal.revision, status_name(goal.status), encode(&tx, goal)?],
         )
         .map_err(storage_error)?;
         publish(&tx, goal, host_epoch)?;
@@ -87,7 +90,7 @@ impl GoalLedger for SqliteLedger {
         let tx = open(&mut connection, host_epoch)?;
         let stored = tx
             .query_row(
-                &format!("{COLUMNS} WHERE goal_id = ?1"),
+                &format!("{COLUMNS} WHERE g.goal_id = ?1"),
                 [&expected.binding.goal_id],
                 |row| row.get::<_, String>(0),
             )
@@ -152,7 +155,7 @@ fn update(
     let changed = tx
         .execute(
             "UPDATE conversation_goals SET revision = ?1, status = ?2, record_json = ?3 WHERE goal_id = ?4 AND revision = ?5",
-            params![next.revision, status_name(next.status), encode(next)?, next.binding.goal_id, expected.revision],
+            params![next.revision, status_name(next.status), encode(tx, next)?, next.binding.goal_id, expected.revision],
         )
         .map_err(storage_error)?;
     if changed != 1 {
@@ -192,7 +195,7 @@ fn publish(
                 "conversationId": conversation_id,
                 "runId": run_id,
                 "turnId": turn_id,
-                "activity": fact,
+                "activity": stored(&fact)?,
             }),
         },
     )?;
@@ -207,7 +210,7 @@ fn publish(
                 "conversationId": conversation_id,
                 "runId": run_id,
                 "turnId": turn_id,
-                "activity": fact,
+                "activity": stored(&fact)?,
             })
             .to_string(),
         ],
@@ -218,6 +221,10 @@ fn publish(
         conversation_id,
         &format!("goal:{}:{}", goal.binding.goal_id, goal.revision),
     )
+}
+
+fn stored(fact: &ConversationActivityFact) -> Result<serde_json::Value, LedgerError> {
+    conversation_activity_ledger::stored::value(fact).map_err(storage_error)
 }
 
 fn latest_run(tx: &Transaction<'_>, conversation_id: &str) -> Result<String, LedgerError> {
@@ -239,7 +246,9 @@ pub(super) fn current(
 ) -> Result<Option<GoalRecord>, LedgerError> {
     connection
         .query_row(
-            &format!("{COLUMNS} WHERE conversation_id = ?1 ORDER BY creation_order DESC LIMIT 1"),
+            &format!(
+                "{COLUMNS} WHERE g.conversation_id = ?1 ORDER BY g.creation_order DESC LIMIT 1"
+            ),
             [conversation_id],
             |row| row.get::<_, String>(0),
         )
@@ -267,29 +276,6 @@ pub(super) fn decode_origin(
 
 fn valid(goal: &GoalRecord) -> Result<(), LedgerError> {
     goal.validate().map_err(|_| conflict("goal metadata"))
-}
-
-fn encode(goal: &GoalRecord) -> Result<String, LedgerError> {
-    serde_json::to_string(goal).map_err(storage_error)
-}
-
-fn decode(json: &str) -> Result<GoalRecord, LedgerError> {
-    let goal: GoalRecord = serde_json::from_str(json).map_err(|_| conflict("stored goal"))?;
-    valid(&goal)?;
-    Ok(goal)
-}
-
-const fn status_name(status: GoalStatus) -> &'static str {
-    match status {
-        GoalStatus::Active => "active",
-        GoalStatus::Paused => "paused",
-        GoalStatus::Blocked => "blocked",
-        GoalStatus::UsageLimited => "usageLimited",
-        GoalStatus::BudgetLimited => "budgetLimited",
-        GoalStatus::SetAside => "setAside",
-        GoalStatus::Complete => "complete",
-        GoalStatus::Cleared => "cleared",
-    }
 }
 
 fn conflict(subject: &str) -> LedgerError {

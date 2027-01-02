@@ -55,8 +55,7 @@ fn persist(
         ));
     }
     reject_receipt_id_collision(&transaction, fork)?;
-    let (provider, model, effort, mode, workspace_id) =
-        current_selection(&transaction, &fork.source_conversation_id.0)?;
+    current_selection(&transaction, &fork.source_conversation_id.0)?;
     let boundary_ordinal = message_ordinal(
         &transaction,
         &fork.source_conversation_id.0,
@@ -67,29 +66,12 @@ fn persist(
         &fork.source_conversation_id.0,
         boundary_ordinal,
     )?;
-    insert_conversation(
+    insert_beside(
         &transaction,
-        &NewRun {
-            run_id: &run_id.0,
-            conversation_id: &conversation_id.0,
-            parent_run_id: None,
-            selection: SelectionColumns {
-                provider: &provider,
-                model: &model,
-                effort: &effort,
-                mode: &mode,
-            },
-            account_id: None,
-            account_source: &fork.source_conversation_id.0,
-        },
-        workspace_id.as_deref(),
+        &fork.source_conversation_id.0,
+        conversation_id,
+        run_id,
     )?;
-    transaction
-        .execute(
-            "INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) SELECT ?1, execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?2",
-            params![conversation_id.0, fork.source_conversation_id.0],
-        )
-        .map_err(storage_error)?;
     let copied = copy_messages(&transaction, conversation_id, run_id, &messages)?;
     let receipt = Receipt {
         receipt_id: fork.receipt_id.clone(),
@@ -118,6 +100,39 @@ fn persist(
         conversation_id: conversation_id.clone(),
         run_id: run_id.clone(),
     })
+}
+
+pub(super) fn insert_beside(
+    transaction: &Transaction<'_>,
+    source: &str,
+    conversation_id: &AgentChatConversationId,
+    run_id: &AgentChatRunId,
+) -> Result<(), LedgerError> {
+    let (provider, model, effort, mode, workspace_id) = current_selection(transaction, source)?;
+    insert_conversation(
+        transaction,
+        &NewRun {
+            run_id: &run_id.0,
+            conversation_id: &conversation_id.0,
+            parent_run_id: None,
+            selection: SelectionColumns {
+                provider: &provider,
+                model: &model,
+                effort: &effort,
+                mode: &mode,
+            },
+            account_id: None,
+            account_source: source,
+        },
+        workspace_id.as_deref(),
+    )?;
+    transaction
+        .execute(
+            "INSERT INTO agent_chat_conversation_worktrees (conversation_id, execution_path, branch) SELECT ?1, execution_path, branch FROM agent_chat_conversation_worktrees WHERE conversation_id = ?2",
+            params![conversation_id.0, source],
+        )
+        .map(|_| ())
+        .map_err(storage_error)
 }
 
 fn validate(

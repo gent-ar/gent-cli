@@ -60,6 +60,7 @@ mod claude_summary_runner;
 mod claurst_acp_bridge;
 #[allow(dead_code)]
 mod claurst_acp_transport;
+mod claurst_conversation_summary;
 #[allow(dead_code)]
 mod claurst_local_readiness;
 #[allow(dead_code)]
@@ -68,7 +69,6 @@ mod claurst_local_runtime;
 mod claurst_local_runtime_owner;
 #[cfg(test)]
 mod claurst_local_runtime_owner_tests;
-mod claurst_metadata_summary;
 #[allow(dead_code)]
 mod claurst_permission_policy;
 mod claurst_prompt_lifecycle;

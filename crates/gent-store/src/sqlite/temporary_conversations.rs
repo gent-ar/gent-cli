@@ -64,8 +64,10 @@ const PURGE: &[&str] = &[
         runs!()
     ),
     "DELETE FROM reviewed_plan_artifacts WHERE conversation_id = ?1",
+    "DELETE FROM conversation_goal_records WHERE goal_id IN (SELECT goal_id FROM conversation_goals WHERE conversation_id = ?1)",
     "DELETE FROM conversation_goals WHERE conversation_id = ?1",
     "DELETE FROM conversation_artifacts WHERE conversation_id = ?1",
+    "DELETE FROM conversation_summary_points WHERE conversation_id = ?1",
     "DELETE FROM agent_chat_side_question_cancel_receipts WHERE side_question_id IN (SELECT side_question_id FROM agent_chat_side_questions WHERE conversation_id = ?1)",
     "DELETE FROM agent_chat_side_questions WHERE conversation_id = ?1",
     "DELETE FROM agent_chat_checkpoint_restore_replies WHERE idempotency_key IN (SELECT idempotency_key FROM agent_chat_checkpoint_restore_receipts WHERE conversation_id = ?1)",
@@ -81,6 +83,7 @@ const PURGE: &[&str] = &[
     "DELETE FROM agent_chat_conversation_worktrees WHERE conversation_id = ?1",
     "DELETE FROM agent_chat_conversation_wakes WHERE child_conversation_id = ?1",
     "DELETE FROM agent_chat_conversation_links WHERE child_conversation_id = ?1 OR parent_conversation_id = ?1",
+    "DELETE FROM agent_chat_carry_overs WHERE source_conversation_id = ?1 OR target_conversation_id = ?1",
     "DELETE FROM archived_conversations WHERE conversation_id = ?1",
     "DELETE FROM agent_chat_temporary_conversations WHERE conversation_id = ?1",
     "DELETE FROM agent_chat_conversations WHERE conversation_id = ?1",

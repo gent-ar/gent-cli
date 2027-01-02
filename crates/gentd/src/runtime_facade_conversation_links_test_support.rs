@@ -21,6 +21,8 @@ use crate::{
     ordinary_lifecycle_router::OrdinaryPublicLifecycleRouter,
 };
 
+#[path = "runtime_facade_carry_over_tests.rs"]
+mod carry_over_tests;
 #[path = "runtime_facade_interrupt_ended_tests.rs"]
 mod interrupt_ended_tests;
 #[path = "runtime_facade_interrupt_idle_tests.rs"]

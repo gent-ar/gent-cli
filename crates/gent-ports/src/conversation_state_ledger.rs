@@ -55,5 +55,12 @@ pub trait ProviderUsageLedger: Send + Sync {
         limit: &ProviderRateLimit,
     ) -> Result<(), LedgerError>;
 
+    fn replace_provider_usage(
+        &self,
+        provider: AgentChatProvider,
+        account_id: &str,
+        limits: &[ProviderRateLimit],
+    ) -> Result<(), LedgerError>;
+
     fn provider_usage(&self) -> Result<Vec<ProviderUsage>, LedgerError>;
 }

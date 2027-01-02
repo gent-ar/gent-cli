@@ -1,0 +1,19 @@
+{"seconds": 2.2, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 3.0, "frame": {"type": "system", "subtype": "init", "session_id": "session-1"}}
+{"seconds": 4.6, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "sleep 30", "run_in_background": true}}]}, "parent_tool_use_id": null}}
+{"seconds": 4.6, "frame": {"type": "system", "subtype": "session_state_changed", "state": "requires_action"}}
+{"seconds": 4.7, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 9.2, "frame": {"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "task_1", "task_type": "local_bash"}]}}
+{"seconds": 9.2, "frame": {"type": "system", "subtype": "task_started", "is_backgrounded": true, "task_type": "local_bash", "task_id": "task_1", "tool_use_id": "toolu_1"}}
+{"seconds": 9.2, "frame": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "redacted", "is_error": false}]}, "parent_tool_use_id": null}}
+{"seconds": 10.1, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "redacted"}]}, "parent_tool_use_id": null}}
+{"seconds": 10.1, "frame": {"type": "result", "subtype": "success", "is_error": false}}
+{"seconds": 10.1, "frame": {"type": "system", "subtype": "session_state_changed", "state": "idle"}}
+{"seconds": 40.3, "frame": {"type": "system", "subtype": "task_updated", "task_id": "task_1", "patch": {"status": "completed"}}}
+{"seconds": 40.3, "frame": {"type": "system", "subtype": "task_notification", "status": "completed", "task_id": "task_1", "tool_use_id": "toolu_1"}}
+{"seconds": 40.3, "frame": {"type": "system", "subtype": "background_tasks_changed", "tasks": []}}
+{"seconds": 40.3, "frame": {"type": "system", "subtype": "session_state_changed", "state": "running"}}
+{"seconds": 40.4, "frame": {"type": "system", "subtype": "init", "session_id": "session-1"}}
+{"seconds": 41.3, "frame": {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "redacted"}]}, "parent_tool_use_id": null}}
+{"seconds": 41.4, "frame": {"type": "result", "subtype": "success", "is_error": false, "origin": {"kind": "task-notification"}}}
+{"seconds": 41.4, "frame": {"type": "system", "subtype": "session_state_changed", "state": "idle"}}

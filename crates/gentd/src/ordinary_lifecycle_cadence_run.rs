@@ -4,7 +4,29 @@ use super::{ACTIVE_POLL_INTERVAL, OrdinaryLifecycleCadence};
 
 const WARM_POOL_REAP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 
+const DRIVE_BOUNDARY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl<L: Send + 'static> OrdinaryLifecycleCadence<L> {
+    pub(crate) async fn between_drives<T: Send + 'static>(
+        &self,
+        act: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        tokio::time::timeout(DRIVE_BOUNDARY_WAIT, async {
+            self.control.wait_for_permits().await;
+            let _claurst = self.async_claurst.lock().await;
+            let router = Arc::clone(&self.router);
+            tokio::task::spawn_blocking(move || {
+                let _router = router.lock();
+                act()
+            })
+            .await
+            .ok()
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     pub(crate) async fn run(self) -> Result<(), String> {
         if self.control.phase()
             == crate::ordinary_lifecycle_control::OrdinaryLifecyclePhase::Draining

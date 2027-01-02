@@ -27,7 +27,10 @@ confirmation persists Bypass without a launch flag; Autonomous/Bypass fail close
 A policy revision may also carry command grants (`allowedCommands`: a tool name, literal leading
 words and whether further arguments are allowed), appended by an `approveCommandPattern` decision
 under `agent-chat-permission-command-grants-v1`; a compound or expanding shell command never
-matches a grant. The ledger schema is `gent-fresh-schema-v38`; opening a v37 ledger adds the
+matches a grant. The schema name stays v38, so 0.7.20 may open a ledger this version wrote: a stored
+activity fact or goal keeps a cause, status and reason 0.7.20 can read, with the real one beside it (`current`,
+`conversation_goal_records`; `gent-store` `stored_activity.rs`), and a read restores it.
+`tools/check-release-downgrade.py` proves it on a large synthetic ledger. The ledger schema is `gent-fresh-schema-v38`; opening a v37 ledger adds the
 superseded-partial trigger, the provider account tables (`docs/provider-accounts.md`) and a
 `stream_fragment_purge` row that gentd works off in the background,
 and opening a v36 ledger also adds
@@ -54,7 +57,8 @@ text, so it never waits for a helper process such as `taskkill`; only leftovers 
 are stopped by process id.
 
 Startup writes the epoch fence, `host_state.epoch` and `epoch_floor` (the last event cursor
-of the previous epoch), and one `summary:state:` row for each conversation whose turn the fence ended.
+of the previous epoch), and one `summary:state:` row for each conversation whose turn the fence ended or that started background
+work since the previous start.
 The same transaction settles one thing, the prompts written into a running
 turn whose provider never reported them as taken up (`agent_chat_ledger/prompt_steer_cut.rs`):
 each is recorded as steered into that turn and ends with it, or, when that turn had already ended,

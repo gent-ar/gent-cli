@@ -261,3 +261,61 @@ fn set_frame(conversation_id: AgentChatConversationId) -> GoalFrame {
 mod projection_failure_code;
 #[path = "goal_prompt_origin_tests.rs"]
 mod prompt_origin;
+
+#[tokio::test]
+async fn a_client_of_the_released_version_gets_a_goal_it_can_read() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = approved(directory.path());
+    let conversation_id = seed_conversation(&runtime, directory.path());
+    let GoalFrame::Goal {
+        goal: Some(goal), ..
+    } = runtime.goal(set_frame(conversation_id.clone()))
+    else {
+        panic!("expected the set goal");
+    };
+    let read = GoalFrame::Read {
+        request_id: "read-1".into(),
+        conversation_id: conversation_id.clone(),
+    };
+    let complete = GoalFrame::Complete {
+        request_id: "complete-1".into(),
+        conversation_id,
+        goal_id: goal.binding.goal_id,
+        expected_revision: goal.revision,
+    };
+    for (request, capabilities, expected) in [
+        (
+            complete,
+            vec![
+                GOAL_CAPABILITY,
+                gent_protocol::CONVERSATION_BACKGROUND_WORK_CAPABILITY,
+            ],
+            GoalStatusReason::UserCompleted,
+        ),
+        (
+            read,
+            vec![GOAL_CAPABILITY],
+            GoalStatusReason::ModelCompleted,
+        ),
+    ] {
+        let (mut reader, mut writer) = tokio::io::duplex(8192);
+        let capabilities =
+            gent_types::CapabilitySet(capabilities.into_iter().map(Into::into).collect());
+        crate::goal_transport::dispatch(
+            &mut writer,
+            &runtime,
+            &capabilities,
+            &serde_json::to_value(request).unwrap(),
+        )
+        .await
+        .unwrap();
+        let GoalFrame::Goal {
+            goal: Some(completed),
+            ..
+        } = gent_protocol::read_json_frame(&mut reader).await.unwrap()
+        else {
+            panic!("expected the completed goal");
+        };
+        assert_eq!(completed.reason, expected);
+    }
+}

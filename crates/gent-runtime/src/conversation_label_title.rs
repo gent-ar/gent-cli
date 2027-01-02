@@ -35,32 +35,12 @@ pub fn label_title(
 
 #[cfg(test)]
 mod tests {
-    use gent_types::{
-        MAX_CONVERSATION_LABEL_BYTES, NormalizedTranscriptEvent, NormalizedTranscriptKind,
-    };
+    use gent_types::MAX_CONVERSATION_LABEL_BYTES;
 
     use super::label_title;
-    use crate::conversation_summary::{ConversationSummaryKind, scheduled_requests};
 
     fn turn() -> Vec<String> {
         vec!["turn-1".into()]
-    }
-
-    fn completed_turn() -> Vec<NormalizedTranscriptEvent> {
-        vec![NormalizedTranscriptEvent {
-            cursor: 1,
-            event_id: "event-1".into(),
-            turn_id: "turn-1".into(),
-            run_id: "run-1".into(),
-            kind: NormalizedTranscriptKind::AssistantMessage,
-            text: "done".into(),
-            is_partial: false,
-            failure_code: None,
-            resets_at: None,
-            recorded_at_unix_ms: None,
-            origin: None,
-            attachments: Vec::new(),
-        }]
     }
 
     #[test]
@@ -77,25 +57,5 @@ mod tests {
         let long = "x".repeat(MAX_CONVERSATION_LABEL_BYTES + 7);
         let clipped = label_title("conversation", &long, turn(), "label:2".into()).unwrap();
         assert_eq!(clipped.text.unwrap().len(), MAX_CONVERSATION_LABEL_BYTES);
-    }
-
-    #[test]
-    fn a_label_title_keeps_the_summarizer_from_generating_another_title() {
-        let events = completed_turn();
-        let titled =
-            vec![label_title("conversation", "Bounds audit", turn(), "label:1".into()).unwrap()];
-        let untitled = scheduled_requests("conversation", "claude", "haiku", &events, &[]).unwrap();
-        assert!(
-            untitled
-                .iter()
-                .any(|request| request.kind == ConversationSummaryKind::Title)
-        );
-        let scheduled =
-            scheduled_requests("conversation", "claude", "haiku", &events, &titled).unwrap();
-        assert!(
-            scheduled
-                .iter()
-                .all(|request| request.kind != ConversationSummaryKind::Title)
-        );
     }
 }

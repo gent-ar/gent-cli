@@ -1,7 +1,8 @@
 # Provider accounts
 
 A user can sign in to several Claude and several Codex accounts and choose one per conversation.
-Clients negotiate `provider-accounts-v1`, and `provider-default-account-v1` to choose the default;
+Clients negotiate `provider-accounts-v1`, `provider-default-account-v1` to choose the default, and
+`provider-standard-account-label-v1` to name the original login;
 frames live in `crates/gent-protocol/src/provider_accounts.rs`.
 
 ## Accounts
@@ -9,6 +10,8 @@ frames live in `crates/gent-protocol/src/provider_accounts.rs`.
 - The original login is the login the provider already has on the machine. Gentd gives its processes
   no extra variable and removes none. Its id is `default`, from before another account could be the
   default; on the wire an absent `accountId` in a summary, run or usage row means the original login.
+- The original login can have a label, stored in `provider_standard_labels`. It is never in `accounts` and
+  does not count toward the limit.
 - Each provider has one default account, stored in `provider_default_accounts`. It is the original login
   until a client chooses another one, and again when the chosen account is removed.
 - An added account is a row in `provider_accounts` and a directory
@@ -104,10 +107,10 @@ of Gentd: a repeat returns the original result.
 
 | Request | Reply |
 |---|---|
-| `listProviderAccounts{requestId}` | `providerAccounts{requestId, accounts, defaults?}` |
+| `listProviderAccounts{requestId}` | `providerAccounts{requestId, accounts, defaults?, standardLabels?}` |
 | `setDefaultProviderAccount{requestId, receiptId, provider, accountId}` | `defaultProviderAccountSet{requestId, receipt, provider, accountId}` |
 | `addProviderAccount{requestId, receiptId, provider, label}` | `providerAccountSaved{requestId, receipt, account}` |
-| `renameProviderAccount{requestId, receiptId, accountId, label}` | `providerAccountSaved{requestId, receipt, account}` |
+| `renameProviderAccount{requestId, receiptId, provider?, accountId, label}` | `providerAccountSaved{requestId, receipt, account}` |
 | `removeProviderAccount{requestId, receiptId, accountId}` | `providerAccountRemoved{requestId, receipt, accountId, signOut}` |
 | `accountAuth{accountId, frame}` | `accountAuth{accountId, frame}` |
 
@@ -115,6 +118,10 @@ of Gentd: a repeat returns the original result.
 `defaults` maps a provider to its default account and leaves out a provider whose default is the original
 login. It is present only with `provider-default-account-v1`, which `setDefaultProviderAccount` needs too;
 `accountId: "default"` there makes the original login the default again.
+`renameProviderAccount` with `accountId: "default"` and `provider` names the original login; the reply's
+`account` then has `accountId: "default"` and `createdAtUnixMs: 0`. Without `provider` it is
+`providerAccountNotFound`. `standardLabels` maps a provider to that label and is absent when there is none.
+Both need `provider-standard-account-label-v1`; `provider` is sent only for the original login.
 `signOut` is `signedOut` or `notConfirmed`.
 `accountAuth.frame` is an ordinary provider auth frame (`docs/provider-auth-plan.md`), so status,
 login, challenge answers, handoff and logout work for one account with the same capabilities.

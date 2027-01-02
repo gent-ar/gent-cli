@@ -30,6 +30,7 @@ pub(crate) fn frame(
         ChatCommand::Interrupt(args) => interrupt::frame(args)?,
         ChatCommand::Archive(args) => archive::frame(args),
         ChatCommand::Rename(args) => super::rename::frame(args),
+        ChatCommand::CarryOver(args) => super::carry_over::frame(args),
         ChatCommand::ContinueFromHistory(args) => super::continuation::frame(args),
         ChatCommand::Switch(args) | ChatCommand::Fork(args) => switch::frame(args)?,
         ChatCommand::Follow(_) => unreachable!("long-lived subscriptions bypass one-shot frames"),
@@ -219,6 +220,10 @@ pub(crate) fn valid_reply(request: &AgentChatIntentFrame, response: &AgentChatIn
                 && renamed.receipt.receipt_id == rename.receipt_id
                 && renamed.conversation_id == rename.conversation_id
         }
+        (
+            AgentChatIntentFrame::CarryOverOpenTasks(carry),
+            AgentChatIntentFrame::OpenTasksCarriedOver(carried),
+        ) => carried.answers(carry),
         _ => false,
     }
 }

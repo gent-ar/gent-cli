@@ -9,8 +9,8 @@ use gent_types::{
     AgentChatPromptCreate, AgentChatPromptDisposition, AgentChatPromptOrigin, AgentChatPromptSaved,
     AgentChatProvider, AgentChatRequestId, AgentChatRunId, AgentChatSelection,
     ConversationActivityFact, ConversationActivityScope, GoalConversationActivity,
-    GoalDispatchState, GoalRecord, GoalStatus, HostEpoch, PromptHoldReason, ReceiptId,
-    ToolActivity, ToolPhase, WorkspaceRecord,
+    GoalDispatchState, GoalRecord, GoalStatus, GoalStatusReason, HostEpoch, PromptHoldReason,
+    ReceiptId, ToolActivity, ToolPhase, WorkspaceRecord,
 };
 use rusqlite::params;
 
@@ -485,6 +485,7 @@ fn the_summary_shows_the_current_goal_until_it_is_cleared() {
         Some(gent_types::AgentChatConversationGoal {
             status: GoalStatus::Blocked,
             note: Some("Needs a key".into()),
+            waits_for_command: false,
         })
     );
     let cleared = apply_user_command(&blocked, 2, GoalUserCommand::Clear, 30).unwrap();
@@ -492,4 +493,75 @@ fn the_summary_shows_the_current_goal_until_it_is_cleared() {
         .replace_goal(&blocked, &cleared, HostEpoch(1))
         .unwrap();
     assert_eq!(shown(), None);
+}
+
+#[test]
+fn a_goal_set_aside_is_stored_as_a_goal_the_released_version_can_read() {
+    let ledger = ledger();
+    let first = goal("goal-1", 10);
+    ledger
+        .create_goal(None, None, &first, HostEpoch(1))
+        .unwrap();
+    let blocked = GoalRecord {
+        status: GoalStatus::Blocked,
+        reason: GoalStatusReason::ModelBlocked,
+        revision: 2,
+        active_since: None,
+        ..first.clone()
+    };
+    ledger.replace_goal(&first, &blocked, HostEpoch(1)).unwrap();
+    let aside = gent_core::followed_up_goal(&blocked, 20).unwrap();
+    ledger.replace_goal(&blocked, &aside, HostEpoch(1)).unwrap();
+    assert_eq!(aside.status, GoalStatus::SetAside);
+    assert_eq!(
+        ledger.current_goal("conversation-1").unwrap(),
+        Some(aside.clone())
+    );
+    assert_eq!(ledger.find_goal("goal-1").unwrap(), Some(aside.clone()));
+    let stored = |query: &str| {
+        ledger
+            .lock()
+            .unwrap()
+            .query_row(query, [], |row| row.get::<_, String>(0))
+            .unwrap()
+    };
+    assert_eq!(
+        stored("SELECT json_extract(record_json, '$.status') FROM conversation_goals"),
+        "paused"
+    );
+    for query in [
+        "SELECT json_extract(payload, '$.goal.status') FROM conversation_activity_facts ORDER BY cursor DESC LIMIT 1",
+        "SELECT json_extract(payload, '$.activity.goal.status') FROM events ORDER BY cursor DESC LIMIT 1",
+        "SELECT json_extract(payload, '$.activity.goal.status') FROM agent_chat_projection_events WHERE kind = 'activity' ORDER BY cursor DESC LIMIT 1",
+    ] {
+        assert_eq!(stored(query), "paused", "{query}");
+    }
+    let shown = ledger
+        .agent_chat_projection_page(&AgentChatConversationId("conversation-1".into()), 0, 100)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|event| event.payload["activity"]["type"] == "goalUpdated")
+        .map(|event| event.payload["activity"]["goal"]["status"].clone())
+        .next_back();
+    assert_eq!(shown, Some("setAside".into()));
+    let resumed_by_released = GoalRecord {
+        status: GoalStatus::Active,
+        reason: GoalStatusReason::UserResumed,
+        revision: 4,
+        active_since: Some(30),
+        ..aside
+    };
+    ledger
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE conversation_goals SET revision = 4, status = 'active', record_json = ?1",
+            [serde_json::to_string(&resumed_by_released).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(
+        ledger.current_goal("conversation-1").unwrap(),
+        Some(resumed_by_released)
+    );
 }

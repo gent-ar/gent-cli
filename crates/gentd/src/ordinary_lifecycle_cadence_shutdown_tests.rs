@@ -55,6 +55,12 @@ impl AgentChatReadLedger for Ledger {
             worktree: None,
             state: gent_types::AgentChatConversationState::default(),
             open_tasks: None,
+            carried_to: None,
+            carried_from: None,
+            asks_user: false,
+            last_turn_cause: None,
+            last_turn_ended: None,
+            background_work: None,
             goal: None,
             edited_files: Vec::new(),
         })

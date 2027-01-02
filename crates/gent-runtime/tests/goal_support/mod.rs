@@ -208,11 +208,21 @@ impl Harness {
     }
 
     pub fn tool(&mut self, saved: &AgentChatPromptSaved, id: &str, phase: ToolPhase) {
+        self.named_tool(saved, id, "Bash", phase);
+    }
+
+    pub fn named_tool(
+        &mut self,
+        saved: &AgentChatPromptSaved,
+        id: &str,
+        name: &str,
+        phase: ToolPhase,
+    ) {
         let fact = ConversationActivityFact::ToolActivity {
             scope: self.scope(saved),
             activity: ToolActivity {
                 tool_use_id: id.into(),
-                tool_name: "Bash".into(),
+                tool_name: name.into(),
                 phase,
                 input: None,
                 output_digest: None,

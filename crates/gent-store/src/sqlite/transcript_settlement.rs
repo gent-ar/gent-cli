@@ -4,6 +4,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::queries::storage_error;
 
+#[path = "last_turn.rs"]
+pub(super) mod last_turn;
+
 const STREAMED_KINDS: [&str; 2] = ["assistantMessage", "thinking"];
 
 pub(crate) const SUPERSEDED_PARTIAL: &str = "e.is_partial = 1 AND EXISTS (SELECT 1 FROM agent_chat_transcript_events s WHERE s.turn_id = e.turn_id AND s.kind = e.kind AND s.is_partial = 0 AND s.cursor > e.cursor)";
@@ -70,12 +73,18 @@ pub(super) fn last_assistant_text(
     if !partial {
         return Ok(Some(text));
     }
-    Ok(Some(
-        trailing_partials(connection, &turn_id, "assistantMessage")?
-            .iter()
-            .map(|partial| partial.text.as_str())
-            .collect(),
-    ))
+    unfinished_text(connection, &turn_id, "assistantMessage").map(Some)
+}
+
+fn unfinished_text(
+    connection: &Connection,
+    turn_id: &str,
+    kind: &str,
+) -> Result<String, LedgerError> {
+    Ok(trailing_partials(connection, turn_id, kind)?
+        .into_iter()
+        .map(|partial| partial.text)
+        .collect())
 }
 
 fn trailing_partials(

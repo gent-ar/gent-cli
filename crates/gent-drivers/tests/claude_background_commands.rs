@@ -446,3 +446,62 @@ fn stop_ends_a_sub_agent_that_a_joined_message_moved_to_the_background() {
 fn stop_ends_a_sub_agent_whose_move_to_the_background_is_not_reported_yet() {
     stop_after(&[]);
 }
+
+fn replay(recording: &str) -> (usize, Vec<&'static str>) {
+    let directory = tempfile::tempdir().unwrap();
+    let state = Arc::new(State::default());
+    let mut runner = runner(directory.path(), &state);
+    let mut claude_idles = 0;
+    let mut events = Vec::new();
+    for line in recording.lines() {
+        let recorded: serde_json::Value = serde_json::from_str(line).unwrap();
+        let frame = &recorded["frame"];
+        claude_idles += usize::from(frame["state"] == "idle");
+        state
+            .output
+            .lock()
+            .unwrap()
+            .push_back(format!("{frame}\n").into_bytes());
+        for effect in runner.poll("run-1").unwrap().unwrap_or_default() {
+            let event = match effect {
+                ClaudeRunnerEffect::SessionState { idle: true } => "idle",
+                ClaudeRunnerEffect::Fact(PublicWireFact::Event(
+                    NormalizedProviderEvent::ChildStarted { .. },
+                )) => "started",
+                ClaudeRunnerEffect::Fact(PublicWireFact::Event(
+                    NormalizedProviderEvent::ChildTerminal { .. },
+                )) => "ended",
+                ClaudeRunnerEffect::Fact(PublicWireFact::Lifecycle(
+                    NormalizedLifecycleSignal::ToolActivity { activity },
+                )) if activity.tool_use_id == "toolu_1" && activity.tool_name == "Bash" => {
+                    match activity.phase {
+                        ToolPhase::Background => "started",
+                        ToolPhase::Completed => "ended",
+                        _ => continue,
+                    }
+                }
+                _ => continue,
+            };
+            if events.last() != Some(&event) {
+                events.push(event);
+            }
+        }
+    }
+    (claude_idles, events)
+}
+
+#[test]
+fn recorded_claude_is_idle_only_after_its_background_sub_agent_ends() {
+    assert_eq!(
+        replay(include_str!("claude_background_work/sub-agent.jsonl")),
+        (1, vec!["started", "ended", "idle"])
+    );
+}
+
+#[test]
+fn recorded_claude_is_idle_while_its_background_command_runs_and_the_driver_waits_for_the_end() {
+    assert_eq!(
+        replay(include_str!("claude_background_work/command.jsonl")),
+        (2, vec!["started", "ended", "idle"])
+    );
+}

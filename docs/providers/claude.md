@@ -81,6 +81,10 @@ Abbreviations: `D:` = `crates/gent-drivers/src/`, `G:` = `crates/gentd/src/`, `A
   (`D:claude_runner_tasks.rs::RunTasks::observe`). Children are not run liveness.
 - Rate limits: the latest `rate_limit_event.rate_limit_info.resetsAt` rides on the
   `RateLimited` `ProviderFailure` as `resetsAt` (Unix seconds); absent when Claude sent none.
+  `control_request {subtype:"get_usage", skip_behaviors:true}` returns every window without a turn
+  (`G:provider_auth_usage.rs`); observed on 2.1.358 with the driver argv in 0.4 s after `initialize`, and over
+  40 s without `skip_behaviors`. There `utilization` is a percentage, in `rate_limit_event` a fraction, and
+  a model's weekly limit is only in `rate_limits.limits[]`.
 - Claude's session file does not prove that no tool ran: observed on 2.1.357 against a local mock
   API, a `Write` changed the disk up to 470 ms before its `tool_use` line was in the file (1 of 14
   runs). A turn cut by a Gentd restart is therefore never run again; it ends with `gentdRestarted`.

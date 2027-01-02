@@ -10,7 +10,11 @@ use super::SqliteLedger;
 use super::agent_chat_queue_commands::receipted;
 use super::queries::storage_error;
 
+#[path = "conversation_summary_ledger.rs"]
+pub(super) mod summaries;
+
 const CHOSEN_TITLE_PROVIDER: &str = "user";
+const LABEL_TITLE_PROVIDER: &str = "gent";
 const CHOSEN_TITLE_MODEL_VERSION: &str = "conversation-rename";
 
 pub(super) fn create(
@@ -156,6 +160,7 @@ struct Latest {
     artifact_id: String,
     status: String,
     provider: String,
+    text: Option<String>,
 }
 
 fn latest(
@@ -165,13 +170,14 @@ fn latest(
 ) -> Result<Option<Latest>, LedgerError> {
     connection
         .query_row(
-            "SELECT artifact_id, status, provider FROM conversation_artifacts WHERE conversation_id = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1",
+            "SELECT artifact_id, status, provider, text FROM conversation_artifacts WHERE conversation_id = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1",
             params![conversation_id, kind(artifact_kind)],
             |row| {
                 Ok(Latest {
                     artifact_id: row.get(0)?,
                     status: row.get(1)?,
                     provider: row.get(2)?,
+                    text: row.get(3)?,
                 })
             },
         )

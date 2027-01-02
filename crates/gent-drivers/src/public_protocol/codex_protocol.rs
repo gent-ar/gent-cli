@@ -6,7 +6,7 @@ use super::{PublicCompactionObservation, PublicWireFact};
 mod failure;
 mod output;
 mod plan;
-mod rate_limits;
+pub(super) mod rate_limits;
 mod stream;
 mod subagent;
 #[path = "codex_protocol_support.rs"]

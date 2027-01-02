@@ -76,30 +76,40 @@ pub(super) async fn serve_until_stopped(
     args: &Args,
     data_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let recovered = authority.clone();
-    let mut cadence = tokio::spawn(async move { authority.run_cadence().await });
+    let driven = authority.clone();
+    let mut cadence = tokio::spawn(async move { driven.run_cadence().await });
+    let served = Box::pin(serve(&mut cadence, &authority, runtime, args, data_dir)).await;
+    let stopped = authority.stop_writing().await;
+    cadence.abort();
+    served.and(stopped.map_err(Into::into))
+}
+
+async fn serve(
+    cadence: &mut tokio::task::JoinHandle<Result<(), String>>,
+    authority: &StandaloneAuthorityRuntime,
+    runtime: RuntimeFacade,
+    args: &Args,
+    data_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     tokio::select! {
-        result = &mut cadence => return lifecycle_stopped(result),
-        ready = recovered.wait_until_ready() => ready?,
-        () = daemon_bootstrap::terminated() => {
-            cadence.abort();
-            return Ok(());
-        }
+        result = &mut *cadence => return lifecycle_stopped(result),
+        ready = authority.wait_until_ready() => ready?,
+        () = daemon_bootstrap::terminated() => return Ok(()),
     }
     tokio::spawn(
         runtime
             .clone()
-            .run_linked_wakes(recovered.lifecycle_control()),
+            .run_linked_wakes(authority.lifecycle_control()),
     );
     if let Some(accounts) = crate::api::RuntimeApi::provider_accounts_port(&runtime) {
         tokio::task::spawn_blocking(move || accounts.finish_removals());
     }
     let serve = daemon_bootstrap::serve_ordinary(runtime, args, data_dir);
     tokio::pin!(serve);
-    let control = recovered.lifecycle_control();
+    let control = authority.lifecycle_control();
     tokio::select! {
-        result = &mut cadence => {
-            if recovered.lifecycle_control().is_quiesced() {
+        result = cadence => {
+            if control.is_quiesced() {
                 let stopped = result.map_err(|_| "standalone provider lifecycle task failed");
                 tokio::select! {
                     () = control.quiesce_acknowledged() => {
@@ -113,14 +123,8 @@ pub(super) async fn serve_until_stopped(
                 lifecycle_stopped(result)
             }
         },
-        result = &mut serve => {
-            cadence.abort();
-            result
-        }
-        () = daemon_bootstrap::terminated() => {
-            cadence.abort();
-            Ok(())
-        }
+        result = &mut serve => result,
+        () = daemon_bootstrap::terminated() => Ok(()),
     }
 }
 

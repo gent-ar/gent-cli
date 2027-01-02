@@ -9,10 +9,11 @@ use gent_types::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::queries::storage_error;
+use super::{cached_statements::first_row, queries::storage_error};
 
 pub(super) const ROOT_FACTS: &str = "SELECT payload FROM run_lifecycle_facts WHERE run_id = ?1 AND coalesce(json_extract(payload, '$.lifecycle.event.type'), json_extract(payload, '$.lifecycle.signal.type')) IN ('turnStarted', 'turnEnded', 'rootActivity', 'providerFailure') ORDER BY cursor DESC";
 pub(super) const WORK_FACTS: &str = "SELECT f.payload, json_extract(e.payload, '$.turnId') FROM run_lifecycle_facts f JOIN events e ON e.cursor = f.cursor WHERE f.run_id = ?1 AND f.cursor > ?2 AND coalesce(json_extract(f.payload, '$.lifecycle.event.type'), json_extract(f.payload, '$.lifecycle.signal.type')) IN ('childStarted', 'childPhase', 'childTerminal', 'commandPhase', 'commandTerminal') ORDER BY f.cursor ASC";
+const CHILD_ENDED: &str = "SELECT 1 FROM runs r CROSS JOIN conversation_activity_facts ended INDEXED BY conversation_activity_facts_by_child_work ON ended.conversation_id = r.conversation_id AND ended.run_id = r.run_id AND json_extract(ended.payload, '$.type') = 'workPhase' WHERE r.run_id = ?1 AND json_extract(ended.payload, '$.kind') = 'subagent' AND json_extract(ended.payload, '$.workId') = ?2 AND json_extract(ended.payload, '$.phase') IN ('done', 'failed', 'interrupted') AND ended.cursor > coalesce((SELECT MAX(started.cursor) FROM conversation_activity_facts started INDEXED BY conversation_activity_facts_by_child WHERE started.conversation_id = r.conversation_id AND started.run_id = r.run_id AND json_extract(started.payload, '$.type') = 'subagentStarted' AND json_extract(started.payload, '$.childId') = ?2), 0) LIMIT 1";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum WorkKind {
@@ -59,7 +60,7 @@ pub(super) fn read(
         RootState::default()
     };
     let generating = root.activity.is_some_and(RootActivity::is_generating);
-    let work = work(connection, run_id, super::liveness::floor(connection)?)?;
+    let work = current_work(connection, run_id)?;
     let failed_work = work
         .values()
         .any(|work| work.phase == WorkPhase::Failed && work.at > root.started_after);
@@ -185,13 +186,24 @@ pub(super) fn open_work_turns(
     connection: &Connection,
     run_id: &str,
 ) -> Result<BTreeSet<String>, LedgerError> {
-    Ok(
-        work(connection, run_id, super::liveness::floor(connection)?)?
-            .into_values()
-            .filter(|work| work.phase.is_live())
-            .flat_map(|work| work.turns)
-            .collect(),
-    )
+    Ok(current_work(connection, run_id)?
+        .into_values()
+        .filter(|work| work.phase.is_live())
+        .flat_map(|work| work.turns)
+        .collect())
+}
+
+pub(super) fn current_work(connection: &Connection, run_id: &str) -> Result<OpenWork, LedgerError> {
+    let mut current = work(connection, run_id, super::liveness::floor(connection)?)?;
+    for ((kind, id), work) in &mut current {
+        if *kind == WorkKind::Child
+            && work.phase.is_live()
+            && first_row(connection, CHILD_ENDED, [run_id, id.as_str()], |_| Ok(()))?.is_some()
+        {
+            work.phase = WorkPhase::Interrupted;
+        }
+    }
+    Ok(current)
 }
 
 pub(super) fn work(

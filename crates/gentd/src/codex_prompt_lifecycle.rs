@@ -82,7 +82,7 @@ pub(crate) struct CodexPromptLifecycle<L, D, R> {
     claimed_last: bool,
     warm: BTreeMap<String, prewarm::WarmBinding>,
     warm_failures: crate::provider_warm_pool::WarmFailures,
-    summaries: Option<crate::conversation_summary_log::BackgroundQueue<String>>,
+    summaries: Option<crate::conversation_summary_log::SummaryQueue>,
     compaction_notices: std::collections::BTreeSet<String>,
     warm_capacity: usize,
     dispatches: u64,
@@ -136,7 +136,7 @@ where
 
     pub(crate) fn with_summaries(
         mut self,
-        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+        summaries: crate::conversation_summary_log::SummaryQueue,
     ) -> Self {
         self.summaries = Some(summaries);
         self
@@ -235,6 +235,7 @@ where
         phase: DurableTurnPhase,
     ) -> Result<(), RuntimeError> {
         let binding = self.active.get_mut(run_id).ok_or_else(missing_binding)?;
+        let prompt_open = binding.turns.prompt_open();
         binding.turns.settle_open(&TurnSettlement {
             runtime: &self.runtime,
             coordinator_id: &self.coordinator_id,
@@ -242,6 +243,12 @@ where
             host_epoch,
             phase,
         })?;
+        if prompt_open
+            && phase == DurableTurnPhase::Completed
+            && let Some(summaries) = &self.summaries
+        {
+            summaries.completed(&binding.prompt.message);
+        }
         Ok(())
     }
 

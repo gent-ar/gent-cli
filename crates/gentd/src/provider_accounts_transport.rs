@@ -1,6 +1,6 @@
 use gent_protocol::{
-    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, ProviderAccountsFrame,
-    write_json_frame,
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY,
+    PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY, ProviderAccountsFrame, write_json_frame,
 };
 use gent_types::CapabilitySet;
 use serde_json::Value;
@@ -30,12 +30,14 @@ where
         return Ok(false);
     };
     let has_defaults = negotiated(PROVIDER_DEFAULT_ACCOUNT_CAPABILITY);
-    if !has_defaults
-        && matches!(
-            frame,
-            ProviderAccountsFrame::SetDefaultProviderAccount { .. }
-        )
-    {
+    let has_standard_labels = negotiated(PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY);
+    if match frame {
+        ProviderAccountsFrame::SetDefaultProviderAccount { .. } => !has_defaults,
+        ProviderAccountsFrame::RenameProviderAccount {
+            provider: Some(_), ..
+        } => !has_standard_labels,
+        _ => false,
+    } {
         return Ok(false);
     }
     if let ProviderAccountsFrame::AccountAuth { frame, .. } = &frame
@@ -49,8 +51,14 @@ where
     };
     match off_runtime(runtime, move |_| host.exchange(frame)).await? {
         Ok(mut reply) => {
-            if let ProviderAccountsFrame::ProviderAccounts { defaults, .. } = &mut reply {
+            if let ProviderAccountsFrame::ProviderAccounts {
+                defaults,
+                standard_labels,
+                ..
+            } = &mut reply
+            {
                 *defaults = defaults.take().filter(|_| has_defaults);
+                standard_labels.retain(|_, _| has_standard_labels);
             }
             write_json_frame(stream, &reply).await?;
         }

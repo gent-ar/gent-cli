@@ -2,8 +2,9 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use gent_protocol::{
-    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY, ProviderAccountsFrame,
-    ProviderAuthFrame, write_json_frame,
+    PROVIDER_ACCOUNTS_CAPABILITY, PROVIDER_DEFAULT_ACCOUNT_CAPABILITY,
+    PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY, ProviderAccountsFrame, ProviderAuthFrame,
+    write_json_frame,
 };
 use gent_types::{AgentChatProvider, ProviderAccountSignOut, ReceiptId};
 
@@ -20,12 +21,18 @@ pub(crate) enum ProviderAccountsCommand {
         #[arg(help = "Name shown for the account")]
         label: String,
     },
-    #[command(about = "Rename an added account")]
+    #[command(about = "Rename an account")]
     Rename {
-        #[arg(help = "Account id from `gent accounts list`")]
+        #[arg(help = "Account id from `gent accounts list`, or `default` for the original login")]
         account_id: String,
         #[arg(help = "New name shown for the account")]
         label: String,
+        #[arg(
+            long,
+            help = "Provider of the original login",
+            required_if_eq("account_id", "default")
+        )]
+        provider: Option<ProviderArgument>,
     },
     #[command(about = "Choose the account that new conversations start on")]
     Default {
@@ -101,14 +108,17 @@ fn request(command: ProviderAccountsCommand) -> ProviderAccountsFrame {
             provider: agent_provider(provider),
             account_id,
         },
-        ProviderAccountsCommand::Rename { account_id, label } => {
-            ProviderAccountsFrame::RenameProviderAccount {
-                request_id,
-                receipt_id,
-                account_id,
-                label,
-            }
-        }
+        ProviderAccountsCommand::Rename {
+            account_id,
+            label,
+            provider,
+        } => ProviderAccountsFrame::RenameProviderAccount {
+            request_id,
+            receipt_id,
+            provider: provider.map(agent_provider),
+            account_id,
+            label,
+        },
         ProviderAccountsCommand::Remove { account_id } => {
             ProviderAccountsFrame::RemoveProviderAccount {
                 request_id,
@@ -139,6 +149,9 @@ async fn exchange(
         ProviderAccountsFrame::SetDefaultProviderAccount { .. } => {
             PROVIDER_DEFAULT_ACCOUNT_CAPABILITY
         }
+        ProviderAccountsFrame::RenameProviderAccount {
+            provider: Some(_), ..
+        } => PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY,
         _ => PROVIDER_ACCOUNTS_CAPABILITY,
     };
     if !capabilities.0.iter().any(|value| value == required) {
@@ -177,6 +190,7 @@ mod tests {
         for capability in [
             gent_protocol::PROVIDER_ACCOUNTS_CAPABILITY,
             gent_protocol::PROVIDER_DEFAULT_ACCOUNT_CAPABILITY,
+            gent_protocol::PROVIDER_STANDARD_ACCOUNT_LABEL_CAPABILITY,
         ] {
             assert!(offered.iter().any(|name| name == capability));
         }
@@ -189,6 +203,21 @@ mod tests {
         assert_eq!(
             (&frame["type"], &frame["body"]["accountId"]),
             (&"setDefaultProviderAccount".into(), &"account-1".into())
+        );
+    }
+
+    #[test]
+    fn renaming_the_original_login_names_its_provider() {
+        let rename = ["gent", "accounts", "rename", "default", "Personal"];
+        assert!(Args::try_parse_from(rename).is_err());
+        let parsed = Args::try_parse_from([&rename[..], &["--provider", "codex"]].concat());
+        let Some(CommandLine::Accounts { action }) = parsed.unwrap().command else {
+            panic!("accounts rename must parse");
+        };
+        let frame = serde_json::to_value(request(action)).unwrap();
+        assert_eq!(
+            (&frame["body"]["accountId"], &frame["body"]["provider"]),
+            (&"default".into(), &"codex".into())
         );
     }
 

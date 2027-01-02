@@ -189,7 +189,7 @@ fn a_rename_keeps_the_account_and_needs_a_live_one() {
     let ledger = SqliteLedger::in_memory().unwrap();
     let id = add(&ledger, AgentChatProvider::Codex, "old");
     let rename = |receipt: &str, id: &str| {
-        ledger.rename_provider_account(&ReceiptId(receipt.into()), EPOCH, id, "new")
+        ledger.rename_provider_account(&ReceiptId(receipt.into()), EPOCH, None, id, "new")
     };
     assert_eq!(rename("rename", &id).unwrap().1.label, "new");
     assert_eq!(
@@ -198,6 +198,111 @@ fn a_rename_keeps_the_account_and_needs_a_live_one() {
     );
     remove(&ledger, &id).unwrap();
     assert_eq!(code(rename("late", &id)), "providerAccountRemoved");
+}
+
+#[test]
+fn the_original_login_keeps_its_label_and_is_never_an_added_account() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("gent.db");
+    let ledger = SqliteLedger::open(&path).unwrap();
+    let rename = |ledger: &SqliteLedger, receipt: &str, provider, label: &str| {
+        ledger.rename_provider_account(
+            &ReceiptId(receipt.into()),
+            EPOCH,
+            provider,
+            DEFAULT_PROVIDER_ACCOUNT_ID,
+            label,
+        )
+    };
+    let codex = Some(AgentChatProvider::Codex);
+    let saved = rename(&ledger, "first", codex, " Personal ").unwrap();
+    assert_eq!(
+        saved.1,
+        ProviderAccount {
+            account_id: "default".into(),
+            provider: AgentChatProvider::Codex,
+            label: "Personal".into(),
+            created_at_unix_ms: 0,
+        }
+    );
+    rename(&ledger, "second", codex, "Mine").unwrap();
+    for (provider, label, refusal) in [
+        (None, "Mine", "providerAccountNotFound"),
+        (codex, " ", "providerAccountLabelInvalid"),
+        (
+            Some(AgentChatProvider::Claurst),
+            "Mine",
+            "providerAccountUnsupported",
+        ),
+    ] {
+        assert_eq!(code(rename(&ledger, "refused", provider, label)), refusal);
+    }
+    for index in 0..MAX_ADDED_PROVIDER_ACCOUNTS {
+        add(&ledger, AgentChatProvider::Codex, &index.to_string());
+    }
+    drop(ledger);
+    let ledger = SqliteLedger::open(&path).unwrap();
+    assert_eq!(
+        rename(&ledger, "first", codex, " Personal ").unwrap(),
+        saved
+    );
+    assert!(rename(&ledger, "first", codex, "Other").is_err());
+    assert_eq!(
+        ledger.standard_provider_labels().unwrap(),
+        [(AgentChatProvider::Codex, "Mine".to_owned())].into()
+    );
+    let accounts = ledger.provider_accounts().unwrap();
+    assert_eq!(accounts.len(), MAX_ADDED_PROVIDER_ACCOUNTS);
+    assert!(
+        accounts
+            .iter()
+            .all(|account| account.account_id != "default")
+    );
+}
+
+#[test]
+fn a_fetched_snapshot_replaces_the_usage_of_its_account_only() {
+    let ledger = SqliteLedger::in_memory().unwrap();
+    let claude = AgentChatProvider::Claude;
+    let id = add(&ledger, claude, "work");
+    let limit = |window: &str, used| ProviderRateLimit {
+        window: window.into(),
+        window_minutes: None,
+        used_percent: Some(used),
+        resets_at: None,
+        exhausted: false,
+    };
+    let replace = |account: &str, limits: &[ProviderRateLimit]| {
+        ledger.replace_provider_usage(claude, account, limits)
+    };
+    replace("default", &[limit("five_hour", 5), limit("seven_day", 0)]).unwrap();
+    replace(&id, &[limit("seven_day", 90)]).unwrap();
+    let stale = ledger.provider_usage().unwrap();
+    ledger
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE provider_account_rate_limits SET updated_at_unix_ms = 1",
+            [],
+        )
+        .unwrap();
+    replace("default", &[limit("seven_day", 34)]).unwrap();
+    let usage = ledger.provider_usage().unwrap();
+    assert_eq!(usage[0].limits, [limit("seven_day", 34)]);
+    assert!(usage[0].updated_at_unix_ms >= stale[0].updated_at_unix_ms);
+    assert_eq!(
+        (usage[1].account_id.as_ref(), &usage[1].limits),
+        (Some(&id), &stale[1].limits)
+    );
+    assert_eq!(usage[1].updated_at_unix_ms, 1);
+    replace("default", &[]).unwrap();
+    assert_eq!(ledger.provider_usage().unwrap().len(), 1);
+    remove(&ledger, &id).unwrap();
+    assert_eq!(
+        code(replace(&id, &[limit("seven_day", 90)])),
+        "providerAccountRemoved"
+    );
+    assert_eq!(ledger.provider_usage().unwrap(), []);
 }
 
 #[test]
@@ -461,7 +566,7 @@ fn a_retry_after_a_restart_returns_the_original_result() {
             .unwrap();
         let id = added.1.account_id.clone();
         let renamed = ledger
-            .rename_provider_account(&receipt("rename"), EPOCH, &id, "Client")
+            .rename_provider_account(&receipt("rename"), EPOCH, None, &id, "Client")
             .unwrap();
         let removed = ledger
             .begin_provider_account_removal(&receipt("remove"), EPOCH, &id)
@@ -488,7 +593,7 @@ fn a_retry_after_a_restart_returns_the_original_result() {
     );
     assert_eq!(
         ledger
-            .rename_provider_account(&receipt("rename"), epoch, id, "Client")
+            .rename_provider_account(&receipt("rename"), epoch, None, id, "Client")
             .unwrap(),
         renamed
     );

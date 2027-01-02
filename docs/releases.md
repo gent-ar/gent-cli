@@ -126,3 +126,14 @@ Reject a release if either verification fails, the manifest’s target/version
 does not match the intended download, or a required sidecar is missing. Signed
 Gent release artifacts are separate from signed provider-compatibility entries
 and never authorize a provider binary by themselves.
+
+## Checking the way back to the previous release
+
+Before a release, run this against the release build and the official previous one. It seeds about 1,000
+synthetic conversations with 300,000 records through the previous version's own schema, upgrades, returns
+to the previous version and upgrades again, and fails when a read or the integrity check fails, a record
+changes, or an open or a summary read is too slow. No provider starts, and the ledger is deleted at the end.
+
+```sh
+python3 tools/check-release-downgrade.py --old OLD/gentd --old-cli OLD/gent --new NEW/gentd --work DIR
+```

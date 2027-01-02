@@ -1,7 +1,7 @@
 use gent_ports::LedgerError;
 use gent_types::{
-    AgentChatProvider, AgentChatRejection, Command, HostEpoch, MAX_ADDED_PROVIDER_ACCOUNTS,
-    ProviderAccount, Receipt, ReceiptId, provider_account_label,
+    AgentChatProvider, AgentChatRejection, Command, DEFAULT_PROVIDER_ACCOUNT_ID, HostEpoch,
+    MAX_ADDED_PROVIDER_ACCOUNTS, ProviderAccount, Receipt, ReceiptId, provider_account_label,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -105,9 +105,13 @@ impl SqliteLedger {
         &self,
         receipt_id: &ReceiptId,
         host_epoch: HostEpoch,
+        provider: Option<AgentChatProvider>,
         account_id: &str,
         label: &str,
     ) -> Result<(Receipt, ProviderAccount), LedgerError> {
+        if let (DEFAULT_PROVIDER_ACCOUNT_ID, Some(provider)) = (account_id, provider) {
+            return self.rename_standard_account(receipt_id, host_epoch, provider, label);
+        }
         let label = provider_account_label(label).map_err(LedgerError::Rejected)?;
         let command = command(
             receipt_id,
@@ -165,7 +169,10 @@ pub(super) fn find(
         .map_err(storage_error)
 }
 
-fn live(connection: &Connection, account_id: &str) -> Result<StoredAccount, LedgerError> {
+pub(super) fn live(
+    connection: &Connection,
+    account_id: &str,
+) -> Result<StoredAccount, LedgerError> {
     let stored = find(connection, account_id)?.ok_or(LedgerError::Rejected(
         AgentChatRejection::ProviderAccountNotFound,
     ))?;
@@ -212,6 +219,8 @@ fn conflict() -> LedgerError {
 mod default_account;
 #[path = "provider_accounts_removal.rs"]
 mod removal;
+#[path = "provider_accounts_standard.rs"]
+mod standard;
 
 pub(super) use default_account::default_account;
 

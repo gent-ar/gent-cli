@@ -114,16 +114,6 @@ fn root_phase(
     )
 }
 
-pub(super) fn live_child(
-    connection: &Connection,
-    conversation_id: &str,
-) -> Result<bool, LedgerError> {
-    let floor = liveness::floor(connection)?;
-    Ok(live_work(connection, conversation_id, floor)?
-        .iter()
-        .any(|work| work.kind == LiveWorkKind::Child))
-}
-
 fn live_work(
     connection: &Connection,
     conversation_id: &str,
@@ -139,7 +129,7 @@ fn live_work(
     let mut live = BTreeSet::new();
     for run_id in runs {
         recent_activity(connection, conversation_id, &run_id, floor, &mut live)?;
-        for ((kind, work_id), work) in super::run_live_status::work(connection, &run_id, floor)? {
+        for ((kind, work_id), work) in super::run_live_status::current_work(connection, &run_id)? {
             if work.phase.is_live() {
                 live.insert(LiveWork {
                     kind: match kind {

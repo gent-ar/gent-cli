@@ -43,7 +43,7 @@ where
             let _ = self.runner.release_claude_session(run_id);
         }
         self.runtime
-            .end_background_commands(run_id, ToolPhase::Interrupted)?;
+            .end_background_work(run_id, ToolPhase::Interrupted)?;
         if let Some(binding) = self.active.get(run_id) {
             for steer in &binding.steers {
                 self.runtime.interrupt_storage_blocked_prompt(
@@ -94,7 +94,7 @@ where
     pub(super) fn release_session(&self, run_id: &str) -> Result<(), RuntimeError> {
         let released = self.runner.release_claude_session(run_id);
         self.runtime
-            .end_background_commands(run_id, ToolPhase::Interrupted)?;
+            .end_background_work(run_id, ToolPhase::Interrupted)?;
         released.map_err(RuntimeError::from)
     }
 
@@ -111,10 +111,7 @@ where
         if self.runner.has_claude_session(run_id) {
             let _ = self.runner.release_claude_session(run_id);
         }
-        tolerate_run_scoped(
-            self.runtime
-                .end_background_commands(run_id, ToolPhase::Failed),
-        )?;
+        tolerate_run_scoped(self.runtime.end_background_work(run_id, ToolPhase::Failed))?;
         tolerate_run_scoped(self.end_steers(run_id, host_epoch))?;
         if self
             .active

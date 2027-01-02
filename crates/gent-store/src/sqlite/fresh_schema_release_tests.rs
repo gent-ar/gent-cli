@@ -203,3 +203,96 @@ fn a_v37_ledger_gets_empty_account_tables_and_every_run_stays_on_the_default_acc
         .unwrap();
     assert_eq!(counts, (SCHEMA_ID.into(), 1, 1, 0));
 }
+
+#[test]
+fn a_released_0_7_20_ledger_gains_carry_overs_without_changing_its_conversations() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    apply(&mut connection).unwrap();
+    connection
+        .execute_batch(
+            "DROP TRIGGER agent_chat_carry_over_partner_removed;
+             DROP TRIGGER agent_chat_carry_over_partner_titled;
+             DROP TRIGGER agent_chat_carry_over_prompt_hidden;
+             DROP TRIGGER agent_chat_carry_over_prompt_shown;
+             DROP TRIGGER agent_chat_carry_over_prompt_withdrawn;
+             DROP VIEW agent_chat_carry_over_changes;
+             DROP TABLE agent_chat_carry_overs;
+             INSERT INTO conversations VALUES ('source'), ('target');
+             INSERT INTO runs (run_id, provider, conversation_id) VALUES ('run', 'codex', 'source'), ('next', 'codex', 'target');
+             INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode) VALUES ('source', 'run', 'codex', 'fixture', 'medium', 'ask'), ('target', 'next', 'codex', 'fixture', 'medium', 'ask');
+             INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES ('turn', 'target', 'next', 1, 'active');",
+        )
+        .unwrap();
+    let identity = |connection: &Connection| -> String {
+        connection
+            .query_row("SELECT identity FROM gent_schema", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(identity(&connection), "gent-fresh-schema-v38");
+    apply(&mut connection).unwrap();
+    connection
+        .execute(
+            "INSERT INTO agent_chat_carry_overs VALUES ('target', 'source', 'turn', '[]', '[]')",
+            [],
+        )
+        .unwrap();
+    apply(&mut connection).unwrap();
+    let count = |connection: &Connection, query: &str| -> u64 {
+        connection.query_row(query, [], |row| row.get(0)).unwrap()
+    };
+    let summaries = "SELECT COUNT(*) FROM agent_chat_projection_events WHERE conversation_id = 'source' AND kind = 'summary'";
+    assert_eq!(
+        count(&connection, "SELECT COUNT(*) FROM agent_chat_carry_overs"),
+        1
+    );
+    assert_eq!(
+        count(&connection, "SELECT COUNT(*) FROM agent_chat_conversations"),
+        2
+    );
+    let before = count(&connection, summaries);
+    connection
+        .execute(
+            "UPDATE turns SET phase = 'cancelled' WHERE turn_id = 'turn'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, summaries), before + 1);
+    assert_eq!(identity(&connection), SCHEMA_ID);
+}
+
+#[test]
+fn a_released_ledger_counts_only_what_is_said_after_the_upgrade_as_new() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    apply(&mut connection).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE conversation_summary_points;
+             DROP TABLE conversation_summary_settings;
+             INSERT INTO conversations VALUES ('long'), ('empty');
+             INSERT INTO runs (run_id, provider, conversation_id) VALUES ('run', 'claude', 'long'), ('idle', 'claude', 'empty');
+             INSERT INTO agent_chat_conversations (conversation_id, root_run_id, provider, model, effort, mode) VALUES ('long', 'run', 'claude', 'fixture', 'medium', 'ask'), ('empty', 'idle', 'claude', 'fixture', 'medium', 'ask');
+             INSERT INTO turns (turn_id, conversation_id, run_id, sequence, phase) VALUES ('turn', 'long', 'run', 1, 'completed');
+             INSERT INTO conversation_messages (message_id, turn_id, conversation_id, run_id, text, text_digest_sha256, byte_len) VALUES ('message', 'turn', 'long', 'run', 'ask', 'digest', 3);
+             INSERT INTO conversation_message_ordinals VALUES ('message', 'long', 42);
+             INSERT INTO agent_chat_transcript_events (conversation_id, cursor, event_id, turn_id, run_id, kind, text, is_partial) VALUES ('long', 7, 'ask', 'turn', 'run', 'userMessage', 'ask', 0), ('long', 9, 'answer', 'turn', 'run', 'assistantMessage', 'answer', 0);",
+        )
+        .unwrap();
+    apply(&mut connection).unwrap();
+    connection
+        .execute("UPDATE conversation_summary_settings SET recaps = 0", [])
+        .unwrap();
+    apply(&mut connection).unwrap();
+    let points: (u64, String, u64, u64, u64) = connection
+        .query_row(
+            "SELECT COUNT(*), conversation_id, covered_through, asked_through, turns FROM conversation_summary_points",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(points, (1, "long".into(), 9, 9, 42));
+    let switched = "SELECT titles = 1 AND recaps = 0 FROM conversation_summary_settings";
+    let kept: bool = connection
+        .query_row(switched, [], |row| row.get(0))
+        .unwrap();
+    assert!(kept);
+}

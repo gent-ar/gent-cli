@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc, sync::Mutex, time::Duration};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use super::{
     LedgerError, SqliteLedger,
@@ -64,6 +64,7 @@ impl SqliteLedger {
             .execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
             .map_err(storage_error)?;
         connection.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
         fresh_schema::apply(&mut connection)?;
         let commits = CommitNotifier::new(&connection).map_err(storage_error)?;
         Ok(Self {
@@ -71,6 +72,16 @@ impl SqliteLedger {
             readers: None,
             commits,
         })
+    }
+
+    pub fn stop_writing(&self) -> Result<(), LedgerError> {
+        if let Some(readers) = &self.readers {
+            *self
+                .connection
+                .lock()
+                .map_err(|error| LedgerError::Storage(error.to_string()))? = readers.open_one()?;
+        }
+        Ok(())
     }
 
     pub fn commits(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -167,6 +178,45 @@ mod runtime_owner_reads {
         assert!(matches!(error, LedgerError::Busy(_)), "{error:?}");
         holder.execute_batch("ROLLBACK").unwrap();
         ledger.close_ingress(gent_types::HostEpoch(1)).unwrap();
+    }
+
+    #[test]
+    fn closing_and_fencing_wait_for_a_write_of_another_connection() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("gent.db");
+        let ledger = SqliteLedger::open(&path).unwrap();
+        let epoch = gent_types::HostEpoch(1);
+        let steps: [&dyn Fn() -> Result<gent_ports::HostIngress, LedgerError>; 2] =
+            [&|| ledger.close_ingress(epoch), &|| {
+                ledger.fence_and_open(epoch)
+            }];
+        for step in steps {
+            let other = Connection::open(&path).unwrap();
+            other
+                .execute_batch("BEGIN IMMEDIATE; UPDATE host_state SET ingress = ingress")
+                .unwrap();
+            let writer = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                other.execute_batch("COMMIT").unwrap();
+            });
+            step().unwrap();
+            writer.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_ledger_that_stopped_writing_still_reads_and_leaves_the_file_to_its_successor() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("gent.db");
+        let stopped = SqliteLedger::open(&path).unwrap();
+        let background = stopped.clone();
+        let epoch = gent_types::HostEpoch(1);
+        stopped.stop_writing().unwrap();
+        assert!(background.close_ingress(epoch).is_err());
+        let successor = SqliteLedger::open(&path).unwrap();
+        successor.close_ingress(epoch).unwrap();
+        let fenced = successor.fence_and_open(epoch).unwrap();
+        assert_eq!(background.host_ingress().unwrap(), fenced);
     }
 
     #[test]

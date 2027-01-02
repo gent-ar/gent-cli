@@ -4,7 +4,10 @@ use gent_ports::{
 use gent_types::{Command, Event, HostEpoch, Receipt, ReceiptId, ReceiptStatus, RunVersionLock};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::cached_statements::{execute, first_row};
+use super::{
+    cached_statements::{execute, first_row},
+    conversation_activity_ledger::stored,
+};
 
 pub(super) const APPEND_EVENT: &str = "INSERT INTO events (event_id, receipt_id, host_epoch, kind, payload) VALUES (?1, ?2, ?3, ?4, ?5)";
 pub(super) const FIND_EVENT: &str = "SELECT cursor, event_id, receipt_id, host_epoch, kind, payload FROM events WHERE event_id = ?1";
@@ -97,7 +100,7 @@ fn stored_event(row: &Row<'_>) -> rusqlite::Result<Event> {
         receipt_id: ReceiptId(row.get(2)?),
         host_epoch: HostEpoch(row.get(3)?),
         kind: row.get(4)?,
-        payload: serde_json::from_str(&row.get::<_, String>(5)?).map_err(json_error)?,
+        payload: stored::payload(&row.get::<_, String>(5)?)?,
     })
 }
 pub(super) fn host_ingress(connection: &Connection) -> Result<HostIngress, LedgerError> {
@@ -293,8 +296,5 @@ pub(super) fn decode_ingress(value: &str) -> rusqlite::Result<IngressMode> {
         "closed" => Ok(IngressMode::Closed),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
-}
-fn json_error(error: serde_json::Error) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(error))
 }
 pub(super) use super::connection::storage_error;

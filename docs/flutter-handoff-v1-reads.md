@@ -182,7 +182,10 @@ gentdRestarted}`; `gentdRestarted` is a new `TurnTerminalCause`.
 `conversationWindowRequest{…, throughCursor?:{value}}` bounds a window used to page older history:
 `ended` then covers `fromCursor..throughCursor`, and items that end later are listed with their
 `endCursor`. Conversation summaries (`summary` deltas, `conversations` and detail reads) carry
-`liveTurn` with the same shape, so a list shows live state without loading the conversation.
+`liveTurn` with the same shape, so a list shows live state without loading the conversation. With
+`conversation-background-work-v1` they also carry `backgroundWork` (`docs/conversation-state.md`). Offer it
+on `summaryRequest`, `detailRequest`, goal and activity requests too: without it they return only what 0.7.20 knew. Show a
+conversation as active from `liveTurn` and `backgroundWork`, never from open transcript rows.
 
 A side question a dead Gentd left pending reads `failed` with `failureCode: providerUnavailable`
 and no longer counts against the live-question limits. An automation run recorded `running`

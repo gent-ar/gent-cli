@@ -366,6 +366,7 @@ fn a_removal_cancels_an_open_sign_in_and_blocks_nothing_else_while_it_signs_out(
             .exchange(ProviderAccountsFrame::RenameProviderAccount {
                 request_id: "rename".into(),
                 receipt_id: ReceiptId("rename".into()),
+                provider: None,
                 account_id: account.account_id.clone(),
                 label: "New".into(),
             }),

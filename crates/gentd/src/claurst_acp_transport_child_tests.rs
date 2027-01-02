@@ -98,6 +98,39 @@ fn child_waiting_after_its_parent_answered() -> ClaurstAcpTransport<Peer> {
 }
 
 #[test]
+fn a_background_agent_is_only_its_own_tool_row_until_it_calls_a_tool() {
+    let mut transport = ClaurstAcpTransport::new(Peer::default());
+    transport.initialized = true;
+    transport
+        .prompt("acp-1", "think in the background")
+        .unwrap();
+    update(
+        &mut transport,
+        json!({"sessionUpdate":"tool_call","toolCallId":CHILD,"title":"Agent","status":"in_progress","rawInput":{"prompt":"think","run_in_background":true}}),
+    );
+    update(
+        &mut transport,
+        json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"started"}}),
+    );
+    read(
+        &mut transport,
+        json!({"jsonrpc":"2.0","id":1,"result":{"stopReason":"end_turn"}}),
+    );
+    let facts = transport.drain(64).unwrap().facts;
+    assert!(facts.iter().any(|fact| matches!(
+        fact,
+        ClaurstAcpFact::Lifecycle(NormalizedLifecycleSignal::ToolActivity { activity })
+            if activity.tool_use_id == CHILD
+                && activity.tool_name == "Agent"
+                && activity.phase == ToolPhase::Background
+    )));
+    assert!(!facts.iter().any(|fact| matches!(
+        fact,
+        ClaurstAcpFact::Event(NormalizedProviderEvent::ChildStarted { .. })
+    )));
+}
+
+#[test]
 fn a_childs_permission_stays_answerable_after_its_parent_turn_answered() {
     let mut transport = child_waiting_after_its_parent_answered();
 

@@ -378,11 +378,20 @@ impl InstalledProvider {
     }
 
     fn requests(&self, method: &str) -> Vec<Value> {
-        fs::read_to_string(self.binary().with_file_name("requests.jsonl"))
+        let sent = fs::read_to_string(self.binary().with_file_name("requests.jsonl"))
             .unwrap_or_default()
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|request| request["method"] == method)
+            .collect::<Vec<_>>();
+        let title_directory = std::env::temp_dir().display().to_string();
+        let writes_titles = |launch: &Value| {
+            sent.iter().any(|request| {
+                request["launch"] == *launch && request["params"]["cwd"] == title_directory
+            })
+        };
+        sent.iter()
+            .filter(|request| request["method"] == method && !writes_titles(&request["launch"]))
+            .cloned()
             .collect()
     }
 

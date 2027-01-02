@@ -20,7 +20,11 @@ impl RuntimeFacade {
         let from = &read.from_conversation_id;
         self.thread_state(from)?;
         let target = read.target_conversation_id.as_ref().unwrap_or(from);
-        if target != from && !self.ancestors(&from.0)?.contains(&target.0) {
+        let readable = self
+            .conversation_links()?
+            .conversation_history_readable(&from.0, &target.0)
+            .map_err(ledger_error)?;
+        if !readable {
             return Err(link_error(ConversationLinkRequestError::HistoryOutOfScope));
         }
         let max_bytes = read

@@ -15,6 +15,7 @@
     { "name": "agent-chat-rejections", "path": "agent-chat-rejections.json" },
     { "name": "provider-auth", "path": "provider-auth.json" },
     { "name": "agent-chat-commands", "path": "agent-chat-commands.json" },
-    { "name": "speech-catalog", "path": "speech-catalog.json" }
+    { "name": "speech-catalog", "path": "speech-catalog.json" },
+    { "name": "conversation-summary-settings", "path": "conversation-summary-settings.json" }
   ]
 }

@@ -36,7 +36,7 @@ impl RunLifecycleFactLedger for SqliteLedger {
         super::run_live_status::read(&connection, run_id)
     }
 
-    fn end_background_tools(
+    fn end_background_work(
         &self,
         conversation_id: &str,
         phase: gent_types::ToolPhase,
@@ -48,7 +48,7 @@ impl RunLifecycleFactLedger for SqliteLedger {
         )
     }
 
-    fn end_run_background_tools(
+    fn end_run_background_work(
         &self,
         run_id: &str,
         phase: gent_types::ToolPhase,
@@ -74,7 +74,7 @@ fn end_background(
     let transaction = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(storage_error)?;
-    super::background_tools::end(&transaction, scope, phase, None)?;
+    super::background_tools::end(&transaction, scope, phase)?;
     transaction.commit().map_err(storage_error)
 }
 

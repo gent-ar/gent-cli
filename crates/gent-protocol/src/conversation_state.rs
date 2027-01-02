@@ -1,11 +1,21 @@
 use gent_types::{
     AgentChatConversationId, AgentChatConversationState, AgentChatConversationStateChange,
-    ProviderUsage, Receipt, ReceiptId,
+    CapabilitySet, ProviderUsage, Receipt, ReceiptId,
 };
 use serde::{Deserialize, Serialize};
 
 pub const AGENT_CHAT_CONVERSATION_STATE_CAPABILITY: &str = "agent-chat-conversation-state-v1";
 pub const PROVIDER_USAGE_CAPABILITY: &str = "provider-usage-v1";
+pub const CONVERSATION_SUMMARY_SETTINGS_CAPABILITY: &str = "conversation-summary-settings-v1";
+pub const CONVERSATION_BACKGROUND_WORK_CAPABILITY: &str = "conversation-background-work-v1";
+
+#[must_use]
+pub fn reads_only_released_values(capabilities: &CapabilitySet) -> bool {
+    !capabilities
+        .0
+        .iter()
+        .any(|item| item == CONVERSATION_BACKGROUND_WORK_CAPABILITY)
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(
@@ -46,6 +56,21 @@ pub enum ConversationStateFrame {
         request_id: String,
         providers: Vec<ProviderUsage>,
     },
+    ReadConversationSummarySettings {
+        request_id: String,
+    },
+    ChangeConversationSummarySettings {
+        request_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        titles: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recaps: Option<bool>,
+    },
+    ConversationSummarySettings {
+        request_id: String,
+        titles: bool,
+        recaps: bool,
+    },
 }
 
 impl ConversationStateFrame {
@@ -56,9 +81,14 @@ impl ConversationStateFrame {
                 Some(AGENT_CHAT_CONVERSATION_STATE_CAPABILITY)
             }
             Self::ReadProviderUsage { .. } => Some(PROVIDER_USAGE_CAPABILITY),
+            Self::ReadConversationSummarySettings { .. }
+            | Self::ChangeConversationSummarySettings { .. } => {
+                Some(CONVERSATION_SUMMARY_SETTINGS_CAPABILITY)
+            }
             Self::ConversationStateChanged { .. }
             | Self::ConversationVisited { .. }
-            | Self::ProviderUsage { .. } => None,
+            | Self::ProviderUsage { .. }
+            | Self::ConversationSummarySettings { .. } => None,
         }
     }
 }

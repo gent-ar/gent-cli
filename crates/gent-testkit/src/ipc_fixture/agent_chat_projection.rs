@@ -61,13 +61,19 @@ pub(super) fn validate_chat_projection(records: &[FixtureFrame]) -> Result<(), S
             AgentChatProjectionFrame::FollowSummaries { request_id: summaries, .. },
             AgentChatProjectionFrame::Delta {
                 request_id: changed_summary,
-                delta: gent_protocol::AgentChatProjectionDelta::Summary { .. },
+                delta: gent_protocol::AgentChatProjectionDelta::Summary { summary: stopped, .. },
             }
         ] if snapshot.transcript_truncated
             && summaries == changed_summary
             && snapshot.transcript.iter().any(|event| event.recorded_at_unix_ms.is_some())
             && !snapshot.unreadable.is_empty()
             && summary.queue_delivery.is_some()
+            && stopped.last_turn_ended == Some(gent_types::AgentChatTurnEnd::Interrupted)
+            && stopped.background_work
+                == Some(gent_types::AgentChatBackgroundWork {
+                    commands: 1,
+                    sub_agents: 2,
+                })
             && matches!(
                 **started,
                 gent_types::ConversationActivityFact::TurnStarted { .. }
@@ -120,7 +126,7 @@ pub(super) fn validate_chat_projection(records: &[FixtureFrame]) -> Result<(), S
     )
     .then_some(())
     .ok_or_else(|| {
-        "must contain a truncated snapshot with a recorded transcript time naming an unreadable record, a summary delta with queueDelivery, an unreadable record delta, a turnStarted, a promptQueued with queueDelivery and cancelable, a promptWithdrawn, an interruptRequested, a contextCleared naming its clear command, a contextCompacted, a promptCancelRequested, a workspaceChanges with files, a decisionSettled with its outcome, a commands catalog delta, and a summary follow answered by a summary delta".into()
+        "must contain a truncated snapshot with a recorded transcript time naming an unreadable record, a summary delta with queueDelivery, an unreadable record delta, a turnStarted, a promptQueued with queueDelivery and cancelable, a promptWithdrawn, an interruptRequested, a contextCleared naming its clear command, a contextCompacted, a promptCancelRequested, a workspaceChanges with files, a decisionSettled with its outcome, a commands catalog delta, and a summary follow answered by a summary delta with lastTurnEnded and backgroundWork".into()
     })
 }
 

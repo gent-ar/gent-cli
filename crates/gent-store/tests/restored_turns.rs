@@ -19,6 +19,12 @@ use gent_types::{
 #[path = "support/delegation.rs"]
 mod support;
 
+#[path = "support/restored_recaps.rs"]
+mod recaps;
+
+#[path = "support/restored_turn_ends.rs"]
+mod turn_ends;
+
 use support::{EPOCH, arm, conversation, end, id, link, prompt_turn, scope, start};
 
 struct Chat {
@@ -43,6 +49,10 @@ fn chat(turns: &[&str]) -> Chat {
 
 impl Chat {
     fn turn(&mut self, text: &str) -> String {
+        self.turn_ending(text, TurnPhase::Ready)
+    }
+
+    fn turn_ending(&mut self, text: &str, phase: TurnPhase) -> String {
         let saved = self
             .ledger
             .save_agent_chat_prompt(&AgentChatPromptCreate {
@@ -73,7 +83,7 @@ impl Chat {
             .unwrap();
         if saved.run_id.0 == "run-main" {
             start(&self.ledger, "main");
-            end(&self.ledger, "main", &turn, TurnPhase::Ready, None);
+            end(&self.ledger, "main", &turn, phase, None);
         }
         self.capture(&turn, AgentChatCheckpointBoundary::TurnEnd, text);
         self.turns.push(turn);

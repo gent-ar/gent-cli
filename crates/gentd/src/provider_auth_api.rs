@@ -44,6 +44,8 @@ mod provider_auth_codex;
 mod provider_auth_handoff;
 #[path = "provider_auth_logout.rs"]
 mod provider_auth_logout;
+#[path = "provider_auth_usage.rs"]
+mod provider_auth_usage;
 
 pub(crate) trait ProviderAuthPort: Send + Sync {
     fn exchange(&self, frame: ProviderAuthFrame) -> Result<ProviderAuthFrame, String>;

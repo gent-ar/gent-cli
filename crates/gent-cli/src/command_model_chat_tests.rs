@@ -168,3 +168,27 @@ fn rename_parses_into_one_rename_frame_and_no_title_clears_it() {
         gent_protocol::AgentChatIntentFrame::RenameConversation(rename) if rename.title.is_none()
     ));
 }
+
+#[test]
+fn carry_over_parses_into_one_frame_for_its_source() {
+    let Some(CommandLine::Chat { action, .. }) = Args::try_parse_from([
+        "gent",
+        "chat",
+        "carry-over",
+        "--conversation-id",
+        "conversation-1",
+        "--receipt-id",
+        "receipt-1",
+    ])
+    .unwrap()
+    .command
+    else {
+        panic!("carry-over must parse as a chat command");
+    };
+    assert!(matches!(
+        crate::chat_cli::frame(action).unwrap(),
+        gent_protocol::AgentChatIntentFrame::CarryOverOpenTasks(carry)
+            if carry.source_conversation_id.0 == "conversation-1"
+                && carry.receipt_id.0 == "receipt-1"
+    ));
+}

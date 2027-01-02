@@ -86,13 +86,14 @@ mod workspace_git;
 mod workspace_git_operation;
 mod workspaces;
 pub use agent_chat::{
-    AgentChatConversationDetail, AgentChatConversationGoal, AgentChatConversationSummary,
-    AgentChatEffort, AgentChatMode, AgentChatOpenTask, AgentChatOpenTaskState, AgentChatOpenTasks,
-    AgentChatProjectionEvent, AgentChatProjectionPage, AgentChatProjectionTail, AgentChatProvider,
-    AgentChatQueueDelivery, AgentChatRun, AgentChatRunState, AgentChatSelection,
-    AgentChatSelectionApplication, AgentChatSelectionError, AgentChatSelectionPending,
-    AgentChatSelectionPendingReason, AgentChatSelectionSettlement, NormalizedTranscriptAppend,
-    NormalizedTranscriptEvent, NormalizedTranscriptKind, NormalizedTranscriptPage, SubagentModel,
+    AgentChatBackgroundWork, AgentChatConversationDetail, AgentChatConversationGoal,
+    AgentChatConversationSummary, AgentChatEffort, AgentChatMode, AgentChatOpenTask,
+    AgentChatOpenTaskState, AgentChatOpenTasks, AgentChatProjectionEvent, AgentChatProjectionPage,
+    AgentChatProjectionTail, AgentChatProvider, AgentChatQueueDelivery, AgentChatRun,
+    AgentChatRunState, AgentChatSelection, AgentChatSelectionApplication, AgentChatSelectionError,
+    AgentChatSelectionPending, AgentChatSelectionPendingReason, AgentChatSelectionSettlement,
+    AgentChatTurnEnd, NormalizedTranscriptAppend, NormalizedTranscriptEvent,
+    NormalizedTranscriptKind, NormalizedTranscriptPage, SubagentModel,
 };
 pub use agent_chat_checkpoint::{
     AgentChatCheckpointBoundary, AgentChatCheckpointFileRestore, AgentChatCheckpointFiles,
@@ -295,6 +296,5 @@ pub use workspaces::{
 
 mod hidden_command;
 pub use hidden_command::{console_command, hidden_command, hidden_command_with_flags};
-
 mod windows_pipe_client;
 pub use windows_pipe_client::windows_pipe_client_candidates;

@@ -253,6 +253,9 @@ mod standalone;
 pub(crate) mod wake;
 
 #[cfg(test)]
+#[path = "ordinary_lifecycle_cadence_boundary_tests.rs"]
+mod boundary_tests;
+#[cfg(test)]
 #[path = "ordinary_lifecycle_cadence_shutdown_tests.rs"]
 mod ordinary_lifecycle_cadence_shutdown_tests;
 #[cfg(test)]

@@ -6,9 +6,10 @@ use std::sync::{
 use gent_ports::{ConversationSummaryRunner, PortError};
 use gent_runtime::{
     RuntimeError,
-    conversation_summary_scheduler::{ConversationSummaryScheduler, SummaryFailure},
+    conversation_summary_scheduler::{CompletedTurn, ConversationSummaryScheduler},
 };
 use gent_store::SqliteLedger;
+use gent_types::ConversationMessage;
 
 const MAX_REASON_CHARS: usize = 240;
 const LONGEST_PLAIN_WORD: usize = 24;
@@ -52,57 +53,57 @@ impl SummarySubject {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct SummaryQueue(BackgroundQueue<CompletedTurn>);
+
+impl SummaryQueue {
+    pub(crate) fn completed(&self, prompt: &ConversationMessage) {
+        self.0.add(CompletedTurn {
+            conversation_id: prompt.conversation_id.clone(),
+            turn_id: prompt.turn_id.clone(),
+        });
+    }
+}
+
 pub(crate) fn in_background<R>(
     provider: &'static str,
     ledger: SqliteLedger,
     runner: impl FnOnce(SummarySubject) -> R,
-) -> BackgroundQueue<String>
+) -> SummaryQueue
 where
-    R: ConversationSummaryRunner + Clone + Send + 'static,
+    R: ConversationSummaryRunner + Send + 'static,
 {
     let subject = SummarySubject {
         ledger: ledger.clone(),
         conversation_id: Arc::default(),
     };
-    let scheduler = ConversationSummaryScheduler::new(ledger, runner(subject.clone()));
-    BackgroundQueue::start(move |conversation_id: String| {
-        subject.conversation_id().clone_from(&conversation_id);
-        log_failures(
+    let runner = runner(subject.clone());
+    let scheduler = ConversationSummaryScheduler::new(ledger);
+    SummaryQueue(BackgroundQueue::start(move |turn: CompletedTurn| {
+        subject.conversation_id().clone_from(&turn.conversation_id);
+        log_failure(
             provider,
-            &conversation_id,
-            scheduler.schedule(&conversation_id),
+            &turn.conversation_id,
+            scheduler.update(&turn, &runner),
         );
-    })
+    }))
 }
 
-pub(crate) fn log_failures(
+pub(crate) fn log_failure(
     provider: &str,
     conversation_id: &str,
-    outcome: Result<Vec<SummaryFailure>, RuntimeError>,
+    outcome: Result<(), RuntimeError>,
 ) {
-    for line in lines(provider, conversation_id, outcome) {
-        eprintln!("{line}");
+    if let Err(error) = outcome {
+        eprintln!("{}", line(provider, conversation_id, &error));
     }
 }
 
-fn lines(
-    provider: &str,
-    conversation_id: &str,
-    outcome: Result<Vec<SummaryFailure>, RuntimeError>,
-) -> Vec<String> {
-    let line = |what: &str, error: &RuntimeError| {
-        format!(
-            "{provider} {what} of conversation {conversation_id} failed: {}",
-            reason(&error.to_string())
-        )
-    };
-    match outcome {
-        Ok(failures) => failures
-            .iter()
-            .map(|failure| line(failure.kind.name(), &failure.error))
-            .collect(),
-        Err(error) => vec![line("title or recap", &error)],
-    }
+fn line(provider: &str, conversation_id: &str, error: &RuntimeError) -> String {
+    format!(
+        "{provider} title or recap of conversation {conversation_id} failed: {}",
+        reason(&error.to_string())
+    )
 }
 
 fn reason(error: &str) -> String {
@@ -123,33 +124,28 @@ fn reason(error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use gent_ports::PortError;
-    use gent_runtime::{
-        RuntimeError, conversation_summary::ConversationSummaryKind,
-        conversation_summary_scheduler::SummaryFailure,
-    };
+    use gent_runtime::RuntimeError;
 
-    use super::lines;
+    use super::line;
+
+    fn failure(reason: &str) -> RuntimeError {
+        RuntimeError::Port(PortError::Provider(reason.into()))
+    }
 
     #[test]
-    fn a_failure_names_its_kind_and_reason_and_no_account() {
-        let failure = SummaryFailure {
-            kind: ConversationSummaryKind::Recap,
-            error: RuntimeError::Port(PortError::Provider(
-                "Usage limit reached for me@example.com in\norg-0123456789abcdef0123456789".into(),
-            )),
-        };
-        let logged = lines("codex", "chat", Ok(vec![failure]));
-        assert_eq!(logged.len(), 1);
+    fn a_failure_gives_its_reason_and_no_account() {
+        let error =
+            failure("Usage limit reached for me@example.com in\norg-0123456789abcdef0123456789");
+        let logged = line("codex", "chat", &error);
         assert!(
-            logged[0].starts_with("codex recap of conversation chat failed: ")
-                && logged[0].ends_with("Usage limit reached for [removed] in [removed]"),
-            "{logged:?}"
+            logged.starts_with("codex title or recap of conversation chat failed: ")
+                && logged.ends_with("Usage limit reached for [removed] in [removed]"),
+            "{logged}"
         );
     }
 
     #[test]
     fn a_long_reason_is_cut() {
-        let failure = RuntimeError::Port(PortError::Provider("word ".repeat(500)));
-        assert!(lines("claude", "chat", Err(failure))[0].len() < 320);
+        assert!(line("claude", "chat", &failure(&"word ".repeat(500))).len() < 320);
     }
 }

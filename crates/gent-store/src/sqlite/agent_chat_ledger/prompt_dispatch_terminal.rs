@@ -1,5 +1,5 @@
 use gent_ports::LedgerError;
-use gent_types::{DurableTurnPhase, HostEpoch};
+use gent_types::{DurableTurnPhase, HostEpoch, TurnTerminalCause};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use super::helpers::valid_owner;
@@ -48,11 +48,12 @@ pub(super) fn interrupt_for_storage(
         return Ok(());
     }
     let turn_id = turn_of(&transaction, message_id)?;
-    if turn_terminal::settle(
+    if turn_terminal::settle_cut_by(
         &transaction,
         &turn_id,
         host_epoch,
         DurableTurnPhase::Interrupted,
+        TurnTerminalCause::StorageFull,
     )? && transaction
         .query_row(
             "SELECT phase = 'interrupted' FROM turns WHERE turn_id = ?1",

@@ -53,7 +53,7 @@ where
 
     pub(crate) fn with_summaries(
         mut self,
-        summaries: crate::conversation_summary_log::BackgroundQueue<String>,
+        summaries: crate::conversation_summary_log::SummaryQueue,
     ) -> Self {
         self.lifecycle = self.lifecycle.with_summaries(summaries);
         self

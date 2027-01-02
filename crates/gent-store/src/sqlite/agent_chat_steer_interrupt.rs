@@ -5,7 +5,7 @@ use gent_types::{
 use rusqlite::{Connection, params};
 
 use super::queries::{find_receipt, insert_receipt, storage_error};
-use super::turn_terminal::STEER_INTERRUPT_KEY_PREFIX;
+use super::turn_terminal::cause::STEER_INTERRUPT_KEY_PREFIX;
 
 pub(super) fn record(
     db: &Connection,

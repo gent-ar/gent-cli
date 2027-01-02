@@ -171,6 +171,18 @@ impl StandaloneAuthorityRuntime {
         result
     }
 
+    pub(crate) async fn stop_writing(&self) -> Result<(), gent_ports::LedgerError> {
+        let ledger = self.ledger.clone();
+        let stopped = self
+            .cadence
+            .between_drives(move || ledger.stop_writing())
+            .await;
+        stopped.unwrap_or_else(|| {
+            eprintln!("gentd stopped while provider work was still being recorded");
+            self.ledger.stop_writing()
+        })
+    }
+
     pub(crate) async fn wait_until_ready(&self) -> Result<(), String> {
         self.control
             .wait_until_ready()

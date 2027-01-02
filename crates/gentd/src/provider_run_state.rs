@@ -195,7 +195,7 @@ impl RunTurns {
     pub(crate) fn settle_open<L, D, R>(
         &mut self,
         settlement: &TurnSettlement<'_, L, D, R>,
-    ) -> Result<bool, RuntimeError>
+    ) -> Result<(), RuntimeError>
     where
         L: Clone
             + Ledger
@@ -207,12 +207,13 @@ impl RunTurns {
         D: PublicProviderRunner + Clone,
         R: PublicProviderResolver,
     {
-        let provider_turn = self.settle_provider_turn(
+        self.settle_provider_turn(
             &settlement.runtime.ledger(),
             settlement.host_epoch,
             settlement.phase,
         )?;
-        Ok(self.settle_prompt(settlement)? || provider_turn)
+        self.settle_prompt(settlement)?;
+        Ok(())
     }
 }
 

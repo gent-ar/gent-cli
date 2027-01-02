@@ -48,9 +48,9 @@ pub(super) fn close_ingress(
 
 pub(super) const FENCE: &str = "UPDATE host_state SET epoch = ?1, ingress = 'open', epoch_floor = (SELECT COALESCE(MAX(cursor), 0) FROM events) WHERE singleton = 1";
 
-pub(super) fn report_fenced_turns() -> String {
+pub(super) fn report_fenced_work() -> String {
     format!(
-        "INSERT INTO agent_chat_summary_states (conversation_id) SELECT DISTINCT conversation_id FROM turns WHERE phase NOT IN {} AND host_epoch = {}",
+        "INSERT INTO agent_chat_summary_states (conversation_id) SELECT conversation_id FROM turns WHERE phase NOT IN {} AND host_epoch = {} UNION SELECT conversation_id FROM conversation_activity_facts INDEXED BY conversation_activity_facts_by_background_start WHERE cursor > (SELECT epoch_floor FROM host_state WHERE singleton = 1) AND (json_extract(payload, '$.type') IN ('subagentStarted', 'userCommand') OR json_extract(payload, '$.activity.phase') = 'background')",
         super::liveness::TERMINAL,
         super::liveness::EPOCH
     )
@@ -81,7 +81,7 @@ pub(super) fn fence_and_open(
     )?;
     super::agent_chat_archive::temporary::purge_all(&transaction)?;
     transaction
-        .execute(&report_fenced_turns(), [])
+        .execute(&report_fenced_work(), [])
         .map_err(storage_error)?;
     transaction
         .execute(FENCE, [next.0])

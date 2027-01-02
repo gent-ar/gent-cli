@@ -293,7 +293,7 @@ impl crate::claurst_runtime_factory::ClaurstRuntimeFactory for Releasing {
         conversation_id: &str,
         background: gent_types::ToolPhase,
     ) -> Result<(), String> {
-        gent_ports::RunLifecycleFactLedger::end_background_tools(
+        gent_ports::RunLifecycleFactLedger::end_background_work(
             &self.0,
             conversation_id,
             background,
@@ -658,6 +658,13 @@ impl Harness {
             .unwrap()
             .is_some_and(|live| live.status.has_live_command_work())
     }
+
+    fn background_commands(&self) -> u32 {
+        gent_ports::AgentChatReadLedger::read_agent_chat_summary(&self.ledger, &self.conversation.0)
+            .unwrap()
+            .background_work
+            .map_or(0, |work| work.commands)
+    }
 }
 
 #[tokio::test]
@@ -665,8 +672,9 @@ async fn a_runtime_release_ends_background_commands_and_until_then_they_are_live
     let mut harness = harness().await;
     let (launch, _) = harness.turn("launch", "ping in the background").await;
     assert!(harness.command_running(&harness.run.0));
+    assert_eq!(harness.background_commands(), 1);
 
-    gent_ports::RunLifecycleFactLedger::end_background_tools(
+    gent_ports::RunLifecycleFactLedger::end_background_work(
         &harness.ledger,
         &harness.conversation.0,
         gent_types::ToolPhase::Failed,
@@ -678,6 +686,7 @@ async fn a_runtime_release_ends_background_commands_and_until_then_they_are_live
         phases(&launch, &["started", "started", "background", "failed"])
     );
     assert!(!harness.command_running(&harness.run.0));
+    assert_eq!(harness.background_commands(), 0);
 }
 
 #[tokio::test]

@@ -42,8 +42,13 @@ request is still unanswered when its turn ends never ran: it ends with that turn
 when Stop ended the turn, otherwise `failed`. An approved command still running then is
 `background` as above.
 
-An open sub-agent is live work the same way. Claude keeps its session `running` until its
-background agents end. Codex reports its root thread idle while a spawned thread still works, so
+An open sub-agent is live work the same way. Claude keeps its session `running`
+(`requires_action` while one asks) until its background agents end: recorded on 2.1.358, the launching
+turn's `result` came at 5 s without an `idle`, the agent's `task_notification` at 42 s, and the only
+`idle` at 43 s, after the turn that answers the notification. A background command is the opposite:
+`idle` came with the `result` at 10 s and the command ended at 40 s. Both recordings are in
+`crates/gent-drivers/tests/claude_background_work`. Gentd therefore ends a sub-agent still open when
+Claude reports `idle`. Codex reports its root thread idle while a spawned thread still works, so
 the Codex driver reports the session idle only when no command and no spawned thread of the run is
 open. A sub-agent's permission request or question made while no turn is open is recorded when the
 provider sends it, and its end settles the sub-agent then.
@@ -55,7 +60,7 @@ open. One recorded before the current epoch's floor reads ended as `failed`, wit
 every provider. A Gent local runtime that is stopped or
 replaced (a failed or interrupted turn, a drain failure, a relaunch for a new selection) ends its
 conversation's open ones at release: `interrupted` when a Stop caused it, otherwise `failed`. A
-Claude or Codex process ends its run's open ones the same way: `interrupted` when Gentd releases it
+Claude or Codex process ends its run's open ones, its open sub-agents (`interrupted`) and their open tools the same way: `interrupted` when Gentd releases it
 (a permission or executable change, warm-pool eviction, a session upgrade), `failed` when it exits
 or its run fails.
 

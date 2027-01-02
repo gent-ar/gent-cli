@@ -1,4 +1,6 @@
-use gent_ports::{AgentChatArchiveLedger, AgentChatWorkspaceLedger, Ledger, LedgerError};
+use gent_ports::{
+    AgentChatArchiveLedger, AgentChatReadLedger, AgentChatWorkspaceLedger, Ledger, LedgerError,
+};
 use gent_types::*;
 
 use crate::{SqliteLedger, UserCommandEnd};
@@ -294,4 +296,35 @@ fn a_command_running_when_gentd_restarted_reads_ended_interrupted_and_not_live()
             end_cursor: None,
         }]
     );
+}
+
+#[test]
+fn a_running_user_command_is_background_work_until_it_ends_or_gentd_restarts() {
+    let ledger = ledger();
+    let commands = |ledger: &SqliteLedger| {
+        ledger
+            .read_agent_chat_summary(CONVERSATION)
+            .unwrap()
+            .background_work
+            .map(|work| work.commands)
+    };
+    let first = start(&ledger, "first", "sleep 1", 1).unwrap();
+    start(&ledger, "second", "sleep 2", 1).unwrap();
+    assert_eq!(commands(&ledger), Some(2));
+    ledger
+        .end_user_command(
+            CONVERSATION,
+            &first.command_id,
+            UserCommandEnd {
+                phase: WorkPhase::Done,
+                exit_code: Some(0),
+                output: String::new(),
+                total_output_bytes: 0,
+            },
+        )
+        .unwrap();
+    assert_eq!(commands(&ledger), Some(1));
+    ledger.close_ingress(HostEpoch(1)).unwrap();
+    ledger.fence_and_open(HostEpoch(1)).unwrap();
+    assert_eq!(commands(&ledger), None);
 }

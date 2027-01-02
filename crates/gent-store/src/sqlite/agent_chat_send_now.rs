@@ -106,7 +106,7 @@ pub(super) fn apply(
     }
     let running = running_turn(transaction, &conversation.0)?;
     let interrupted = match running.clone() {
-        Some((run, turn)) if !super::turn_terminal::steered(transaction, &turn)? => {
+        Some((run, turn)) if !super::turn_terminal::cause::steered(transaction, &turn)? => {
             let run = AgentChatRunId(run);
             super::agent_chat_steer_interrupt::record(
                 transaction,
