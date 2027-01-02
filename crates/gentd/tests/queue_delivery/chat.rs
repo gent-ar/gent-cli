@@ -126,6 +126,7 @@ impl Daemon {
     }
 
     pub async fn launch(data_dir: &Path, claude: &Path, envs: &[(&str, &Path)]) -> Self {
+        wait_until_unowned(data_dir);
         let mut process = Gentd(
             gentd(data_dir)
                 .arg("--standalone-authority")
@@ -186,6 +187,12 @@ impl Daemon {
     pub fn kill(mut self) {
         self.process.0.kill().unwrap();
         self.process.0.wait().unwrap();
+    }
+}
+
+fn wait_until_unowned(data_dir: &Path) {
+    if let Ok(lock) = std::fs::File::open(data_dir.join("gentd.lock")) {
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
     }
 }
 
